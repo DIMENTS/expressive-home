@@ -1,4 +1,8 @@
 {
+  "1.6.1": {
+    "en": "Calendars in the settings of the app now show their name, when they were last updated and how many appointments they have.",
+    "nl": "Agenda’s in de instellingen van de app tonen nu hun naam, wanneer ze zijn bijgewerkt en hoeveel afspraken ze hebben."
+  },
   "1.6.0": {
     "en": "Wide tiles are now wide on a phone too, with their buttons. A tile alone in its section fills the width, and no gaps are left. On a phone, More → Wider or narrower tiles makes a tile wider or narrower. A widget of an app that cannot load away from home says it is only shown at home.",
     "nl": "Brede tegels zijn nu ook breed op de telefoon, met hun knoppen. Een tegel die alleen in een sectie staat, vult de breedte, en er blijven geen gaten. Op de telefoon maak je een tegel breder of smaller via Meer → Tegels breder of smaller. Een widget van een app die onderweg niet kan laden, zegt dat hij alleen thuis te zien is."

@@ -113,6 +113,16 @@ test('both languages have every text the settings use', () => {
   expect(page).toMatch(/id="liveState"[^>]*aria-live="polite"/);
 });
 
+test('every value the settings fill in stands in both languages the way Homey fills it in', () => {
+  // Homey replaces __name__ and nothing else; {name} would be shown as it is
+  const filled = [...page.matchAll(/\bt\('([\w-]+)',\s*\{([^}]*)\}/g)].map((match) => ({ key: match[1]!, tokens: [...match[2]!.matchAll(/(\w+)\s*:/g)].map((token) => token[1]!) }));
+  expect(filled.map(({ key }) => key)).toEqual(expect.arrayContaining(['until', 'paired', 'calendarCount', 'calendarRemove', 'calendarConfirm']));
+  for (const texts of [nl!, en!]) {
+    for (const { key, tokens } of filled) for (const token of tokens) expect(texts['settings']![key], `${key}: ${token}`).toContain(`__${token}__`);
+    for (const value of Object.values(texts).flatMap((group) => Object.values(group))) expect(value).not.toMatch(/\{\w+\}/);
+  }
+});
+
 test('what somebody types as a key is not shown and not kept by a browser', () => {
   const input = /<input[^>]*id="key"[^>]*>/.exec(page)![0];
   expect(input).toContain('type="password"');

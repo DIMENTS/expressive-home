@@ -19,7 +19,7 @@ export interface SettingDef {
   device?: string;
 }
 
-/** The settings of the widgets of the app, in the language of the app; a calendar offers the calendars there are. */
+/** The settings of the widgets of the app, in the language of the app; a calendar offers the calendars there are by name (away from home they have none). */
 export function builtInSettings(widget: string, t: Translate, calendars: readonly { id: string; name: string }[] = []): SettingDef[] {
   switch (widget) {
     case 'clock': return [
@@ -48,7 +48,7 @@ export function builtInSettings(widget: string, t: Translate, calendars: readonl
     ];
     case 'weather': return [{ id: 'days', type: 'checkbox', title: t('widget.setting.days'), default: false }];
     case 'calendar': return [
-      { id: 'calendar', type: 'dropdown', title: t('widget.setting.calendar'), default: '', values: [{ id: '', title: t('widget.setting.allCalendars') }, ...calendars.map(({ id, name }) => ({ id, title: name }))] },
+      { id: 'calendar', type: 'dropdown', title: t('widget.setting.calendar'), default: '', values: [{ id: '', title: t('widget.setting.allCalendars') }, ...calendars.filter(({ name }) => name !== '').map(({ id, name }) => ({ id, title: name }))] },
       { id: 'days', type: 'checkbox', title: t('widget.setting.days'), default: false },
       { id: 'location', type: 'checkbox', title: t('widget.setting.location'), default: false },
       { id: 'busy', type: 'checkbox', title: t('widget.setting.busy'), default: false },

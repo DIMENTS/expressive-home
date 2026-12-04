@@ -73,3 +73,13 @@ test('a full calendar (eight calendars of 300) is read and laid out in days quic
   expect(calendar.events).toHaveLength(2400);
   expect(performance.now() - started).toBeLessThan(250);
 });
+
+test('away from home the calendars come without names or sources: they are read all the same, without a name', () => {
+  const away = readCalendar({
+    timeZone: ZONE,
+    calendars: [{ id: 'a', colour: 1, updatedAt: NOW, problem: null }],
+    events: [{ calendar: 'a', title: 'Tandarts', start: at(30, 14, 30), end: at(30, 15) }],
+  })!;
+  expect(away.calendars).toEqual([{ id: 'a', name: '', colour: 1, source: 'link', updatedAt: NOW, problem: null }]);
+  expect(away.events.map((event) => [event.title, event.location])).toEqual([['Tandarts', null]]);
+});

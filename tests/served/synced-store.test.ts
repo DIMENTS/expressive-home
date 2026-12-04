@@ -54,13 +54,13 @@ async function phone(house: ReturnType<typeof hub>, role: 'use' | 'edit', storag
   let token: string | null = storage.getItem('test.token');
   if (token === null) {
     const { code } = house.pairing.openAwayCode(role);
-    token = (house.door.handle({ call: 'pair', code, name: 'Telefoon' }) as { token: string }).token;
+    token = ((await house.door.handle({ call: 'pair', code, name: 'Telefoon' })) as { token: string }).token;
     storage.setItem('test.token', token);
   }
   const link = createDoorLink({
     fetch: async (_url, init) => {
       if (!house.reachable()) throw new TypeError('Failed to fetch');
-      return new Response(JSON.stringify(house.door.handle(JSON.parse(init!.body as string))), { status: 200 });
+      return new Response(JSON.stringify(await house.door.handle(JSON.parse(init!.body as string))), { status: 200 });
     },
     base: () => 'https://hub.example', token: () => storage.getItem('test.token'),
     keepToken: (next) => { if (next === null) storage.removeItem('test.token'); else storage.setItem('test.token', next); },

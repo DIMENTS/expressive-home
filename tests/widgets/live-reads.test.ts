@@ -67,7 +67,12 @@ test('a refusal is said by its kind, and what was known stays', async () => {
   // a hub that has none: nothing is kept
   answer = async () => { throw Object.assign(new Error('x'), { statusCode: 404 }); };
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'none' });
+  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'none' });  // the app on the hub is of before what is asked: nothing is kept either
+  answer = async () => ({ n: 5 });
+  await vi.advanceTimersByTimeAsync(60_000);
+  answer = async () => { throw Object.assign(new Error('x'), { status: 426 }); };
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'update' });
 });
 
 test('asked again while an asking runs: asked once more when it is done, not a while later', async () => {

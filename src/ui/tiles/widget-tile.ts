@@ -98,7 +98,8 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
 
     /* on a phone and when compact, everything stands under each other, smaller */
     :host([density="compact"]) .note .text, :host([density="phone"]) .note .text { -webkit-line-clamp: 2; }
-    :host([density="phone"]) .time { font-size: var(--type-value-size); }
+    /* the clock and the countdown; the times of a calendar keep their own size */
+    :host([density="phone"]) :is(.clock, .countdown) .time { font-size: var(--type-value-size); }
     :host([density="phone"]) .date, :host([density="phone"]) .name { font-size: var(--type-label-m-size); }
     :host([density="phone"]) .gauge .reading { font-size: var(--type-title-size); margin-top: calc(-1 * var(--widget-gauge-lift) / 2); }
   `];

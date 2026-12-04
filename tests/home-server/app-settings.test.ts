@@ -188,6 +188,9 @@ test('the door passes only the body of a request to the server, and says so when
   expect(seen).toEqual([{ call: 'session', token: 't' }]);
   expect(await api['sync']!({ homey: { app: app(null) }, body: { call: 'session' } })).toEqual({ error: 'not-running' });
   expect(await api['sync']!({ homey: { app: app({ door: () => { throw new Error('geheim'); } }) }, body: {} })).toEqual({ error: 'bad' });
+  // the server answers later; what goes wrong then is not passed on either
+  expect(await api['sync']!({ homey: { app: app({ door: async () => { throw new Error('geheim'); } }) }, body: {} })).toEqual({ error: 'bad' });
+  expect(await api['sync']!({ homey: { app: app({ door: async () => ({ ok: true }) }) }, body: {} })).toEqual({ ok: true });
 });
 
 test('a code for a phone away from home is asked for on purpose, with a right; what became of it is in the state', async () => {
@@ -212,4 +215,12 @@ test('the settings have a way to pair a phone for away from home, and mark a dev
     expect([key, nl!['settings']![key]?.length ?? 0]).not.toEqual([key, 0]);
     expect([key, en!['settings']![key]?.length ?? 0]).not.toEqual([key, 0]);
   }
+  // what that phone then has besides the dashboards
+  expect(nl!['settings']!['awayIntro']).toContain('Widgets van apps op je dashboards werken daar dan ook, en de Agenda toont er de titels en tijden van je afspraken.');
+  expect(en!['settings']!['awayIntro']).toContain('Widgets of apps on your dashboards then work there too, and the calendar shows the titles and times of your appointments.');
+  // and the calendars say the same
+  expect(nl!['settings']!['calendarsText']).not.toMatch(/alleen thuis/i);
+  expect(nl!['settings']!['calendarsText']).toContain('op een telefoon die voor onderweg gekoppeld is, alleen de titels en tijden');
+  expect(en!['settings']!['calendarsText']).not.toMatch(/at home only/i);
+  expect(en!['settings']!['calendarsText']).toContain('on a phone paired for away from home, only their titles and times');
 });

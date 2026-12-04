@@ -1,19 +1,28 @@
 // The door of the app on the hub for a device away from home: one open question of the app's own web API, reached through
 // the cloud of Athom without a key. It answers only the questions it knows, only to a device paired from outside with a code
-// for away, and only with the shared documents: never controlling, flows, history or anything of the hub itself. It never
-// throws (the hub would pass the text of an error on) and never logs what it is asked.
-import { DOOR_CALLS, DOOR_LIMITS, SHARED_FORMAT, type DoorCall, type DoorError } from '../sync/protocol';
+// for away: the shared documents, and of the widgets that stand on a dashboard of the house what a page at home has of them
+// (the widgets of other apps, their news, the calendar without places or names). Never controlling, flows, history or
+// anything else of the hub. It never throws (the hub would pass the text of an error on) and never logs what it is asked.
+import { DOOR_CALLS, DOOR_LIMITS, SHARED_FORMAT, type DoorCall, type DoorCan, type DoorError } from '../sync/protocol';
+import { apiPath, parseAppRef, type AppWidgetRow, type AppWidgets } from './app-widgets';
+import { parseWants, placedAppWidgets, type HubLive } from './app-live';
+import { calendarView, chosenCalendars, placedCalendar, type CalendarsRead } from './calendars';
+import { createDoorNews } from './door-news';
 import type { Documents, Refusal } from './documents';
 import type { PairedDevice, Pairing } from './pairing';
 
 /**
  * How many questions a minute, each in a bucket of its own so one cannot use up another: of all without a valid pairing
  * together, of pairing, of measuring, of one paired device, and of the changes of one paired device (one every two seconds).
+ * The widgets of one device have buckets of their own: a busy widget does not hold up saving a layout, nor the other way.
  */
-export const DOOR_RATE = { unpaired: 30, pair: 20, measure: 10, paired: 120, changes: 30 } as const;
+export const DOOR_RATE = { unpaired: 30, pair: 20, measure: 10, paired: 120, changes: 30, widgetApi: 120, news: 30, widget: 30 } as const;
 const MINUTE_MS = 60_000;
 const MAX_TOKEN = 100;
 const MAX_NAME = 200;
+/** How long the list of the widgets of apps is kept before the hub is asked again. */
+const LIST_KEPT_MS = 60_000;
+const PAGE = /^[A-Za-z0-9_-]{8,40}$/;
 
 export interface DoorDeps {
   pairing: Pairing;
@@ -21,9 +30,18 @@ export interface DoorDeps {
   now(): number;
   /** Tells one start of the app from the next: a page that sees it change asks everything anew. */
   boot: string;
+  /** The widgets of other apps on the hub; absent where it cannot be done. */
+  appWidgets?: Pick<AppWidgets, 'list' | 'api'>;
+  /** Their live news; absent where it cannot be had. */
+  appLive?: Pick<HubLive, 'want' | 'drop' | 'subscribe'>;
+  /** The calendars of the calendar widget. */
+  calendars?: { read(): CalendarsRead };
+  setTimeout?(fn: () => void, ms: number): unknown;
+  clearTimeout?(handle: unknown): void;
 }
 
 type Answer = Record<string, unknown>;
+type ListState = Awaited<ReturnType<AppWidgets['list']>>;
 const no = (error: DoorError): Answer => ({ error });
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCall = (value: unknown): value is DoorCall => typeof value === 'string' && (DOOR_CALLS as readonly string[]).includes(value);
@@ -42,6 +60,12 @@ export function createDoor(deps: DoorDeps) {
   /** Questions in the minute that runs now, per bucket. */
   let minute = -1;
   const counts = new Map<string, number>();
+  let listed: { at: number; read: Promise<ListState> } | null = null;
+  const news = deps.appLive && deps.setTimeout && deps.clearTimeout
+    ? createDoorNews({ live: deps.appLive, boot: deps.boot, now: deps.now, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout })
+    : null;
+  const stopUnpaired = news ? deps.pairing.subscribe((id) => news.dropDevice(id)) : null;
+  const can: DoorCan[] = [...(deps.appWidgets ? ['app-widgets' as const] : []), ...(deps.calendars ? ['calendar' as const] : [])];
 
   /** Whether one more question fits in its bucket this minute. */
   function allowed(bucket: string, limit: number): boolean {
@@ -57,6 +81,71 @@ export function createDoor(deps: DoorDeps) {
   }
 
   const refusal = (done: Refusal): Answer => no(done.error);
+  const placed = (ref: string): boolean => placedAppWidgets(deps.documents.layouts()).has(ref);
+
+  /** The widgets of apps as the hub lists them, kept a minute; a list that could not be read is not kept. */
+  function list(appWidgets: Pick<AppWidgets, 'list'>): Promise<ListState> {
+    if (listed && deps.now() - listed.at < LIST_KEPT_MS) return listed.read;
+    const read = appWidgets.list().catch((): ListState => ({ state: 'unreachable', widgets: [] }));
+    const kept = { at: deps.now(), read };
+    listed = kept;
+    void read.then((done) => { if (done.state === 'unreachable' && listed === kept) listed = null; });
+    return read;
+  }
+
+  /** What a widget of an app that stands says of itself; its row is null when the hub cannot say it now. */
+  async function appWidget(body: Record<string, unknown>): Promise<Answer> {
+    const ref = text(body['ref'], 200);
+    if (!parseAppRef(ref)) return no('bad');
+    if (!deps.appWidgets || !placed(ref)) return no('none');
+    const { state, widgets } = await list(deps.appWidgets);
+    if (state === 'no-key' || state === 'refused') return no(state);
+    return { row: widgets.find((row: AppWidgetRow) => row.ref === ref) ?? null };
+  }
+
+  /** A question of a widget that stands to its own back end, with the key that stays on the hub. */
+  async function appWidgetApi(body: Record<string, unknown>): Promise<Answer> {
+    const ref = text(body['ref'], 200);
+    const method = text(body['method'], 10).toUpperCase();
+    const route = text(body['route'], 2000);
+    const named = parseAppRef(ref);
+    if (!named) return no('bad');
+    if (!deps.appWidgets || !placed(ref)) return no('none');
+    if (!apiPath(named.app, named.widget, method, route)) return no('bad');
+    const answer = await deps.appWidgets.api(ref, method, route, body['body']).catch(() => undefined);
+    if (answer === undefined) return no('refused');
+    if (answer === null) return no((await list(deps.appWidgets)).state === 'refused' ? 'refused' : 'no-key');
+    if (size(answer.body) > DOOR_LIMITS.widgetAnswer) return no('too-big');
+    return { status: answer.status, body: answer.body };
+  }
+
+  function calendar(): Answer {
+    const layouts = deps.documents.layouts();
+    if (!deps.calendars || !placedCalendar(layouts)) return no('none');
+    return { calendar: calendarView(deps.calendars.read(), { chosen: chosenCalendars(layouts) }) };
+  }
+
+  function appNews(device: PairedDevice, body: Record<string, unknown>): Answer {
+    const page = text(body['page'], 40);
+    if (!PAGE.test(page)) return no('bad');
+    if (!news) return no('none');
+    const wants = body['wants'] === undefined ? null : parseWants(body['wants']);
+    if (wants === null && body['wants'] !== undefined) return no('bad');
+    return { ...news.ask(device.id, page, wants, body['since']) };
+  }
+
+  /** The questions of the widgets of a paired device, in buckets of their own; after waiting on the hub the device is looked up again. */
+  async function widgetCall(call: 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar', device: PairedDevice, token: string, body: Record<string, unknown>): Promise<Answer> {
+    const [bucket, limit] = call === 'app-widget-api' ? ['api', DOOR_RATE.widgetApi] : call === 'app-news' ? ['news', DOOR_RATE.news] : ['widget', DOOR_RATE.widget];
+    // counted first: a question that is too big still costs the hub its measuring
+    if (!allowed(`${bucket}:${device.id}`, limit)) return no('busy');
+    if (size(body) > DOOR_LIMITS.widgetApi) return no('too-big');
+    if (call === 'app-news') return appNews(device, body);
+    if (call === 'calendar') return calendar();
+    const answer = call === 'app-widget' ? await appWidget(body) : await appWidgetApi(body);
+    // unpaired while the hub answered: nothing goes out
+    return deps.pairing.findAway(token)?.id === device.id ? answer : no('not-paired');
+  }
 
   function paired(call: DoorCall, device: PairedDevice, body: Record<string, unknown>): Answer {
     const changes = call === 'put-layouts' || call === 'looks-ops' || call === 'widgets-ops';
@@ -64,13 +153,13 @@ export function createDoor(deps: DoorDeps) {
     if (changes && body['format'] !== SHARED_FORMAT) return no('format');
     switch (call) {
       case 'session':
-        return { device: { name: device.name, role: device.role }, format: SHARED_FORMAT, boot: deps.boot, revisions: deps.documents.revisions() };
+        return { device: { name: device.name, role: device.role }, format: SHARED_FORMAT, boot: deps.boot, revisions: deps.documents.revisions(), can };
       case 'layouts': return { ...deps.documents.layouts() };
       case 'looks': return { ...deps.documents.looks() };
       case 'widgets': return { ...deps.documents.widgets() };
       case 'put-layouts': {
         if (size(body) > DOOR_LIMITS.layouts) return no('too-big');
-        const done = deps.documents.putLayouts(device.role, body);
+        const done = deps.documents.putLayouts(device.role, body, true);
         if ('error' in done) return refusal(done);
         return done.ok ? { ok: true, doc: done.doc } : { error: 'conflict', doc: done.doc };
       }
@@ -88,7 +177,7 @@ export function createDoor(deps: DoorDeps) {
     }
   }
 
-  function answer(request: unknown): Answer {
+  async function answer(request: unknown): Promise<Answer> {
     if (!isRecord(request) || !isCall(request['call'])) return allowed('unpaired', DOOR_RATE.unpaired) ? no('bad') : no('busy');
     const call = request['call'];
     if (call === 'pair' || call === 'measure') {
@@ -98,20 +187,26 @@ export function createDoor(deps: DoorDeps) {
       const result = deps.pairing.redeemAway(text(request['code'], 20), text(request['name'], MAX_NAME));
       return result.ok ? { token: result.token, device: { name: result.device.name, role: result.device.role } } : no(result.reason);
     }
-    const device = deps.pairing.findAway(text(request['token'], MAX_TOKEN));
+    const token = text(request['token'], MAX_TOKEN);
+    const device = deps.pairing.findAway(token);
     if (!device) return allowed('unpaired', DOOR_RATE.unpaired) ? no('not-paired') : no('busy');
+    if (call === 'app-widget' || call === 'app-widget-api' || call === 'app-news' || call === 'calendar') return widgetCall(call, device, token, request);
     if (!allowed(`device:${device.id}`, DOOR_RATE.paired)) return no('busy');
     return paired(call, device, request);
   }
 
   return {
-    /** The answer to one question; never throws. */
-    handle(request: unknown): Answer {
+    /** The answer to one question; never fails. */
+    async handle(request: unknown): Promise<Answer> {
       try {
-        return answer(request);
+        return await answer(request);
       } catch {
         return no('bad');
       }
+    },
+    stop(): void {
+      stopUnpaired?.();
+      news?.stop();
     },
   };
 }

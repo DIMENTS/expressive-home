@@ -23,7 +23,7 @@ It is not in the Homey App Store yet; below is how to put it on your own Homey.
 - **Wall tablet**: a rest screen with a large clock, the battery, temperatures and what needs attention, and almost black at night.
 - **Without internet**: a small app on the Homey serves the dashboard on your own network.
 - **Kitchen and garden**: an oven, a hob, a fridge-freezer, a cooker hood, a dehumidifier and a lawnmower each get a tile of their own; switching on what gets hot and starting the mower are held or confirmed.
-- **Calendar**: a widget with today's appointments and the coming days, from calendar links you add in the settings of the app (the links stay on the Homey), or from the app IcalCalendar. At home only.
+- **Calendar**: a widget with today's appointments and the coming days, from calendar links you add in the settings of the app (the links stay on the Homey), or from the app IcalCalendar. Away from home, on a paired phone, only their titles and times.
 - **Accessible**: everything works with a keyboard and a screen reader, and "reduced motion" is followed.
 
 There is no account and no server of ours. You can look around without a Homey, in an example house or a camper van.
@@ -56,7 +56,7 @@ The dashboard is also online, at **https://diments.github.io/expressive-home/**.
 - **Add the page to your home screen first**, then connect from there. On an iPhone a web app on the home screen has storage of its own, which Safari does not clear after seven days.
 - The page comes from GitHub, your key does not: it stays in your browser and only goes to your Homey. Whoever has your unlocked phone can do what your key allows; lock, garage and alarm always ask you to hold or confirm.
 - Inside another website the dashboard does not open; open it in a tab of its own.
-- **The same dashboards as at home**: if you have the app on your Homey, choose **Pair a phone for away from home** in the settings of Expressive Home in the Homey app, and type the eight-digit code on the phone under Settings → Synced with your Homey. From then on the arrangement, themes and widgets are the same here and at home, through the Homey cloud. Own widgets are only changed at home.
+- **The same dashboards as at home**: if you have the app on your Homey, choose **Pair a phone for away from home** in the settings of Expressive Home in the Homey app, and type the eight-digit code on the phone under Settings → Synced with your Homey. From then on the arrangement, themes and widgets are the same here and at home, through the Homey cloud; the widgets of your apps and the calendar work here too. Own widgets are only changed at home, and widgets of apps are only added at home.
 
 ## On the Homey
 

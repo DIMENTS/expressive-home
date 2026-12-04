@@ -5,12 +5,19 @@
 export const SHARED_FORMAT = 2;
 
 /** Every question the door answers; anything else is refused. */
-export const DOOR_CALLS = ['pair', 'measure', 'session', 'layouts', 'put-layouts', 'looks', 'looks-ops', 'widgets', 'widgets-ops', 'unpair'] as const;
+export const DOOR_CALLS = ['pair', 'measure', 'session', 'layouts', 'put-layouts', 'looks', 'looks-ops', 'widgets', 'widgets-ops', 'unpair', 'app-widget', 'app-widget-api', 'app-news', 'calendar'] as const;
 export type DoorCall = (typeof DOOR_CALLS)[number];
 
-/** Why the door said no. Always in an answer with status 200: what the cloud does with other statuses is not known. */
-export const DOOR_ERRORS = ['not-paired', 'role', 'conflict', 'too-big', 'bad', 'busy', 'not-running', 'format', 'code', 'locked', 'full'] as const;
+/**
+ * Why the door said no. Always in an answer with status 200: what the cloud does with other statuses is not known.
+ * `no-key`: the hub has no key that may do everything; `refused`: the hub refuses that key; `none`: no such widget stands.
+ */
+export const DOOR_ERRORS = ['not-paired', 'role', 'conflict', 'too-big', 'bad', 'busy', 'not-running', 'format', 'code', 'locked', 'full', 'no-key', 'refused', 'none'] as const;
 export type DoorError = (typeof DOOR_ERRORS)[number];
 
-/** The largest change the door takes, as JSON: the same as at home. */
-export const DOOR_LIMITS = { layouts: 4 * 1024 * 1024, looks: 512 * 1024, small: 4 * 1024, measure: 8 * 1024 * 1024 } as const;
+/** The largest change the door takes, as JSON, as at home; and the largest answer of the back end of a widget it passes on. */
+export const DOOR_LIMITS = { layouts: 4 * 1024 * 1024, looks: 512 * 1024, small: 4 * 1024, measure: 8 * 1024 * 1024, widgetApi: 512 * 1024, widgetAnswer: 1024 * 1024 } as const;
+
+/** What a door can do besides the shared documents; a door of before says nothing of it. */
+export const DOOR_CAN = ['app-widgets', 'calendar'] as const;
+export type DoorCan = (typeof DOOR_CAN)[number];

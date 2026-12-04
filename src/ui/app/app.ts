@@ -539,7 +539,8 @@ export class MhApp extends LitElement {
       setTimeout: env.setTimeout, clearTimeout: env.clearTimeout, now: () => Date.now(),
     };
     this.weatherSource = createReadSource({ ...sight, read: () => this.controller.readWeather(), parse: readWeather, everyMs: READ_EVERY_MS.weather });
-    this.calendarSource = createReadSource({ ...sight, read: () => this.controller.readCalendar(), parse: readCalendar, everyMs: READ_EVERY_MS.calendar });
+    // paired from outside, the calendar comes through the door of the app
+    this.calendarSource = createReadSource({ ...sight, read: () => (env.synced ? env.synced.readCalendar() : this.controller.readCalendar()), parse: readCalendar, everyMs: READ_EVERY_MS.calendar });
     const energySource = (period: EnergyPeriod) => createReadSource({
       ...sight, read: () => this.controller.readEnergy(period), parse: readEnergyReport, everyMs: READ_EVERY_MS[period], period: energyPeriodClock(period),
     });
@@ -556,6 +557,14 @@ export class MhApp extends LitElement {
           appApi: (ref, method, path, body) => appWidgetCall(env.served!.appWidgetApi, ref, method, path, body),
         } : {}),
         ...(env.served?.appLive ? { live: (ref, listener) => env.served!.appLive!(ref, listener) } : {}),
+        // paired from outside: the widgets of apps that stand, through the door, their pages straight from the cloud of the hub
+        ...(!env.served && env.synced ? {
+          appRow: (ref) => env.synced!.appRow(ref),
+          appApi: (ref, method, path, body) => env.synced!.appApi(ref, method, path, body),
+          live: (ref, listener) => env.synced!.live(ref, listener),
+          appPage: (ref, instanceId) => env.synced!.appPage(ref, instanceId),
+          onAppPage: (listener) => env.synced!.onCan(listener),
+        } : {}),
         weather: this.weatherSource, energy: (period) => this.energySources[period],
         calendar: this.calendarSource, openCalendar: (spec) => { this.calendarOpen = spec; this.requestUpdate(); } } };
     this.widgetLibrary = env.served?.widgets ?? env.synced?.widgets ?? createLocalWidgets(safeStorage(() => window.localStorage), () => this.controller.hubId(), window);

@@ -71,3 +71,48 @@ test('a widget of an app on a page the app on the hub did not serve says at once
   expect(shown.textContent!.trim()).toBe('Qiachip: alleen thuis te zien');
   expect(root.querySelector('mh-icon')!.getAttribute('name')).toBe('info');
 });
+
+test('paired from outside: the page of the widget straight from the cloud of the hub, sandboxed, without a referrer', async () => {
+  const fake = fakeContext([]);
+  const asked: [string, string][] = [];
+  fake.ctx.widgets = {
+    boards: () => [], openBoard: () => {}, appApi: async () => null,
+    appPage: (ref, id) => { asked.push([ref, id]); return 'https://5f2a00000000000000000c81.connect.athom.com/app/com.qiachip/widgets/switches/index.html?widgetInstanceId=t-4'; },
+    onAppPage: () => () => {},
+  };
+  const spec = { kind: 'widget', id: 't-4', size: 'single', label: 'Qiachip', widget: 'app:com.qiachip/switches', settings: {} } as const;
+  const element = await mount<HTMLElement>('mh-app-widget', { spec, ctx: fake.ctx });
+  const frame = element.shadowRoot!.querySelector('iframe')!;
+  expect(asked).toEqual([['app:com.qiachip/switches', 't-4']]);
+  expect(frame.getAttribute('src')).toBe('https://5f2a00000000000000000c81.connect.athom.com/app/com.qiachip/widgets/switches/index.html?widgetInstanceId=t-4');
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+});
+
+test('paired from outside with an app of before: it says to update the app; it waits while that is not known, and begins when it changes', async () => {
+  const fake = fakeContext([]);
+  let page: string | 'update' | 'wait' = 'wait';
+  const listeners = new Set<() => void>();
+  fake.ctx.widgets = {
+    boards: () => [], openBoard: () => {}, appApi: async () => null,
+    appPage: () => page,
+    onAppPage: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+  };
+  const spec = { kind: 'widget', id: 't-5', size: 'single', label: 'Qiachip', widget: 'app:com.qiachip/switches', settings: {} } as const;
+  const element = await mount<HTMLElement & { updateComplete: Promise<unknown> }>('mh-app-widget', { spec, ctx: fake.ctx });
+  const root = element.shadowRoot!;
+  expect(root.querySelector('iframe')).toBeNull();
+  expect(root.querySelector('.stuck')).toBeNull();
+  page = 'update';
+  for (const fn of [...listeners]) fn();
+  await element.updateComplete;
+  expect(root.querySelector('.stuck')!.textContent!.trim()).toBe('Qiachip: werk het appje op je Homey bij');
+  expect(root.querySelector('mh-icon')!.getAttribute('name')).toBe('info');
+  page = 'https://5f2a00000000000000000c81.connect.athom.com/app/com.qiachip/widgets/switches/index.html?widgetInstanceId=t-5';
+  for (const fn of [...listeners]) fn();
+  await element.updateComplete;
+  expect(root.querySelector('iframe')!.getAttribute('src')).toBe(page);
+  expect(listeners.size).toBe(1);
+  element.remove();
+  expect(listeners.size).toBe(0);
+});

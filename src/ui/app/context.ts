@@ -57,6 +57,13 @@ export interface WidgetContext {
   appRow?(ref: string): Promise<AppWidgetRow | undefined>;
   /** A request of such a widget to its own back end; null when it is refused. */
   appApi?(ref: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown } | null>;
+  /**
+   * Where the page of such a widget is, for one tile: absent where the app on the hub passes it on under this page's own
+   * address. `update` when the app on the hub cannot pass on widgets yet, `wait` while that is not known.
+   */
+  appPage?(ref: string, instanceId: string): string | 'update' | 'wait' | null;
+  /** Hears when what appPage says may have changed. */
+  onAppPage?(listener: () => void): () => void;
   /** The weather of the hub, shared by every tile and the rest screen. */
   weather?: ReadSource<Weather>;
   /** The calendars the app on the hub reads, shared by every calendar widget. */

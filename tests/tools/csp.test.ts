@@ -29,3 +29,11 @@ test('the page that the app on the hub serves may only talk to that app', () => 
   expect(policy).not.toContain('homeylocal');
   expect(policy).not.toContain('athom');
 });
+
+test('frames come only from our own origin and from widget pages of apps on the hub, through its cloud', () => {
+  const frame = (policy: string) => policy.split(';').map((d) => d.trim()).find((d) => d.startsWith('frame-src '));
+  expect(frame(contentSecurityPolicy('build'))).toBe("frame-src 'self' https://*.connect.athom.com/app/");
+  expect(frame(contentSecurityPolicy('dev'))).toBe("frame-src 'self' https://*.connect.athom.com/app/");
+  // the page the app on the hub serves frames only its own pages
+  expect(frame(contentSecurityPolicy('homey'))).toBeUndefined();
+});

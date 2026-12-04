@@ -1397,6 +1397,8 @@ export const en: Record<MessageKey, string> = {
   'widget.stuck': '{name} is not responding',
   'widget.homeOnly': 'Only shown at home',
   'widget.homeOnlyNamed': '{name}: only shown at home',
+  'widget.updateApp': 'Update the app on your Homey',
+  'widget.updateAppNamed': '{name}: update the app on your Homey',
   'widget.stuckWhy': 'The widget was stopped; the dashboard carries on.',
   'widget.crashed': 'The page got stuck while it started, so the widget waits.',
   'widget.again': 'Try again',

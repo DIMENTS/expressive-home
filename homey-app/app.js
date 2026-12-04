@@ -60,7 +60,7 @@ class ExpressiveHomeApp extends Homey.App {
   async sync(body) {
     if (!this.server) return { error: 'not-running' };
     try {
-      return this.server.door(body);
+      return await this.server.door(body);
     } catch {
       return { error: 'bad' };
     }

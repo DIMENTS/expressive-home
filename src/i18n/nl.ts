@@ -1396,6 +1396,8 @@ export const nl = {
   'widget.stuck': '{name} reageert niet',
   'widget.homeOnly': 'Alleen thuis te zien',
   'widget.homeOnlyNamed': '{name}: alleen thuis te zien',
+  'widget.updateApp': 'Werk het appje op je Homey bij',
+  'widget.updateAppNamed': '{name}: werk het appje op je Homey bij',
   'widget.stuckWhy': 'De widget is gestopt; het dashboard werkt gewoon door.',
   'widget.crashed': 'Bij het starten liep de pagina vast; daarom wacht de widget.',
   'widget.again': 'Opnieuw',

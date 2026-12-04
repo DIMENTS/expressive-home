@@ -17,6 +17,8 @@ import { describeShore, probeHistory } from './history-probe';
 import { probeWeatherEnergy } from './weather-energy-probe';
 import { insightsText, measureInsights } from './insights';
 import { probeAppDoor } from './app-door-probe';
+import { probeAppWidgets, type ProbeFrame } from './app-widget-probe';
+import { awayPairing } from '../ui/app/synced';
 import { addRouteChange, structureText } from './structure';
 import { applyTheme } from './theme';
 
@@ -348,6 +350,44 @@ function setupCopy(): void {
       showResult();
     })();
   });
+  $('measure-app-widgets').addEventListener('click', () => {
+    const area = $<HTMLTextAreaElement>('structure');
+    if (source === 'connecting') { area.value = 'nog bezig met verbinden'; return; }
+    area.value = 'Widgets van apps via de cloud meten… tot twintig seconden per widget, hooguit drie widgets.';
+    void (async () => {
+      const { homeyId } = config.connection;
+      insightsResult = await probeAppWidgets({
+        homeyId, token: awayPairing(window.localStorage, homeyId), fetch: (url, init) => window.fetch(url, init), frame: probeFrame,
+        language: document.documentElement.lang === 'en' ? 'en' : 'nl', now: () => performance.now(),
+        setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (handle) => window.clearTimeout(handle as number),
+      });
+      showResult();
+    })();
+  });
+}
+
+/** A sandboxed frame of a widget page on the inspection page, as a tile shows it: its messages only, kept until they are listened to. */
+function probeFrame(url: string): ProbeFrame {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.width = '360';
+  frame.height = '240';
+  frame.title = 'Widget van een app';
+  frame.src = url;
+  const early: unknown[] = [];
+  let listener: ((data: unknown) => void) | null = null;
+  const onMessage = (event: MessageEvent): void => {
+    if (event.source === null || event.source !== frame.contentWindow) return;
+    if (listener) listener(event.data); else early.push(event.data);
+  };
+  window.addEventListener('message', onMessage);
+  $('app-widget-frames').append(frame);
+  return {
+    onMessage(fn) { listener = fn; for (const data of early.splice(0)) fn(data); },
+    post(text) { frame.contentWindow?.postMessage(text, '*'); },
+    remove() { window.removeEventListener('message', onMessage); frame.remove(); },
+  };
 }
 
 /** How long the measurement listens for news of the energy and the weather of the hub, each. */

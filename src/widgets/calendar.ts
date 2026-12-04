@@ -54,9 +54,10 @@ function zoneOf(value: unknown): string | null {
 
 function infoOf(raw: unknown): CalendarInfo | null {
   if (!isRecord(raw)) return null;
-  const [id, name] = [text(raw['id']), text(raw['name'])];
+  // away from home a calendar comes without its name
+  const [id, name] = [text(raw['id']), text(raw['name']) ?? ''];
   const colour = raw['colour'];
-  if (id === null || name === null || typeof colour !== 'number' || !Number.isInteger(colour) || colour < 1 || colour > 6) return null;
+  if (id === null || typeof colour !== 'number' || !Number.isInteger(colour) || colour < 1 || colour > 6) return null;
   return { id, name, colour, source: raw['source'] === 'app' ? 'app' : 'link', updatedAt: time(raw['updatedAt']), problem: text(raw['problem']) };
 }
 

@@ -8,6 +8,11 @@ import type { LooksDoc } from '../../theme/looks-doc';
 import type { LookOp } from '../../theme/look-ops';
 import { createServedWidgets, type WidgetLibrary } from '../../widgets/library-source';
 import type { ConfigStore } from '../../storage/config';
+import { RequestError } from '../../served/link';
+import type { DoorCan } from '../../sync/protocol';
+import { appWidgetCall, appWidgetRowOf, type AppWidgetRow } from '../../widgets/app-widget-link';
+import type { LiveHandle, LiveListener } from '../../widgets/app-live';
+import { createAwayLive, type AwayLive } from '../../widgets/away-live';
 
 /** Where this browser keeps its pairing with the app on a hub: one, with the hub it is for. */
 export const AWAY_KEY = 'dashboard.away';
@@ -85,7 +90,37 @@ export interface Synced {
   unpair(): Promise<void>;
   /** The page may be closed, or closes: what waits to be saved on the hub goes now. */
   flush(closing?: boolean): void;
+  /** What the door can do besides the documents; null while that is not known yet. */
+  can(): readonly DoorCan[] | null;
+  /** Hears when what the door can do changed. */
+  onCan(listener: () => void): () => void;
+  /**
+   * Where the page of a widget of an app is: straight from the cloud of the hub, for this tile. `update` when the app on
+   * the hub cannot pass on widgets yet, `wait` while that is not known; null when it is no widget of an app.
+   */
+  appPage(ref: string, instanceId: string): string | 'update' | 'wait' | null;
+  /** What the hub says of one widget of an app, through the door. */
+  appRow(ref: string): Promise<AppWidgetRow | undefined>;
+  /** A request of such a widget to its own back end, through the door; null when it is refused. */
+  appApi(ref: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown } | null>;
+  /** The live news of the app of such a widget, asked for through the door. */
+  live(ref: string, listener: LiveListener): LiveHandle;
+  /** The calendars, titles and times only; it fails with 426 when the app on the hub cannot give them yet. */
+  readCalendar(): Promise<unknown>;
   link: DoorLink;
+}
+
+const APP_REF = /^app:([a-z0-9][a-z0-9._-]{0,79})\/([a-z0-9][a-z0-9._-]{0,79})$/;
+/** A calendar just placed on this page may not be saved on the hub yet: the door is asked again after these waits. */
+export const CALENDAR_AGAIN_MS = [2_000, 5_000] as const;
+/** What a page says when the app on its hub is of before what it asks. */
+const UPDATE = (): RequestError => new RequestError(426, { error: 'update' });
+
+/** What this tab is called at the door: random, and without a secure context, so no randomUUID. */
+function pageName(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** The parts of a page with a key that come from the app on its hub, through its door. */
@@ -115,6 +150,21 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     tooBig: () => onTooBig(),
     setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
   });
+  /** What the widgets of apps say of themselves, asked once a page as at home; what the door could not say is asked again. */
+  const rows = new Map<string, Promise<AppWidgetRow | undefined>>();
+  let live: AwayLive | null = null;
+  const away = (): AwayLive => (live ??= createAwayLive({
+    page: pageName(),
+    ask: (body) => link.call('app-news', body),
+    visible: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
+    onVisible: (fn) => {
+      if (typeof document === 'undefined') return () => {};
+      const seen = (): void => { if (document.visibilityState !== 'hidden') fn(); };
+      document.addEventListener('visibilitychange', seen);
+      return () => document.removeEventListener('visibilitychange', seen);
+    },
+    setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, now: deps.now, random: () => Math.random(),
+  }));
   link.hold();
   // a page that opens out of sight does not look until it is seen
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') link.sleep();
@@ -133,6 +183,45 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     onRefused: (listener) => served.onRefused(listener),
     mismatch: () => link.mismatch(),
     up: () => link.up(),
+    can: () => link.can(),
+    onCan: (listener) => link.onCan(listener),
+    appPage(ref, instanceId) {
+      const can = link.can();
+      if (can === null) return 'wait';
+      if (!can.includes('app-widgets')) return 'update';
+      const named = APP_REF.exec(ref);
+      if (!named || !isHomeyId(homeyId)) return null;
+      const address = new URL(`${cloudUrl(homeyId)}/app/${named[1]}/widgets/${named[2]}/index.html`);
+      // Homey's own script reads the id of the widget from the address
+      address.searchParams.set('widgetInstanceId', instanceId);
+      return address.href;
+    },
+    appRow(ref) {
+      const kept = rows.get(ref);
+      if (kept) return kept;
+      const asked = link.call('app-widget', { ref }).then((answer) => appWidgetRowOf(answer['row']) ?? undefined, () => undefined);
+      rows.set(ref, asked);
+      void asked.then((row) => { if (row === undefined && rows.get(ref) === asked) rows.delete(ref); });
+      return asked;
+    },
+    appApi: (ref, method, path, body) => appWidgetCall((asked, how, route, sent) => link.call('app-widget-api', { ref: asked, method: how, route, body: sent }), ref, method, path, body),
+    live: (ref, listener) => away().listen(ref, listener),
+    async readCalendar() {
+      await link.whenUp();
+      for (const again of [...CALENDAR_AGAIN_MS, null]) {
+        const can = link.can();
+        if (can !== null && !can.includes('calendar')) throw UPDATE();
+        try {
+          return (await link.call('calendar', {}))['calendar'] ?? null;
+        } catch (error) {
+          // a door that has not said what it can, and does not know the question, is of before
+          if (can === null && error instanceof RequestError && error.status === 400) throw UPDATE();
+          if (again === null || !(error instanceof RequestError) || error.status !== 404) throw error;
+          await new Promise<void>((done) => { deps.setTimeout(done, again); });
+        }
+      }
+      return null;
+    },
     flush: (closing = false) => served.flush(closing),
     async unpair() {
       // a hub that cannot be reached now keeps the device in its list; the owner can take it away there

@@ -95,7 +95,10 @@ export function wholeDays(calendar: Calendar, events: readonly CalendarEvent[], 
 function emptyText(state: ReadState<Calendar> | null, t: Translate): { short: string; full: string; loading: boolean } {
   const loading = !state || (state.at === null && state.error === null);
   if (loading) return { short: '', full: t('calendar.loading'), loading };
-  if (!state.value) return state.error === 'none' ? { short: t('widget.homeOnly'), full: t('widget.homeOnly'), loading } : { short: t('calendar.failed'), full: t('calendar.failed'), loading };
+  if (!state.value) {
+    const said = state.error === 'none' ? t('widget.homeOnly') : state.error === 'update' ? t('widget.updateApp') : t('calendar.failed');
+    return { short: said, full: said, loading };
+  }
   return { short: t('calendar.add'), full: t('calendar.add'), loading };
 }
 

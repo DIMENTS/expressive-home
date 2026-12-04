@@ -24,6 +24,9 @@ async function start(role: 'use' | 'edit') {
     configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'de-sleutel' }), mayArrange: () => role === 'edit', knownRole: () => role, widgets, sendLooks,
     onLooks: () => {}, onLooksRefused: () => {}, onLooksTooBig: () => {}, onConflict: (l: () => void) => { conflict = l; }, onUnsaved: (l: () => void) => { unsaved = l; }, onUnpaired: (l: typeof unpaired) => { unpaired = l; }, onRefused: () => {},
     mismatch: () => null, up: () => true, unpair: async () => {}, flush: () => {}, link: { on: () => () => {}, rest: () => {} },
+    can: () => ['app-widgets', 'calendar'], onCan: vi.fn(() => () => {}), appPage: vi.fn(() => 'https://hub.example/app/a/widgets/w/index.html'),
+    appRow: vi.fn(async () => undefined), appApi: vi.fn(async () => ({ status: 200, body: 1 })), live: vi.fn(() => ({ changed: () => {}, stop: () => {} })),
+    readCalendar: vi.fn(async () => ({ timeZone: 'UTC', calendars: [], events: [] })),
   } as unknown as Synced;
   const reload = vi.fn();
   vi.stubGlobal('location', { ...window.location, reload, hash: '', href: 'http://localhost/' });
@@ -34,7 +37,7 @@ async function start(role: 'use' | 'edit') {
   };
   document.body.append(app);
   await settle(app);
-  return { app, conflict: () => conflict(), unsaved: () => unsaved(), unpaired: () => unpaired('hub'), reload, widgets };
+  return { app, conflict: () => conflict(), unsaved: () => unsaved(), unpaired: () => unpaired('hub'), reload, widgets, synced };
 }
 
 const snackbar = (app: MhApp): string => app.shadowRoot!.querySelector('mh-snackbar')?.shadowRoot?.textContent ?? '';
@@ -132,6 +135,9 @@ test('what the hub will never take is said for what it is; breaking the pairing 
     configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'de-sleutel' }), mayArrange: () => true, knownRole: () => 'edit', widgets: { list: () => [], change: async () => 'ok', subscribe: () => () => {} }, sendLooks: () => {},
     onLooks: () => {}, onLooksRefused: () => {}, onLooksTooBig: () => {}, onConflict: () => {}, onUnsaved: () => {}, onUnpaired: (l: typeof unpaired) => { unpaired = l; }, onRefused: (l: typeof refused) => { refused = l; },
     mismatch: () => null, up: () => true, unpair: async () => {}, flush: () => {}, link: { on: () => () => {}, rest: () => {} },
+    can: () => ['app-widgets', 'calendar'], onCan: vi.fn(() => () => {}), appPage: vi.fn(() => 'https://hub.example/app/a/widgets/w/index.html'),
+    appRow: vi.fn(async () => undefined), appApi: vi.fn(async () => ({ status: 200, body: 1 })), live: vi.fn(() => ({ changed: () => {}, stop: () => {} })),
+    readCalendar: vi.fn(async () => ({ timeZone: 'UTC', calendars: [], events: [] })),
   } as unknown as Synced;
   const reload = vi.fn();
   vi.stubGlobal('location', { ...window.location, reload, hash: '', href: 'http://localhost/' });
@@ -148,4 +154,28 @@ test('what the hub will never take is said for what it is; breaking the pairing 
   unpaired('here');
   expect(reload).toHaveBeenCalledOnce();
   expect(window.sessionStorage.getItem('dashboard.away.gone')).toBeNull();
+});
+
+test('the widgets of apps and the calendar of a paired page come through the door of the app on the hub', async () => {
+  const s = await start('use');
+  const widgets = (s.app as unknown as { ctx: { widgets: Required<import('../../../src/ui/app/context').WidgetContext> } }).ctx.widgets;
+  expect(widgets.appPage('app:a/w', 't-1')).toBe('https://hub.example/app/a/widgets/w/index.html');
+  expect(s.synced.appPage).toHaveBeenCalledWith('app:a/w', 't-1');
+  await widgets.appRow('app:a/w');
+  expect(s.synced.appRow).toHaveBeenCalledWith('app:a/w');
+  expect(await widgets.appApi('app:a/w', 'GET', '/', undefined)).toEqual({ status: 200, body: 1 });
+  const listener = { names: () => [], news: () => {}, restart: () => {} };
+  widgets.live('app:a/w', listener);
+  expect(s.synced.live).toHaveBeenCalledWith('app:a/w', listener);
+  const stop = widgets.onAppPage(() => {});
+  expect(s.synced.onCan).toHaveBeenCalled();
+  stop();
+  // adding a widget of an app, or its search lists, is only done at home
+  expect(widgets.apps).toBeUndefined();
+  // a calendar widget listens
+  const stopCalendar = widgets.calendar.listen(() => {});
+  await settle(s.app);
+  stopCalendar();
+  expect(s.synced.readCalendar).toHaveBeenCalled();
+  expect(widgets.calendar.get().value).toEqual({ timeZone: 'UTC', calendars: [], events: [] });
 });

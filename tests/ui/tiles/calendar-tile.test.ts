@@ -74,6 +74,10 @@ test('without the app it says the calendar is only shown at home; without calend
   const away = await setup(spec('single'), { value: null, at: null, error: 'none' });
   expect(away.texts('.none')).toEqual(['Alleen thuis te zien']);
   document.body.replaceChildren();
+  // paired from outside with an app of before
+  const old = await setup(spec('single'), { value: null, at: null, error: 'update' });
+  expect(old.texts('.none')).toEqual(['Werk het appje op je Homey bij']);
+  document.body.replaceChildren();
   const empty = await setup(spec('single'), { value: { timeZone: ZONE, calendars: [], events: [] }, at: NOW, error: null });
   expect(empty.texts('.none')).toEqual(['Voeg een agenda toe in de instellingen van het appje']);
 });
@@ -99,6 +103,20 @@ test('the window: seven days with the whole of today, what is over dimmed, and t
   root.querySelector<HTMLButtonElement>('.filters button:nth-child(2)')!.click();
   await settle(panel);
   expect(root.innerHTML).not.toContain('Overleg');
+});
+
+test('away from home the calendars have no names: no buttons without a name in the window, and none to choose in the settings', async () => {
+  const nameless = calendar();
+  const away = { ...nameless, calendars: nameless.calendars.map((info) => ({ ...info, name: '' })) };
+  const fake = fakeContext([]);
+  fake.ctx.widgets = { boards: () => [], openBoard: () => {}, calendar: fakeSource({ value: away, at: NOW, error: null }) as never };
+  const panel = await mount<MhCalendarPanel>('mh-calendar-panel', { ctx: fake.ctx, spec: spec('wide') });
+  await settle(panel);
+  expect(panel.shadowRoot!.querySelectorAll('.filters button')).toHaveLength(0);
+  expect(panel.shadowRoot!.querySelectorAll('.day')).toHaveLength(7);
+  const { builtInSettings } = await import('../../../src/widgets/settings');
+  const choice = builtInSettings('calendar', fake.ctx.t, away.calendars).find((def) => def.id === 'calendar') as { values: { id: string }[] };
+  expect(choice.values.map((value) => value.id)).toEqual(['']);
 });
 
 test('what lasts all day is a list for a screen reader, with its title read out', async () => {

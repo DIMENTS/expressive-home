@@ -22,8 +22,7 @@ import { createDocuments } from './documents';
 import { createDoor } from './door';
 import { createSharedWidgets } from './shared-widgets';
 import { apiPath, createAppWidgets } from './app-widgets';
-import { createCalendars } from './calendars';
-import type { SharedDocument } from './shared-layouts';
+import { createCalendars, placedCalendar } from './calendars';
 import { createHubLive, listedFrom, placedAppWidgets, type LiveSession, type LiveState } from './app-live';
 import type { ModePreference } from '../theme/types';
 import type { HomeySnapshot } from '../homey/types';
@@ -200,11 +199,6 @@ function addressOf(homey: HomeySdk, ms: number): () => Promise<string | null> {
   };
 }
 
-/** Whether a calendar widget stands on any dashboard of the house: only then are calendars read. */
-function placedCalendar(doc: SharedDocument): boolean {
-  return Object.values(doc.layouts).some((layout) => layout.dashboards.some((board) => (board.sections ?? []).some((section) => section.tiles.some((tile) => tile.spec.kind === 'widget' && tile.spec.widget === 'calendar'))));
-}
-
 /** The flow card of the buttons; null when the app does not have it. */
 function buttonCard(homey: HomeySdk): ButtonCard | null {
   try {
@@ -244,8 +238,6 @@ export async function startHomeServer(options: StartOptions) {
     },
   });
   const widgets = createSharedWidgets({ load: () => homey.settings.get(KEYS.widgets), save: (doc) => homey.settings.set(KEYS.widgets, doc) });
-  // the door for a device away from home: the same documents and the same pairing, through the cloud
-  const door = createDoor({ pairing, documents: createDocuments({ layouts, looks, widgets }), now: () => Date.now(), boot: randomBytes(6).toString('hex') });
   const night = createNight({ load: () => homey.settings.get(KEYS.night), save: (value) => homey.settings.set(KEYS.night, value), now: () => Date.now() });
   const ownAddress = addressOf(homey, options.addressTimeout ?? ADDRESS_MS);
   let localUrl: string | null = null;
@@ -332,6 +324,11 @@ export async function startHomeServer(options: StartOptions) {
       return where && flowKey.state() === 'wide' ? flowKey.wideRequest(method, where) : null;
     },
     log,
+  });
+  // the door for a device away from home: the same documents, pairing, widgets of apps and calendars, through the cloud
+  const door = createDoor({
+    pairing, documents: createDocuments({ layouts, looks, widgets }), now: () => Date.now(), boot: randomBytes(6).toString('hex'), appWidgets, appLive, calendars,
+    setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   });
   const http = createHomeServer({
     timeZone,
@@ -440,7 +437,7 @@ export async function startHomeServer(options: StartOptions) {
     addCalendar: (link: unknown, name: unknown) => calendars.add(String(link ?? ''), String(name ?? '')),
     removeCalendar: (id: string) => calendars.remove(id),
     /** An answer of the door for a device away from home; never throws. */
-    door: (body: unknown): Record<string, unknown> => door.handle(body),
+    door: (body: unknown): Promise<Record<string, unknown>> => door.handle(body),
     async close(): Promise<void> {
       recorder.stop();
       calendars.stop();
@@ -448,6 +445,7 @@ export async function startHomeServer(options: StartOptions) {
       stopLayouts();
       hub.stop();
       await http.close();
+      door.stop();
       appLive.stop();
     },
   };

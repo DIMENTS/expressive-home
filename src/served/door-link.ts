@@ -1,7 +1,7 @@
 // The way to the app on the hub for a page with a key, at home or away: the same requests as a page the hub served, but as
 // questions to the door of the app (its one open question of the web API), with the pairing in the body, because the app sees
 // nothing else of a request. Instead of a live stream it looks at the revisions every so often while somebody sees the page.
-import { SHARED_FORMAT, type DoorCall } from '../sync/protocol';
+import { DOOR_CAN, SHARED_FORMAT, type DoorCall, type DoorCan } from '../sync/protocol';
 import { RequestError, type LinkEvents, type Role } from './link';
 
 export interface DoorLinkDeps {
@@ -40,11 +40,16 @@ const REFUSALS: Record<string, [number, unknown]> = {
   'not-paired': [401, { error: 'not-paired' }], role: [403, { error: 'use-only' }], 'too-big': [413, { error: 'too-big' }], bad: [400, { error: 'bad' }],
   busy: [503, { error: 'busy' }], 'not-running': [503, { error: 'not-running' }], format: [412, { error: 'format' }],
   code: [403, { error: 'code' }], locked: [429, { error: 'locked' }], full: [403, { error: 'full' }],
+  // of the widgets: no such widget or calendar, no key that may do everything on the hub, or one the hub refuses
+  none: [404, { error: 'none' }], 'no-key': [404, { error: 'no-key' }], refused: [502, { error: 'refused' }],
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-interface Session { role: Role; boot: string; format: number; revisions: { layouts: number; looks: number; rescue: number; widgets: number } }
+interface Session { role: Role; boot: string; format: number; revisions: { layouts: number; looks: number; rescue: number; widgets: number }; can: DoorCan[] }
+
+/** The questions of the widgets, asked as they are. */
+type WidgetCall = 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar';
 
 /** Which side is older when the shape of the documents differs: the app on the hub, or this page. */
 export type Mismatch = 'update-app' | 'reload';
@@ -56,7 +61,8 @@ function sessionOf(value: unknown): Session | null {
   if ((role !== 'use' && role !== 'edit') || typeof value['boot'] !== 'string' || typeof value['format'] !== 'number') return null;
   if (![layouts, looks, rescue, widgets].every((n) => typeof n === 'number')) return null;
   // another shape of the documents: this page only looks, so neither side loses what the other knows
-  return { role: value['format'] === SHARED_FORMAT ? role : 'use', boot: value['boot'], format: value['format'], revisions: { layouts, looks, rescue, widgets } as Session['revisions'] };
+  const can = Array.isArray(value['can']) ? DOOR_CAN.filter((one) => (value['can'] as unknown[]).includes(one)) : [];
+  return { role: value['format'] === SHARED_FORMAT ? role : 'use', boot: value['boot'], format: value['format'], revisions: { layouts, looks, rescue, widgets } as Session['revisions'], can };
 }
 
 export function createDoorLink(deps: DoorLinkDeps) {
@@ -69,6 +75,9 @@ export function createDoorLink(deps: DoorLinkDeps) {
   let looked = false;
   /** What the last look saw; null before the first, or after a failure. */
   let last: Session | null = null;
+  /** What the door can do besides the documents, as the last answer said; null before the first. */
+  let can: DoorCan[] | null = null;
+  const canListeners = new Set<() => void>();
 
   const emit = <K extends keyof LinkEvents>(type: K, value: LinkEvents[K]): void => { for (const listener of [...listeners[type]]) listener(value); };
 
@@ -177,6 +186,10 @@ export function createDoorLink(deps: DoorLinkDeps) {
     } else {
       const before = last;
       [up, last] = [true, seen];
+      if (JSON.stringify(seen.can) !== JSON.stringify(can)) {
+        can = seen.can;
+        for (const listener of [...canListeners]) listener();
+      }
       const { revisions } = seen;
       if (before === null || before.boot !== seen.boot) {
         emit('open', { revision: revisions.layouts, role: seen.role, looks: revisions.looks, rescue: revisions.rescue, widgets: revisions.widgets });
@@ -199,8 +212,22 @@ export function createDoorLink(deps: DoorLinkDeps) {
     return () => deps.clearTimeout(handle);
   }
 
+  /** A question of the widgets to the door, with the pairing of this page; its no comes back as the error of a hub at home. */
+  async function call(name: WidgetCall, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const token = deps.token();
+    if (token === null) throw new RequestError(401, { error: 'not-paired' });
+    return ask({ ...body, call: name, token });
+  }
+
   return {
-    request, on, later, now: deps.now,
+    request, call, on, later, now: deps.now,
+    /** What the door can do besides the documents; null while that is not known yet. */
+    can: (): readonly DoorCan[] | null => can,
+    /** Hears when what the door can do changed. */
+    onCan(listener: () => void): () => void {
+      canListeners.add(listener);
+      return () => { canListeners.delete(listener); };
+    },
     up: (): boolean => up,
     /** Whether the app on the hub keeps the documents in another shape than this page, and which side is older. */
     mismatch: (): Mismatch | null => (last === null || last.format === SHARED_FORMAT ? null : last.format < SHARED_FORMAT ? 'update-app' : 'reload'),

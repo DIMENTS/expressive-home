@@ -1,4 +1,4 @@
-import type { CalendarsRead } from './calendars';
+import { calendarView, type CalendarsRead } from './calendars';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { can, FEATURE_SCOPES } from '../homey/permissions';
@@ -15,7 +15,7 @@ import type { SharedLayouts } from './shared-layouts';
 import type { SharedLooks } from './shared-looks';
 import type { SharedWidgets } from './shared-widgets';
 import type { AppWidgets } from './app-widgets';
-import { parseWants, type HubLive } from './app-live';
+import { parseWants, placedAppWidgets, type HubLive } from './app-live';
 import { slimWeather } from '../widgets/weather';
 import { ENERGY_PERIODS, periodArgs, slimEnergy, type EnergyPeriod } from '../widgets/energy';
 import { createDocuments, type Refusal } from './documents';
@@ -339,16 +339,7 @@ export function createHomeServer(deps: HomeServerDeps) {
   function readCalendars(request: IncomingMessage, response: ServerResponse): void {
     device(request);
     if (!deps.calendars) throw new HttpError(404, 'none');
-    const { timeZone, calendars } = deps.calendars.read();
-    json(response, 200, {
-      calendar: {
-        timeZone,
-        calendars: calendars.map(({ id, name, colour, source, updatedAt, problem }) => ({ id, name, colour, source, updatedAt, problem })),
-        events: calendars.flatMap(({ id, events }) => events.map((event) => ('startDate' in event
-          ? { calendar: id, title: event.title, location: event.location ?? null, startDate: event.startDate, endDate: event.endDate }
-          : { calendar: id, title: event.title, location: event.location ?? null, start: event.start, end: event.end }))),
-      },
-    });
+    json(response, 200, { calendar: calendarView(deps.calendars.read()) });
   }
 
   async function readEnergy(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -418,9 +409,7 @@ export function createHomeServer(deps: HomeServerDeps) {
     device(request);
     const ref = text(body['ref']);
     // only a widget that stands on a dashboard of this house may reach its back end
-    const placed = Object.values(deps.layouts.get().layouts).some((layout) => layout.dashboards.some((board) => (board.sections ?? [])
-      .some((section) => section.tiles.some((tile) => tile.spec.kind === 'widget' && tile.spec.widget === ref))));
-    if (!placed) throw new HttpError(404, 'unknown-route');
+    if (!placedAppWidgets(deps.layouts.get()).has(ref)) throw new HttpError(404, 'unknown-route');
     const answer = await deps.appWidgets.api(ref, text(body['method']), text(body['route']), body['body']).catch(() => undefined);
     if (answer === null) throw new HttpError(404, 'unknown-route');
     if (answer === undefined) throw new HttpError(502, 'hub-refused');

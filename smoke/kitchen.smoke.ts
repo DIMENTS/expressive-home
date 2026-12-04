@@ -119,6 +119,27 @@ test('the calendar: today and the days ahead, and its window with seven days', a
   await clean();
 });
 
+test('on a phone the times of the calendar are as large as on a laptop, beside the dot and the title, not over them', async ({ browser }) => {
+  const measure = async (options: BrowserContextOptions) => {
+    const { page, clean } = await open(browser, options);
+    await place(page);
+    const widget = page.locator('mh-section:has-text("Keuken en tuin") mh-widget-tile').filter({ has: page.locator('.calendar') });
+    await expect(widget.getByText('Tandarts')).toBeVisible();
+    const rows = await widget.evaluate((tile) => [...tile.shadowRoot!.querySelectorAll('li.event')].map((row) => {
+      // the text itself, which can stand out of its box
+      const text = (selector: string) => { const range = document.createRange(); range.selectNodeContents(row.querySelector(selector)!); return range.getBoundingClientRect(); };
+      const [time, dot, title] = [text('.time'), row.querySelector('.dot')!.getBoundingClientRect(), text('.title')];
+      return { size: getComputedStyle(row.querySelector('.time')!).fontSize, apart: time.right <= dot.left + 0.5 && dot.right <= title.left + 0.5 };
+    }));
+    await clean();
+    return rows;
+  };
+  const laptop = await measure(LAPTOP);
+  const phone = await measure(PHONE);
+  expect(phone.length).toBeGreaterThan(0);
+  expect(phone).toEqual(phone.map(() => ({ size: laptop[0]!.size, apart: true })));
+});
+
 test('on a tablet and on a phone everything fits', async ({ browser }) => {
   for (const options of [TABLET, PHONE]) {
     const { page, clean } = await open(browser, options);

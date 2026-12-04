@@ -78,12 +78,12 @@ export class MhCalendarPanel extends LitElement {
     const days = calendar && show ? calendarDays(calendar, Date.now(), { calendars: kept.length > 0 ? kept : ['-'], count: WINDOW_DAYS, past: true }) : [];
     return html`<mh-sheet .t=${t} ?open=${this.spec !== null} heading=${t('widget.calendar')} icon="calendar_month" @close=${(e: Event) => { e.stopPropagation(); this.close(); }}>
       ${calendar && show ? html`<div class="calendar">
-        ${mine.length > 1 ? html`<div class="filters" role="group" aria-label=${t('calendar.which')}>${mine.map((info) => html`<button type="button" aria-pressed=${this.leftOut.has(info.id) ? 'false' : 'true'}
+        ${mine.length > 1 && mine.every((info) => info.name !== '') ? html`<div class="filters" role="group" aria-label=${t('calendar.which')}>${mine.map((info) => html`<button type="button" aria-pressed=${this.leftOut.has(info.id) ? 'false' : 'true'}
           @click=${() => this.toggle(info.id)}><i class="dot c${info.colour}" aria-hidden="true"></i>${info.name}</button>`)}</div>` : nothing}
         ${days.map((day) => html`<span class="day">${dayName(t, day, true)}</span>${wholeDays(calendar, day.allDay, t, show)}
           ${day.timed.length > 0 ? html`<ul aria-label=${dayName(t, day, true)}>${day.timed.map((event) => eventRow(calendar, event, t, show, { range: true }))}</ul>`
             : day.allDay.length === 0 ? html`<span class="none">${t('calendar.nothing')}</span>` : nothing}`)}
-      </div>` : html`<p class="none">${this.read?.error === 'none' ? t('widget.homeOnly') : t('calendar.loading')}</p>`}
+      </div>` : html`<p class="none">${this.read?.error === 'none' ? t('widget.homeOnly') : this.read?.error === 'update' ? t('widget.updateApp') : t('calendar.loading')}</p>`}
     </mh-sheet>`;
   }
 }

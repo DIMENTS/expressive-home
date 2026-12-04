@@ -47,8 +47,21 @@ export interface LiveHandle {
 }
 
 const APP_REF = /^app:([a-z0-9][a-z0-9._-]{0,79})\/[a-z0-9][a-z0-9._-]{0,79}$/;
+/** The app of the ref of a widget of an app; undefined for anything else. */
+export const liveAppOf = (ref: string): string | undefined => APP_REF.exec(ref)?.[1];
 
 interface Entry { ref: string; app: string; listener: LiveListener; restart: unknown }
+
+/** What the widgets of a page listen to, per widget of an app: as much as the hub takes, and no more. */
+export function wantsOf(entries: Iterable<{ ref: string; listener: LiveListener }>): { ref: string; events: string[] }[] {
+  const byRef = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    const names = byRef.get(entry.ref) ?? new Set<string>();
+    for (const name of entry.listener.names()) names.add(name);
+    byRef.set(entry.ref, names);
+  }
+  return [...byRef].filter(([, names]) => names.size > 0).slice(0, LIVE_LIMITS.widgets).map(([ref, names]) => ({ ref, events: [...names].slice(0, LIVE_LIMITS.listeners) }));
+}
 
 export function createAppLive(deps: AppLiveDeps) {
   const entries = new Set<Entry>();
@@ -61,16 +74,7 @@ export function createAppLive(deps: AppLiveDeps) {
   let sending: string | null = null;
   let again = false;
 
-  function wants(): { ref: string; events: string[] }[] {
-    const byRef = new Map<string, Set<string>>();
-    for (const entry of entries) {
-      const names = byRef.get(entry.ref) ?? new Set<string>();
-      for (const name of entry.listener.names()) names.add(name);
-      byRef.set(entry.ref, names);
-    }
-    // as much as the hub takes, and no more
-    return [...byRef].filter(([, names]) => names.size > 0).slice(0, LIVE_LIMITS.widgets).map(([ref, names]) => ({ ref, events: [...names].slice(0, LIVE_LIMITS.listeners) }));
-  }
+  const wants = (): { ref: string; events: string[] }[] => wantsOf(entries);
 
   function schedule(ms: number = LIVE_TIMES.sendMs): void {
     if (timer !== null) deps.clearTimeout(timer);
@@ -131,7 +135,7 @@ export function createAppLive(deps: AppLiveDeps) {
 
   return {
     listen(ref: string, listener: LiveListener): LiveHandle {
-      const app = APP_REF.exec(ref)?.[1];
+      const app = liveAppOf(ref);
       if (app === undefined) return { changed: () => {}, stop: () => {} };
       const entry: Entry = { ref, app, listener, restart: null };
       entries.add(entry);

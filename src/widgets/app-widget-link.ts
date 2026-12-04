@@ -25,19 +25,25 @@ function settingOf(raw: unknown): AppSetting[] {
   }];
 }
 
+/** One widget of the list the app on the hub gives; null when it is not one. */
+export function appWidgetRowOf(row: unknown): AppWidgetRow | null {
+  if (!isRecord(row) || typeof row['ref'] !== 'string' || !REF.test(row['ref']) || typeof row['app'] !== 'string') return null;
+  return {
+    ref: row['ref'], app: row['app'].slice(0, 80), name: textOf(row['name']),
+    ...(typeof row['transparent'] === 'boolean' ? { transparent: row['transparent'] } : {}),
+    ...(Array.isArray(row['settings']) ? { settings: row['settings'].flatMap(settingOf) } : {}),
+    ...(isRecord(row['devices']) ? { devices: { singular: row['devices']['singular'] === true } } : {}),
+    ...(isRecord(row['locales']) ? { locales: row['locales'] } : {}),
+  };
+}
+
 /** The list the app on the hub gives; nothing when it cannot be read. */
 export async function appWidgetList(read: () => Promise<unknown>): Promise<Rows> {
   const raw = await read().catch(() => null);
   if (!isRecord(raw) || !Array.isArray(raw['widgets'])) return { state: 'unreachable', widgets: [] };
   const widgets = raw['widgets'].flatMap((row): AppWidgetRow[] => {
-    if (!isRecord(row) || typeof row['ref'] !== 'string' || !REF.test(row['ref']) || typeof row['app'] !== 'string') return [];
-    return [{
-      ref: row['ref'], app: row['app'].slice(0, 80), name: textOf(row['name']),
-      ...(typeof row['transparent'] === 'boolean' ? { transparent: row['transparent'] } : {}),
-      ...(Array.isArray(row['settings']) ? { settings: row['settings'].flatMap(settingOf) } : {}),
-      ...(isRecord(row['devices']) ? { devices: { singular: row['devices']['singular'] === true } } : {}),
-      ...(isRecord(row['locales']) ? { locales: row['locales'] } : {}),
-    }];
+    const read = appWidgetRowOf(row);
+    return read ? [read] : [];
   });
   return { state: typeof raw['state'] === 'string' ? raw['state'] : 'unreachable', widgets };
 }

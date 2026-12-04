@@ -258,3 +258,37 @@ test('a small save goes on also when the page closes', async () => {
   expect(inits[0]!.keepalive).toBe(true);
   expect(s).toBeDefined();
 });
+
+test('what the door can do besides the documents: not known before the first look, then what the session says; a change is told', async () => {
+  let current: Record<string, unknown> = { ...session(), can: ['app-widgets', 'calendar', 'later-thing'] };
+  const s = setup(() => current);
+  const heard: unknown[] = [];
+  s.link.onCan(() => heard.push(s.link.can()));
+  expect(s.link.can()).toBeNull();
+  s.link.hold();
+  await s.tick(0);
+  expect(s.link.can()).toEqual(['app-widgets', 'calendar']);
+  await s.tick(POLL_MS);
+  expect(heard).toEqual([['app-widgets', 'calendar']]);
+  // the app of before says nothing of it
+  current = session();
+  await s.tick(POLL_MS);
+  expect(s.link.can()).toEqual([]);
+  // no answer: what was known stays
+  current = new TypeError('Failed to fetch') as never;
+  await s.tick(POLL_MS);
+  expect(s.link.can()).toEqual([]);
+  expect(heard).toEqual([['app-widgets', 'calendar'], []]);
+});
+
+test('the questions of the widgets go to the door with the pairing; its no is the answer of home', async () => {
+  const s = setup((call) => (call['call'] === 'calendar' ? { calendar: { timeZone: 'UTC' } } : { error: call['ref'] === 'app:a/none' ? 'none' : call['ref'] === 'app:a/key' ? 'no-key' : 'refused' }));
+  expect(await s.link.call('calendar', {})).toEqual({ calendar: { timeZone: 'UTC' } });
+  expect(s.calls).toEqual([{ call: 'calendar', token: 'tok' }]);
+  await expect(s.link.call('app-widget', { ref: 'app:a/none' })).rejects.toEqual(new RequestError(404, { error: 'none' }));
+  await expect(s.link.call('app-widget', { ref: 'app:a/key' })).rejects.toEqual(new RequestError(404, { error: 'no-key' }));
+  await expect(s.link.call('app-widget', { ref: 'app:a/other' })).rejects.toEqual(new RequestError(502, { error: 'refused' }));
+  // the pairing and the question are the door's own: what a widget sends does not change them
+  await s.link.call('app-widget-api', { ref: 'app:a/w', call: 'unpair', token: 'other' }).catch(() => {});
+  expect(s.calls.at(-1)).toEqual({ ref: 'app:a/w', call: 'app-widget-api', token: 'tok' });
+});

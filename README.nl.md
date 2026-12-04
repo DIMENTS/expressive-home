@@ -23,7 +23,7 @@ Hij staat nog niet in de Homey App Store; hieronder staat hoe je hem op je eigen
 - **Wandtablet**: een rustbeeld met een grote klok, de accu, temperaturen en wat aandacht vraagt, en 's nachts bijna zwart.
 - **Zonder internet**: een appje op de Homey toont het dashboard op je eigen netwerk.
 - **Keuken en tuin**: een oven, een kookplaat, een koelkast-vriezer, een afzuigkap, een ontvochtiger en een grasmaaier krijgen elk een eigen tegel; aanzetten wat warm wordt en de maaier starten vragen vasthouden of een bevestiging.
-- **Agenda**: een widget met de afspraken van vandaag en de komende dagen, uit agendalinks die je in de instellingen van het appje toevoegt (de links blijven op de Homey), of uit de app IcalCalendar. Alleen thuis.
+- **Agenda**: een widget met de afspraken van vandaag en de komende dagen, uit agendalinks die je in de instellingen van het appje toevoegt (de links blijven op de Homey), of uit de app IcalCalendar. Onderweg, op een gekoppelde telefoon, alleen de titels en tijden.
 - **Toegankelijk**: alles werkt met het toetsenbord en een schermlezer, en "minder beweging" wordt gevolgd.
 
 Er is geen account en geen eigen server. Rondkijken kan zonder Homey, in een voorbeeldhuis of in een camper.
@@ -56,7 +56,7 @@ Het dashboard staat ook online, op **https://diments.github.io/expressive-home/*
 - Zet de pagina **eerst op je beginscherm** en verbind daarna, vanaf het beginscherm. Op een iPhone heeft een web-app op het beginscherm een eigen opslag, die Safari niet na zeven dagen wist.
 - De pagina komt van GitHub, je sleutel niet: die blijft in je browser en gaat alleen naar je Homey. Wie je ontgrendelde telefoon heeft, kan wat je sleutel mag; slot, garage en alarm vragen altijd om vasthouden of bevestigen.
 - Binnen een andere website opent het dashboard niet; open het in een eigen tabblad.
-- **Dezelfde dashboards als thuis**: heb je het appje op je Homey, kies dan in de Homey-app bij de instellingen van Expressive Home **Een telefoon voor onderweg koppelen**, en typ de code van acht cijfers op de telefoon bij Instellingen → Gelijk met je Homey. Daarna zijn indeling, thema's en widgets hier en thuis hetzelfde, via de Homey-cloud. Eigen widgets verander je alleen thuis.
+- **Dezelfde dashboards als thuis**: heb je het appje op je Homey, kies dan in de Homey-app bij de instellingen van Expressive Home **Een telefoon voor onderweg koppelen**, en typ de code van acht cijfers op de telefoon bij Instellingen → Gelijk met je Homey. Daarna zijn indeling, thema's en widgets hier en thuis hetzelfde, via de Homey-cloud; ook de widgets van je apps en de Agenda werken hier. Eigen widgets verander je alleen thuis, en widgets van apps zet je alleen thuis neer.
 
 ## Op de Homey
 

@@ -6,7 +6,7 @@ export interface ReadState<T> {
   /** When it was last read, in ms; null before. */
   at: number | null;
   /** Why the last asking failed: the key may not, the hub has none, or no answer; null when it worked. */
-  error: 'no-right' | 'none' | 'failed' | null;
+  error: 'no-right' | 'none' | 'update' | 'failed' | null;
 }
 
 export interface ReadSourceDeps<T> {
@@ -79,7 +79,9 @@ export function createReadSource<T>(deps: ReadSourceDeps<T>) {
     } catch (error) {
       if (mine !== round) return;
       const status = statusOf(error);
-      state = { ...state, error: status === 401 || status === 403 ? 'no-right' : status === 404 ? 'none' : 'failed', ...(status === 404 ? { value: null } : {}) };
+      // 426: the app on the hub is of before what is asked
+      const gone = status === 404 || status === 426;
+      state = { ...state, error: status === 401 || status === 403 ? 'no-right' : status === 404 ? 'none' : status === 426 ? 'update' : 'failed', ...(gone ? { value: null } : {}) };
     } finally {
       if (mine === round) asking = false;
     }

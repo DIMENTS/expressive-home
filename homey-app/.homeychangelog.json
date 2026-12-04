@@ -1,4 +1,8 @@
 {
+  "1.7.0": {
+    "en": "Widgets of other apps and the calendar now also work on a phone paired for away from home: the widgets through the Homey cloud, the calendar with only the titles and times of appointments. A device away from home can no longer put a widget of an app on a dashboard. On a phone, the times in the calendar no longer stand over the titles.",
+    "nl": "Widgets van andere apps en de Agenda werken nu ook op een telefoon die voor onderweg gekoppeld is: de widgets via de Homey-cloud, de Agenda met alleen de titels en tijden van afspraken. Een apparaat van buiten zet geen widget van een app meer op een dashboard. Op de telefoon staan de tijden in de Agenda niet meer over de titels."
+  },
   "1.6.1": {
     "en": "Calendars in the settings of the app now show their name, when they were last updated and how many appointments they have.",
     "nl": "Agenda’s in de instellingen van de app tonen nu hun naam, wanneer ze zijn bijgewerkt en hoeveel afspraken ze hebben."

@@ -1,4 +1,5 @@
 import { calendarUrl, fetchCalendar, type FetchProblem, type FetchResult, type Validators } from './calendar-fetch';
+import type { SharedDocument } from './shared-layouts';
 import { calendarWindow, cleanText, dateInZone, dayAfter, DAYS_AHEAD, EVENTS_MAX, calendarEventFrom, parseCalendar, windowEvents, type CalendarEvent, type ParseResult } from './calendar-parse';
 
 // The calendars of the house on the hub: links somebody added in the settings of the app, and the calendars of the app
@@ -41,6 +42,41 @@ export interface StoredLink {
 
 /** What a page gets: the calendars with their appointments, never a link. */
 export type CalendarsRead = { timeZone: string; calendars: ReadCalendar[] };
+
+/** The calendar widgets on the dashboards of the house. */
+function calendarTiles(doc: SharedDocument) {
+  return Object.values(doc.layouts).flatMap((layout) => layout.dashboards.flatMap((board) => (board.sections ?? []).flatMap((section) => section.tiles.flatMap((tile) => (tile.spec.kind === 'widget' && tile.spec.widget === 'calendar' ? [tile.spec] : [])))));
+}
+
+/** Whether a calendar widget stands on any dashboard of the house: only then are calendars read, and given away from home. */
+export function placedCalendar(doc: SharedDocument): boolean {
+  return calendarTiles(doc).length > 0;
+}
+
+/** The calendars that calendar widgets on the dashboards were set to show, as the layouts name them. */
+export function chosenCalendars(doc: SharedDocument): Set<string> {
+  return new Set(calendarTiles(doc).flatMap(({ settings }) => (typeof settings['calendar'] === 'string' && settings['calendar'] !== '' ? [settings['calendar']] : [])));
+}
+
+/**
+ * The calendars as a page reads them: the calendars, and their appointments in one list with the calendar they are of.
+ * Away from home only titles and times: no places, and no names or sources of the calendars. A calendar of an app is
+ * called after its name there, so it gets another, unless a widget was set to show it: the layouts name that one anyway.
+ */
+export function calendarView({ timeZone, calendars }: CalendarsRead, away: { chosen: ReadonlySet<string> } | null = null) {
+  let hidden = 0;
+  const ids = new Map(calendars.map(({ id }) => [id, away && id.startsWith(APP_PREFIX) && !away.chosen.has(id) ? `away:${hidden += 1}` : id]));
+  return {
+    timeZone,
+    calendars: calendars.map(({ id, name, colour, source, updatedAt, problem }) => (away ? { id: ids.get(id)!, colour, updatedAt, problem } : { id, name, colour, source, updatedAt, problem })),
+    events: calendars.flatMap(({ id, events }) => events.map((event) => {
+      const [calendar, where] = [ids.get(id)!, away ? {} : { location: event.location ?? null }];
+      return 'startDate' in event
+        ? { calendar, title: event.title, ...where, startDate: event.startDate, endDate: event.endDate }
+        : { calendar, title: event.title, ...where, start: event.start, end: event.end };
+    })),
+  };
+}
 export interface StoredApp { id: string; name: string; colour: number; updatedAt: number | null; events: CalendarEvent[] }
 export interface StoredCalendars { links: StoredLink[]; apps: StoredApp[] }
 

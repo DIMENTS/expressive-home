@@ -112,8 +112,11 @@ export function roomCard(room: Room, snapshot: HomeySnapshot, t: Translate): Roo
   return { lit: on > 0, lamps: lamps.length > 0 ? { on, ids: lamps.map((lamp) => lamp.id) } : null, facts };
 }
 
-/** Everything of a room, per kind; what can be operated is wide: that is done there. */
+/**
+ * Everything of a room, per kind; what can be operated is wide: that is done there. On a phone each tile is single
+ * (three values and a tile alone in its section are wide all the same).
+ */
 export function roomDashboard(room: Pick<Room, 'deviceIds'>, snapshot: HomeySnapshot, locale: string): Dashboard {
   const wide = (kind: string): boolean => HOUSE_KINDS.some((house) => house === kind);
-  return { hero: null, sections: sectionsByKind(devicesOf(room, snapshot), locale, (spec) => (wide(spec.kind) ? { ...spec, size: 'wide' } as TileSpec : spec)) };
+  return { hero: null, sections: sectionsByKind(devicesOf(room, snapshot), locale, (spec) => ({ ...spec, ...(wide(spec.kind) ? { size: 'wide' } : {}), phoneSize: 'single' }) as TileSpec) };
 }

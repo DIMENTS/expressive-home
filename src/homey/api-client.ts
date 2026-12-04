@@ -49,6 +49,8 @@ export interface LibApi {
   };
   /** Absent on a hub that has no weather or no Homey Energy. */
   weather?: { getWeather(): Promise<unknown> };
+  /** The apps on the hub; only asked whether one is there. */
+  apps?: { getApp(args: { id: string }): Promise<unknown> };
   energy?: {
     getReportDay(args: { date: string }): Promise<unknown>;
     getReportWeek(args: { isoWeek: string }): Promise<unknown>;
@@ -702,6 +704,17 @@ export function createHomeyApiClient(
       } catch {
         // the liveness check finds out what is the matter
         return null;
+      }
+    },
+    async appInstalled(app) {
+      const conn = current;
+      if (!conn?.api.apps) return false;
+      try {
+        await conn.api.apps.getApp({ id: app });
+        return true;
+      } catch {
+        // not there, or the hub may not say: as good as not there
+        return false;
       }
     },
     async readWeather() {

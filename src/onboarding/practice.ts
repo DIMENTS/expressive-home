@@ -72,7 +72,7 @@ export function createPractice(t: Translate, schedule: (flush: () => void) => vo
         // unlocking is what asks for holding; locking again goes with one tap
         if (value === false) did('lock');
       },
-      press: () => {}, setCapability: () => {}, lamps: () => {}, nudge: () => {},
+      press: () => {}, setCapability: () => {}, lamps: () => {}, nudge: () => {}, aim: () => {},
       // there is no window of a device here: it is told what would open
       openDevice: () => opened(),
       startFlow: async () => false,

@@ -167,3 +167,38 @@ test('the chart of a hero is kept when it is one there is; anything else falls a
   odd.dashboards[0]!['chart'] = 'taart';
   expect(JSON.stringify(normalizeHubLayout(odd))).not.toContain('taart');
 });
+
+test('the width on a phone comes back as it was; one a kind cannot have follows the kind; nonsense falls away', () => {
+  const lamp = { kind: 'light', id: 't-1', deviceId: 'd', size: 'wide', onoffCapabilityId: null, dimCapabilityId: 'dim' } as const;
+  const kept = hubLayout([overview([ownSection('own:s-a', [
+    tileLayout(lamp, { phoneSize: 'wide' }),
+    sensorTile('t-2', 'd', 'measure_power', { phoneSize: 'single' }),
+    sensorTile('t-3', 'd', 'measure_humidity'),
+  ])])]);
+  expect(normalizeHubLayout(round(kept))).toEqual(kept);
+  const odd = round(hubLayout([overview([ownSection('own:s-a', [
+    tileLayout({ kind: 'multi', id: 't-4', deviceId: 'd', size: 'wide', capabilityIds: ['a', 'b', 'c'] }, { phoneSize: 'single' }),
+    flowTile('t-5', 'f'),
+    sensorTile('t-6', 'd', 'measure_power'),
+  ])])])) as { dashboards: { sections: { tiles: Record<string, unknown>[] }[] }[] };
+  const tiles = odd.dashboards[0]!.sections[0]!.tiles;
+  tiles[1]!['phoneSize'] = 'wide';
+  tiles[2]!['phoneSize'] = 'huge';
+  const read = normalizeHubLayout(odd)!.dashboards[0]!.sections![0]!.tiles;
+  expect(read.map((tile) => tile.phoneSize)).toEqual(['wide', 'single', undefined]);
+  expect(read[2]).not.toHaveProperty('phoneSize');
+});
+
+test('the widths on a phone beside the automatic overview come back; only there, only sane ones, and not too many', () => {
+  const automatic = hubLayout([board('overview', null, { phoneSizes: { 'd1:light': 'wide', 'd2:switch': 'single' } })]);
+  expect(normalizeHubLayout(round(automatic))).toEqual(automatic);
+  const raw = JSON.parse('{"dashboards":[{"id":"overview","name":null,"icon":null,"sections":null,"phoneSizes":{"d1:light":"huge","__proto__":"wide","d2:switch":"wide"}}'
+    + ',{"id":"d-own","name":null,"icon":null,"sections":[],"phoneSizes":{"d3:light":"wide"}}],"known":[],"names":{}}') as unknown;
+  const read = normalizeHubLayout(raw)!;
+  expect(read.dashboards[0]!.phoneSizes).toEqual({ 'd2:switch': 'wide' });
+  expect(read.dashboards[1]).not.toHaveProperty('phoneSizes');
+  const many = Object.fromEntries(Array.from({ length: LIMITS.tilesPerDashboard + 5 }, (_, i) => [`d${i}:light`, 'wide']));
+  expect(Object.keys(normalizeHubLayout({ dashboards: [{ id: 'overview', name: null, icon: null, sections: null, phoneSizes: many }] })!.dashboards[0]!.phoneSizes!)).toHaveLength(LIMITS.tilesPerDashboard);
+  // nothing to remember: no field at all, as before this version
+  expect(normalizeHubLayout(round(hubLayout([board('overview', null, { phoneSizes: {} })])))!.dashboards[0]).not.toHaveProperty('phoneSizes');
+});

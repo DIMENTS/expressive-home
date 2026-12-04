@@ -7,7 +7,7 @@ import '../parts/icon';
 
 export interface EnergyFaceOptions {
   period: EnergyPeriod;
-  /** As it is shown: on a phone no tile is wide. */
+  /** As it is shown: on a phone as wide as it is there. */
   wide: boolean;
   /** The second row with the largest devices. */
   devices: boolean;

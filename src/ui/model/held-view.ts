@@ -1,4 +1,6 @@
 import { applianceOf } from '../../controls/appliance';
+import { cookingCommands, cookingOf, cookingState } from '../../controls/cooking';
+import { mowerCommands, mowerOf } from '../../controls/mower';
 import { chargerCommands, chargerOf, chargerState } from '../../controls/charger';
 import { isDangerous } from '../../controls/danger';
 import { yesNo } from '../../controls/find';
@@ -36,5 +38,29 @@ export function chargerCommand(device: Device, t: Translate): HeldCommand | null
     ...command, guarded, icon: charging ? 'stop' : 'bolt', main: !charging,
     text: guarded ? t('charger.hold.stop') : t(charging ? 'charger.stop' : 'charger.start'), short: guarded ? t('charger.stop') : '',
     label: t(charging ? 'charger.label.stop' : 'charger.label.start', { name: device.name }),
+  };
+}
+
+/** Switching an oven or a cooktop on, held; null when it is on or cannot be switched on from here. */
+export function cookingOnCommand(device: Device, t: Translate): HeldCommand | null {
+  const cooking = cookingOf(device);
+  const on = cooking && cookingState(cooking).on !== true ? cookingCommands(cooking).on : null;
+  if (!on) return null;
+  const guarded = isDangerous(device, on.capabilityId, on.value);
+  return {
+    ...on, guarded, icon: 'power_settings_new', main: true,
+    text: guarded ? t('cooking.hold.on') : t('cooking.on'), short: guarded ? t('cooking.on') : '', label: t('cooking.label.on', { name: device.name }),
+  };
+}
+
+/** Starting a lawnmower, held; null when it cannot be started from here. */
+export function mowerGoCommand(device: Device, t: Translate): HeldCommand | null {
+  const mower = mowerOf(device);
+  const go = mower ? mowerCommands(mower).go : null;
+  if (!go) return null;
+  const guarded = isDangerous(device, go.capabilityId, go.value);
+  return {
+    ...go, guarded, icon: 'play_arrow', main: true,
+    text: guarded ? t('mower.hold.go') : t('mower.go'), short: guarded ? t('mower.go') : '', label: t('mower.label.go', { name: device.name }),
   };
 }

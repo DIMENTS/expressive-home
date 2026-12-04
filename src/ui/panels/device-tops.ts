@@ -7,15 +7,21 @@ import { guardOf } from '../../controls/guard';
 import { applianceOf, applianceState } from '../../controls/appliance';
 import { carOf, carState } from '../../controls/car';
 import { chargerOf, chargerState } from '../../controls/charger';
+import { cookingCommands, cookingOf, cookingState, ovenStep, type TargetSteps } from '../../controls/cooking';
 import { fanOf, fanState } from '../../controls/fan';
+import { number } from '../../controls/find';
+import { fridgeOf, fridgeStep } from '../../controls/fridge';
+import { humidityOf, humidityState, humidityStep, humidityValue } from '../../controls/humidity';
+import { mowerCommands, mowerOf, mowerState } from '../../controls/mower';
 import { vacuumCommands, vacuumOf, vacuumState } from '../../controls/vacuum';
 import { formatKwh } from '../../widgets/energy';
-import { applianceCommand, chargerCommand } from '../model/held-view';
-import { heldButton } from '../tiles/held';
+import { applianceCommand, chargerCommand, cookingOnCommand, mowerGoCommand } from '../model/held-view';
+import { heldButton, sendSafe } from '../tiles/held';
 import { mediaOf, mediaState } from '../../controls/media';
 import type { HouseKind } from '../../dashboard/types';
 import type { Capability, Device } from '../../homey/types';
 import { formatValue, joinValue } from '../../i18n/format';
+import type { MessageKey } from '../../i18n/index';
 import type { UiContext } from '../app/context';
 import { targetView } from '../model/climate-view';
 import { coverNames, coverText } from '../model/cover-view';
@@ -238,7 +244,7 @@ function fanTop(host: TopHost, device: Device, enabled: boolean, draw: Draw) {
   if (!fan) return nothing;
   const { t } = host.ctx;
   const speed = fan.speed ? shown(host, fan.speed) : null;
-  const { on, oscillating } = fanState(fan);
+  const { on, oscillating, light } = fanState(fan);
   const part = fraction(speed);
   const name = { name: device.name };
   const range = { min: speed?.min ?? 0, max: speed?.max ?? 1, step: speed?.step ?? null };
@@ -246,6 +252,7 @@ function fanTop(host: TopHost, device: Device, enabled: boolean, draw: Draw) {
     <div class="line tall">
       ${controlButtonIf(fan.onoff, () => ({ icon: 'power_settings_new', label: t('fan.label.power', name), run: () => host.ctx.actions.setCapability(device.id, fan.onoff!.id, on !== true), main: on === true, disabled: !enabled }))}
       ${controlButtonIf(fan.oscillating, () => ({ icon: 'swap_horiz', label: t('fan.label.swing', name), run: () => host.ctx.actions.setCapability(device.id, fan.oscillating!.id, oscillating !== true), pressed: oscillating === true, disabled: !enabled }))}
+      ${controlButtonIf(fan.light, () => ({ icon: 'lightbulb', label: t('fan.label.light', name), run: () => host.ctx.actions.setCapability(device.id, fan.light!.id, light !== true), pressed: light === true, disabled: !enabled }))}
     </div>
     ${speed ? html`<mh-slider .fraction=${live(part ?? 0)} label=${t('fan.label.speed', name)} valueText=${part === null ? '' : `${Math.round(part * 100)}%`} .step=${stepOf(range) / (range.max - range.min || 1)} ?disabled=${!enabled}
       @slide=${(e: CustomEvent<{ fraction: number }>) => settle(host, device, speed, valueAt(e.detail.fraction, range), false)}
@@ -302,6 +309,85 @@ function carTop(host: TopHost, device: Device, enabled: boolean) {
     ${commands.length ? html`<div class="line">${commands.map((command) => heldButton(host as unknown as HTMLElement, host.ctx, device, { ...command, main: !command.guarded }, { large: true, enabled }))}</div>` : nothing}`;
 }
 
+/** A large stepper for a number of an oven, a fridge or a humidity, through `aim`. */
+function aimStepper(host: TopHost, device: Device, cap: Capability, at: number, steps: TargetSteps, enabled: boolean,
+  show: { value: string; unit: string; spoken: string; less: string; more: string }, toValue: (next: number) => number = (next) => next) {
+  return html`<mh-stepper large value=${show.value} unit=${show.unit} spoken=${show.spoken} less=${show.less} more=${show.more}
+    ?atLeast=${at - steps.step < steps.min || !enabled} ?atMost=${at + steps.step > steps.max || !enabled}
+    @step=${(event: CustomEvent<{ steps: number }>) => host.ctx.actions.aim(device.id, cap.id, toValue(Math.min(steps.max, Math.max(steps.min, at + event.detail.steps * steps.step))))}></mh-stepper>`;
+}
+
+function mowerTop(host: TopHost, device: Device, enabled: boolean) {
+  const mower = mowerOf(device);
+  if (!mower) return nothing;
+  const { t, actions } = host.ctx;
+  const { stand, battery } = mowerState(mower);
+  const { pause, home } = mowerCommands(mower);
+  const go = mowerGoCommand(device, t);
+  const name = { name: device.name };
+  const mowing = stand === 'mowing';
+  return html`${standsOf(host, device, 'mower')}${barOf(battery === null ? null : battery / 100)}
+    ${go || pause || home ? html`<div class="line">
+      ${mowing ? controlButtonIf(pause, () => ({ icon: 'pause', label: t('mower.label.pause', name), run: () => sendSafe(host.ctx, device, pause!.capabilityId, pause!.value), main: true, filled: true, disabled: !enabled }))
+        : go ? heldButton(host as unknown as HTMLElement, host.ctx, device, go, { large: true, enabled }) : nothing}
+      ${controlButtonIf(home, () => ({ icon: 'home', label: t('mower.label.home', name), run: () => sendSafe(host.ctx, device, home!.capabilityId, home!.value), disabled: !enabled }))}
+    </div>` : nothing}`;
+}
+
+function cookingTop(host: TopHost, device: Device, enabled: boolean, draw: Draw) {
+  const cooking = cookingOf(device);
+  if (!cooking) return nothing;
+  const { t, actions } = host.ctx;
+  const { on, target } = cookingState(cooking);
+  const name = { name: device.name };
+  const steps = cooking.target && target !== null ? ovenStep(cooking.target) : null;
+  const switchOn = cookingOnCommand(device, t);
+  const { off } = cookingCommands(cooking);
+  // a cooktop of zones is switched zone by zone, each as it stands below: on is held there too
+  const zones = cooking.onoff === null ? cooking.zones : [];
+  return html`${standsOf(host, device, 'cooking')}
+    ${steps && cooking.target ? aimStepper(host, device, cooking.target, target!, steps, enabled, {
+      value: degrees(target!, t).slice(0, -1), unit: '°', spoken: t('climate.spoken', { name: device.name, target: degrees(target!, t) }), less: t('climate.colder', name), more: t('climate.warmer', name),
+    }) : nothing}
+    ${zones.map((zone) => draw(zone))}
+    ${on === true && zones.length === 0 && off.length > 0 ? html`<div class="line">${controlButton({ icon: 'power_settings_new', label: t('cooking.label.off', name), run: () => { for (const command of off) sendSafe(host.ctx, device, command.capabilityId, command.value); }, disabled: !enabled })}</div>`
+      : switchOn ? html`<div class="line">${heldButton(host as unknown as HTMLElement, host.ctx, device, switchOn, { large: true, enabled })}</div>` : nothing}
+    ${cooking.mode ? draw(cooking.mode) : nothing}
+    ${cooking.time ? draw(cooking.time) : nothing}`;
+}
+
+function fridgeTop(host: TopHost, device: Device, enabled: boolean) {
+  const fridge = fridgeOf(device);
+  if (!fridge) return nothing;
+  const { t } = host.ctx;
+  return html`${standsOf(host, device, 'fridge')}
+    ${fridge.compartments.map((part) => {
+      const title = part.kind ? t(`fridge.${part.kind}Title` as MessageKey) : part.title;
+      const at = number(part.target);
+      const steps = part.target && at !== null ? fridgeStep(part.target) : null;
+      const now = number(part.measure);
+      const named = { name: `${device.name}, ${title}` };
+      return html`<div class="row"><span class="label">${title}</span><span class="value">${now === null ? '' : degrees(now, t)}</span></div>
+        ${steps && at !== null ? aimStepper(host, device, part.target!, at, steps, enabled, {
+          value: degrees(at, t).slice(0, -1), unit: '°', spoken: t('climate.spoken', { name: named.name, target: degrees(at, t) }), less: t('climate.colder', named), more: t('climate.warmer', named),
+        }) : nothing}`;
+    })}`;
+}
+
+function humidityTop(host: TopHost, device: Device, enabled: boolean) {
+  const humidity = humidityOf(device);
+  if (!humidity) return nothing;
+  const { t, actions } = host.ctx;
+  const { on, target } = humidityState(humidity);
+  const shownTarget = target === null ? null : Math.round(target);
+  const title = { title: t('humidity.target').toLocaleLowerCase(t.locale), name: device.name };
+  return html`${standsOf(host, device, 'humidity')}
+    ${humidity.target?.setable && shownTarget !== null ? aimStepper(host, device, humidity.target, shownTarget, { step: humidityStep(humidity), min: 0, max: 100 }, enabled, {
+      value: String(shownTarget), unit: '%', spoken: t('climate.spoken', { name: device.name, target: `${shownTarget}%` }), less: t('target.label.lower', title), more: t('target.label.higher', title),
+    }, (next) => humidityValue(humidity.target!, next)) : nothing}
+    ${humidity.onoff ? html`<div class="line tall">${controlButton({ icon: 'power_settings_new', label: t('fan.label.power', { name: device.name }), run: () => actions.setCapability(device.id, humidity.onoff!.id, on !== true), main: on === true, disabled: !enabled })}</div>` : nothing}`;
+}
+
 /** The top of the window of a device of a house; `draw` draws a control as it would stand below. */
 export function deviceTop(host: TopHost, device: Device, kind: HouseKind, enabled: boolean, draw: Draw): TemplateResult {
   const top = kind === 'climate' ? climateTop(host, device, enabled, draw)
@@ -312,7 +398,11 @@ export function deviceTop(host: TopHost, device: Device, kind: HouseKind, enable
             : kind === 'appliance' ? applianceTop(host, device, enabled)
               : kind === 'charger' ? chargerTop(host, device, enabled, draw)
                 : kind === 'car' ? carTop(host, device, enabled)
-                  : guardTop(host, device, enabled);
+                  : kind === 'mower' ? mowerTop(host, device, enabled)
+                    : kind === 'cooking' ? cookingTop(host, device, enabled, draw)
+                      : kind === 'fridge' ? fridgeTop(host, device, enabled)
+                        : kind === 'humidity' ? humidityTop(host, device, enabled)
+                          : guardTop(host, device, enabled);
   return html`<div class="top-of ${kind}">${top}</div>`;
 }
 

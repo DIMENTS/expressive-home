@@ -1,8 +1,11 @@
+import { readCalendar, type Calendar } from '../../widgets/calendar';
+import '../panels/calendar-panel';
+import { mockCalendar } from '../../mock/calendar';
 import type { HeroChart } from '../../layout/types';
 import { LitElement, css, html, nothing } from 'lit';
 import { createHomeyApiClient, type HomeyApiLib } from '../../homey/api-client';
 import type { HomeyClient } from '../../homey/client';
-import { createSwitchableTranslate, createTranslate, resolveLanguage, type Language, type Translate } from '../../i18n';
+import { createSwitchableTranslate, createTranslate, resolveLanguage, type Language, type MessageKey, type Translate } from '../../i18n';
 import { createMockClient } from '../../mock/mock-client';
 import { createStore, type Store } from '../../state/store';
 import { createDefaultConfig, type ConfigStore } from '../../storage/config';
@@ -38,7 +41,7 @@ import { readLayoutFile } from '../../layout/file';
 import { heroSectionId, OVERVIEW_ID, roomBoardId, roomOfBoard, ROOMS_ID, type Column, type DashboardLayout, type HeroChoice, type SectionLayout, type TileLayout } from '../../layout/types';
 import { isLibraryIcon } from '../icons/library';
 import { pickHero } from '../../dashboard/hero';
-import { isDeviceTile, sectionId, type Section, type SectionKind, type TileSpec } from '../../dashboard/types';
+import { isDeviceTile, sectionId, type Section, type SectionKind, type TileSpec, type WidgetTileSpec } from '../../dashboard/types';
 import { builtInWidget, widgetName } from '../../widgets/catalog';
 import type { CapabilityValue } from '../../homey/types';
 import { createLocalWidgets, type WidgetLibrary } from '../../widgets/library-source';
@@ -68,6 +71,7 @@ import type { Grouping } from '../../dashboard/types';
 import { roomsOf } from '../../rooms/rooms';
 import { dangerQuestion } from '../model/guard-view';
 import type { DangerDetail } from '../parts/ask-danger';
+import type { SizeLock, TileSizeDetail } from '../tiles/tile-base';
 import { servedEnvironment } from './served';
 import { awayPairing, createSynced, keepAwayPairing, pairAway, type AwayPairResult, type Synced } from './synced';
 import type { AwayState } from '../panels/sync-section';
@@ -108,17 +112,19 @@ import { PAGES_TEXT, PAGES_URL } from '../../app/links';
 import { richText } from '../parts/rich-text';
 import '../onboarding/onboarding';
 
+/** What a tap on a tile says while sizing, when its width on a phone cannot change. */
+const SIZE_LOCKS: Readonly<Record<SizeLock, MessageKey>> = { multi: 'tileSettings.multiWide', alone: 'sizing.alone', rows: 'sizing.rows', flow: 'sizing.flow' };
 /** The rest screen waits this long for a theme that is being tried out. */
 const TRY_OUT_REST_MS = 10 * 60_000;
 /** How often a page asks the weather and a period of energy while something shows it. */
-export const READ_EVERY_MS = { weather: 10 * 60_000, day: 5 * 60_000, week: 30 * 60_000, month: 30 * 60_000 } as const;
+export const READ_EVERY_MS = { weather: 10 * 60_000, calendar: 5 * 60_000, day: 5 * 60_000, week: 30 * 60_000, month: 30 * 60_000 } as const;
 
 const homeyLib = (): HomeyApiLib | null =>
   (typeof (window as { HomeyAPIV3Local?: unknown }).HomeyAPIV3Local === 'function' ? (window as unknown as HomeyApiLib) : null);
 
 /** The example hub: a house, or a camper with friendly names; values move a little until it is left, nothing goes to a hub. */
 function createDemoClient(which: Demo, language: Language): HomeyClient {
-  const mock = which === 'house' ? createMockClient(houseRaw(language), { life: houseLife() }) : createMockClient(demoRaw());
+  const mock = which === 'house' ? createMockClient(houseRaw(language), { life: houseLife(), calendar: (now) => mockCalendar(now, language) }) : createMockClient(demoRaw());
   const eventsPerSecond = simulationRate(window.location.search);
   mock.simulate(
     { setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (handle) => window.clearInterval(handle as number) },
@@ -320,7 +326,7 @@ export const ONBOARDED_KEY = 'dashboard.onboarded';
  * before the element is attached to replace the browser's (tests do).
  */
 export class MhApp extends LitElement {
-  static override properties = { state: { state: true }, panel: { state: true }, editPanel: { state: true }, freshTiles: { state: true }, sectionDialog: { state: true }, boardDialog: { state: true }, pairIssue: { state: true }, pairing: { state: true }, scanned: { state: true }, phone: { state: true }, question: { state: true }, asking: { state: true }, draftLook: { state: true }, boardLook: { state: true }, onboarding: { state: true }, reads: { state: true }, arriving: { state: true }, pointing: { state: true }, next: { state: true }, nextDialog: { state: true } };
+  static override properties = { state: { state: true }, panel: { state: true }, editPanel: { state: true }, freshTiles: { state: true }, sectionDialog: { state: true }, boardDialog: { state: true }, pairIssue: { state: true }, pairing: { state: true }, scanned: { state: true }, phone: { state: true }, sizing: { state: true }, question: { state: true }, asking: { state: true }, draftLook: { state: true }, boardLook: { state: true }, onboarding: { state: true }, reads: { state: true }, arriving: { state: true }, pointing: { state: true }, next: { state: true }, nextDialog: { state: true } };
   declare state: AppState;
   /** The panel opened from the rail or a header label. */
   declare panel: 'none' | 'theme' | 'settings' | 'wall';
@@ -340,6 +346,8 @@ export class MhApp extends LitElement {
    * hidden, not ended, with what was typed in them: a window can be narrow for a moment (an iPad that goes to the background).
    */
   declare phone: boolean;
+  /** "Tegels breder of smaller": only on a phone, and gone when the window is wider or another screen opens. */
+  declare sizing: boolean;
   /** A question before something is taken away; it keeps its text while the dialog fades out. */
   declare question: Question;
   declare asking: boolean;
@@ -411,6 +419,7 @@ export class MhApp extends LitElement {
     this.pairing = false;
     this.scanned = '';
     this.phone = this.narrow?.matches ?? false;
+    this.sizing = false;
     this.question = { heading: '', text: '', ok: '', run: () => {} };
     this.draftLook = null;
     this.boardLook = false;
@@ -428,7 +437,10 @@ export class MhApp extends LitElement {
   /** What the hub said last of the widgets of other apps, by their reference. */
   /** The weather and the periods of energy of the hub, asked while something shows them. */
   private weatherSource!: ReadSource<Weather>;
+  private calendarSource!: ReadSource<Calendar>;
   private energySources!: Record<EnergyPeriod, ReadSource<EnergyReport>>;
+  /** The calendar widget whose window is open. */
+  private calendarOpen: WidgetTileSpec | null = null;
   private hadRoute = false;
   /** Fully Kiosk lets the page reach the light of the screen; null anywhere else. */
   private readonly fully = fullyOf(window);
@@ -527,6 +539,7 @@ export class MhApp extends LitElement {
       setTimeout: env.setTimeout, clearTimeout: env.clearTimeout, now: () => Date.now(),
     };
     this.weatherSource = createReadSource({ ...sight, read: () => this.controller.readWeather(), parse: readWeather, everyMs: READ_EVERY_MS.weather });
+    this.calendarSource = createReadSource({ ...sight, read: () => this.controller.readCalendar(), parse: readCalendar, everyMs: READ_EVERY_MS.calendar });
     const energySource = (period: EnergyPeriod) => createReadSource({
       ...sight, read: () => this.controller.readEnergy(period), parse: readEnergyReport, everyMs: READ_EVERY_MS[period], period: energyPeriodClock(period),
     });
@@ -543,7 +556,8 @@ export class MhApp extends LitElement {
           appApi: (ref, method, path, body) => appWidgetCall(env.served!.appWidgetApi, ref, method, path, body),
         } : {}),
         ...(env.served?.appLive ? { live: (ref, listener) => env.served!.appLive!(ref, listener) } : {}),
-        weather: this.weatherSource, energy: (period) => this.energySources[period] } };
+        weather: this.weatherSource, energy: (period) => this.energySources[period],
+        calendar: this.calendarSource, openCalendar: (spec) => { this.calendarOpen = spec; this.requestUpdate(); } } };
     this.widgetLibrary = env.served?.widgets ?? env.synced?.widgets ?? createLocalWidgets(safeStorage(() => window.localStorage), () => this.controller.hubId(), window);
     this.widgetLibrary.subscribe(() => this.requestUpdate());
     if (env.served) this.next = readNext(this.kept(NEXT_KEY));
@@ -553,7 +567,7 @@ export class MhApp extends LitElement {
       this.state = this.controller.getState();
       // the hub came back: what is shown of it is asked again
       const route = this.state.route !== null;
-      const reads = [this.weatherSource, ...Object.values(this.energySources)];
+      const reads = [this.weatherSource, this.calendarSource, ...Object.values(this.energySources)];
       // what is known of one hub is never shown as of the next
       if (this.state.hubId !== this.readsOf) for (const source of reads) source.clear();
       else if (route && !this.hadRoute) for (const source of reads) source.refresh();
@@ -602,7 +616,10 @@ export class MhApp extends LitElement {
     }
     if (this.narrow) {
       const { narrow } = this;
-      const follow = (): void => { this.phone = narrow.matches; };
+      const follow = (): void => {
+        this.phone = narrow.matches;
+        if (!this.phone) this.sizing = false;
+      };
       follow();
       this.stopNarrow = watchPhone(narrow, follow);
     }
@@ -647,6 +664,8 @@ export class MhApp extends LitElement {
     if (this.draftLook && (this.panel !== 'theme' || (phase !== 'dashboard' && phase !== 'demo'))) this.draftLook = null;
     // what may be at rest follows from everything that is shown
     if (!this.started) return;
+    // tiles made wider or narrower where that cannot be shown: it ends, and does not come back by itself later
+    if (this.sizing && !this.canSize()) this.sizing = false;
     this.wall.changed();
     if (this.outdated) this.loadAnew();
   }
@@ -1021,6 +1040,7 @@ export class MhApp extends LitElement {
 
   /** The rail and the header labels open a panel; a dashboard closes it. One floating panel at a time. */
   private navigate(to: RailTarget): void {
+    this.sizing = false;
     if (to === 'theme' || to === 'settings') {
       this.controller.closeDevice();
       this.editPanel = null;
@@ -1029,6 +1049,22 @@ export class MhApp extends LitElement {
     }
     this.panel = 'none';
     this.controller.openBoard(to.slice('board:'.length));
+  }
+
+  /** Whether tiles can be made wider or narrower here: on a phone that may arrange, on a dashboard of its own. */
+  private canSize(): boolean {
+    return this.phone && this.state.phase !== 'connecting' && this.controller.status().canArrange !== false && this.openDashboard() !== undefined;
+  }
+
+  /** A tap on a tile while sizing: its other width on a phone, or why that cannot be. */
+  private onTileSize({ tileId, wide, lock, name }: TileSizeDetail): void {
+    const { t } = this.ctx;
+    if (lock !== null) {
+      this.notify({ text: t(SIZE_LOCKS[lock]), icon: 'info' });
+      return;
+    }
+    this.controller.edit({ type: 'set-phone-size', dashboardId: this.state.boardId, tileId, size: wide ? 'single' : 'wide' });
+    this.dashboardScreen?.announce(t(wide ? 'sizing.nowSingle' : 'sizing.nowWide', { name }));
   }
 
   /** The name of a dashboard: the owner's own, otherwise "Overzicht" in the language of the app. */
@@ -1555,7 +1591,7 @@ export class MhApp extends LitElement {
     const row = this.appRows.get(ref);
     if (row) return appSettings(row, this.ctx.t.language, this.ctx.t('widget.setting.devices'));
     const own = this.ownWidgetOf(ref);
-    return own ? ownSettings(own, this.ctx.t.language) : builtInSettings(ref, this.ctx.t);
+    return own ? ownSettings(own, this.ctx.t.language) : builtInSettings(ref, this.ctx.t, this.calendarSource.get().value?.calendars ?? []);
   }
 
   /** What the settings of a widget can choose from: the dashboards, the devices and their values, the flows. */
@@ -1619,7 +1655,7 @@ export class MhApp extends LitElement {
     const rooms = snapshot ? roomsOf(snapshot, this.ctx.t) : [];
     const banner = !connecting && status.route === null ? 'offline' : s.restored ? 'restored' : this.outdated && !s.editing ? 'update' : 'none';
     return html`<mh-dashboard exportparts=${DASHBOARD_PARTS} .ownCss=${this.ownCssOn} .ctx=${this.ctx} .board=${s.board} .boards=${this.places()} .rooms=${rooms} .room=${rooms.find((room) => roomBoardId(room.id) === s.boardId) ?? null} boardName=${open ? this.boardName(open) : ''} boardIcon=${open ? this.boardIcon(open) : 'dashboard'} .boardMenu=${this.boardMenu(open)}
-      ?editing=${s.editing && !this.phone} ?canUndo=${s.canUndo} ?firstTime=${open?.sections === null} phase=${phase} emptyReason=${empty} banner=${banner}
+      ?editing=${s.editing && !this.phone} ?sizing=${this.sizing && this.canSize()} ?sizable=${this.canSize()} ?canUndo=${s.canUndo} ?firstTime=${open?.sections === null} phase=${phase} emptyReason=${empty} banner=${banner}
       ?inert=${this.wall.shown !== 'none'} ?resting=${this.wall.covered} density=${this.shownDensity()} ?connecting=${connecting && !s.startUnreachable} activePanel=${this.panel === 'wall' ? 'settings' : this.panel}
       .sectionSeeds=${s.sectionSeeds} .heroChart=${open?.chart ?? null} mode=${this.shownMode()} .look=${this.shownStyle()} .baseSeed=${this.shownSeed()}
       @section-seed=${(e: CustomEvent<{ sectionId: string; seed: string | null }>) => this.controller.setSectionSeed(e.detail.sectionId, e.detail.seed)}
@@ -1635,6 +1671,8 @@ export class MhApp extends LitElement {
       @open-hero=${(e: CustomEvent<{ sectionId: string }>) => this.openEditPanel({ kind: 'hero', sectionId: e.detail.sectionId })}
       @open-tile=${(e: CustomEvent<{ tileId: string }>) => this.openEditPanel({ kind: 'tile', tileId: e.detail.tileId })}
       @layout-edit=${(e: CustomEvent<{ edit: LayoutEdit }>) => this.onEdit(e.detail.edit)}
+      @start-sizing=${() => { this.panel = 'none'; this.controller.closeDevice(); this.sizing = true; }} @sizing-done=${() => { this.sizing = false; }}
+      @tile-size=${(e: CustomEvent<TileSizeDetail>) => this.onTileSize(e.detail)}
       @toggle-edit=${() => { if (this.phone) return; if (!this.state.editing) { this.pointing = false; this.markNext('edit'); } this.controller.setEditing(!this.state.editing); }} @done=${() => this.controller.setEditing(false)} @undo=${() => this.undo()}
       .next=${this.nextView()} ?arriving=${this.arriving} ?pointEdit=${this.pointing} @pointer-ok=${() => { this.pointing = false; }}
       @next-step=${(e: CustomEvent<{ step: NextStep }>) => this.onNextStep(e.detail.step)} @next-dismiss=${() => this.dismissNext()}
@@ -1642,6 +1680,7 @@ export class MhApp extends LitElement {
       ${this.renderEditPanels(open ? this.boardName(open) : '')}
       ${this.renderSectionDialog()}${this.renderBoardDialog()}${this.renderBoardLook()}${this.renderQuestion()}
       <mh-device-panel .ctx=${this.ctx} .deviceId=${connecting ? null : s.openDeviceId} @close=${() => this.controller.closeDevice()}></mh-device-panel>
+      <mh-calendar-panel .ctx=${this.ctx} .spec=${connecting ? null : this.calendarOpen} @close=${() => { this.calendarOpen = null; this.requestUpdate(); }}></mh-calendar-panel>
       <mh-theme-panel .t=${this.ctx.t} .sunDark=${this.sunDarkNow} ?open=${this.panel === 'theme'} ?phone=${this.phone} .look=${s.look} density=${s.theme.density} .presets=${rustigExpressive.color.presets}
         ?safe=${this.safe} ?systemDark=${this.media?.matches ?? false} .boardTheme=${chosen.why === 'board' ? chosen.file.id : null}
         @look-choose=${(e: CustomEvent<LookChoose>) => this.onLookChoose(e.detail)} @look-target=${(e: CustomEvent<{ target: LookTarget }>) => this.onLookTarget(e.detail.target)}

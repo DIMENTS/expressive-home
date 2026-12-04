@@ -36,6 +36,9 @@
     details > summary { cursor: pointer; padding: 12px 0; font-weight: 700; min-height: 24px; }
     .names { overflow-wrap: anywhere; }
     .link { display: inline-block; padding: 10px 0; }
+    .calendar .dot { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+    .calendar .c1 { background: #3b6939; } .calendar .c2 { background: #38656a; } .calendar .c3 { background: #52634f; }
+    .calendar .c4 { background: #6a5f2c; } .calendar .c5 { background: #6b4a7a; } .calendar .c6 { background: #2f5f86; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -122,6 +125,20 @@
         <p><button class="homey-button-primary-full" id="keep" data-i18n="settings.flowsKeep"></button></p>
       </div>
       <p><button class="homey-button-danger-shadow" id="forget" data-i18n="settings.flowsForget" hidden></button></p>
+    </fieldset>
+
+    <fieldset class="homey-form-fieldset">
+      <legend class="homey-form-legend" data-i18n="settings.calendars"></legend>
+      <p data-i18n="settings.calendarsText"></p>
+      <div id="calendarList"></div>
+      <p class="message" id="calendarApp" hidden></p>
+      <label class="homey-form-label" for="calendarLink" data-i18n="settings.calendarLink"></label>
+      <input class="homey-form-input" id="calendarLink" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="calendarResult">
+      <label class="homey-form-label" for="calendarName" data-i18n="settings.calendarName"></label>
+      <input class="homey-form-input" id="calendarName" type="text" maxlength="40" autocomplete="off">
+      <p class="message" id="calendarResult" role="status"></p>
+      <p><button class="homey-button-primary-full" id="calendarAdd" data-i18n="settings.calendarAdd"></button></p>
+      <p data-i18n="settings.calendarsHow"></p>
     </fieldset>
 
     <fieldset class="homey-form-fieldset">
@@ -467,7 +484,69 @@
         var live = state.flowKey === 'wide' && state.appLive && state.appLive.state !== 'none' ? state.appLive : null;
         say('liveState', live === null ? '' : t('live-' + (live.state === 'on' && live.apps === 1 ? 'on-one' : live.state), { apps: String(live.apps) }));
         $('liveState').hidden = live === null;
+        showCalendars(state.calendars);
       }
+
+      // ----- calendars: a name, a colour and how it is doing; the link never comes back -----
+
+      var calendarsShown = '';
+      function showCalendars(list) {
+        if (!list) return;
+        var mark = JSON.stringify(list);
+        if (mark === calendarsShown) return;
+        calendarsShown = mark;
+        var box = $('calendarList');
+        box.textContent = '';
+        list.calendars.forEach(function (calendar) {
+          var row = document.createElement('div');
+          row.className = 'device calendar';
+          var dot = document.createElement('span');
+          dot.className = 'dot c' + calendar.colour;
+          dot.setAttribute('aria-hidden', 'true');
+          var text = document.createElement('div');
+          text.textContent = calendar.name;
+          var small = document.createElement('small');
+          small.textContent = calendar.problem ? t('calendar-' + calendar.problem)
+            : calendar.source === 'app' ? t('calendarApp')
+              : calendar.updatedAt ? t('calendarCount', { time: clock(calendar.updatedAt), n: String(calendar.count) }) : t('calendarNever');
+          text.appendChild(small);
+          row.appendChild(dot);
+          row.appendChild(text);
+          if (calendar.source === 'link') {
+            var remove = document.createElement('button');
+            remove.className = 'homey-button-danger-shadow';
+            remove.textContent = t('calendarRemove', { name: calendar.name });
+            remove.onclick = function () {
+              Homey.confirm(t('calendarConfirm', { name: calendar.name }), null, function (error, yes) {
+                if (error || !yes) return;
+                call('DELETE', '/calendars/' + encodeURIComponent(calendar.id)).then(refresh, failed).then(function () { $('calendarLink').focus(); });
+              });
+            };
+            row.appendChild(remove);
+          }
+          box.appendChild(row);
+        });
+        var app = list.app === 'needs-key' || list.app === 'unreadable' ? t('calendarApp-' + list.app) : '';
+        say('calendarApp', app);
+        $('calendarApp').hidden = app === '';
+      }
+
+      var addingCalendar = false;
+      function addCalendar() {
+        if (addingCalendar) return;
+        addingCalendar = true;
+        $('calendarResult').textContent = '';
+        call('POST', '/calendars', { link: $('calendarLink').value, name: $('calendarName').value }).then(function (answer) {
+          if (answer.ok) { $('calendarLink').value = ''; $('calendarName').value = ''; }
+          $('calendarResult').textContent = answer.ok ? (answer.problem ? t('calendar-' + answer.problem) : t('calendarAdded')) : t('calendar-' + answer.problem);
+          return refresh();
+        }, failed).then(function () { addingCalendar = false; });
+      }
+      $('calendarAdd').onclick = addCalendar;
+      $('calendarName').onkeydown = function (event) {
+        if (event.key === 'Enter') { event.preventDefault(); addCalendar(); }
+      };
+
       function refresh() {
         var mark = turn;
         return call('GET', '/state').then(function (state) { show(state, mark === turn); }, function () {});

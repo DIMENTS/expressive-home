@@ -12,6 +12,7 @@ import { PHONE_MAX_PX, TILE_GRID_WIDE_MIN_PX } from '../breakpoints';
 import type { Slot } from '../model/drop';
 import { pixels } from '../pixels';
 import { countsSomething, sectionCount, sectionTitle, shownSectionIcon } from '../model/layout';
+import { filledOrder, phoneWide, secondRow } from '../model/phone-tiles';
 import { sharedStyles } from '../parts/shared-styles';
 import { createTile, tileTag } from '../tiles/registry';
 import { addSlotStyles } from './add-slot';
@@ -22,7 +23,10 @@ import './section-menu';
 import type { MhSectionMenu } from './section-menu';
 import { TILE_PARTS } from '../part-names';
 
-export type TileHost = HTMLElement & { spec: TileSpec; ctx: UiContext; density: ShownDensity; editing: boolean };
+/** Whether nothing on the page has the focus. */
+const focusLost = (): boolean => document.activeElement === null || document.activeElement === document.body;
+
+export type TileHost = HTMLElement & { spec: TileSpec; ctx: UiContext; density: ShownDensity; editing: boolean; sizing: boolean; alone: boolean; wide: boolean; hasUpdated: boolean };
 
 /** The empty place of a dragged tile: the place among the other tiles, and the size of what is dragged. */
 export interface DropPlace { index: number; wide: boolean; flow?: boolean; height: number }
@@ -36,7 +40,8 @@ let headingSeq = 0;
  * A section of the dashboard: title with its icon, the count when it holds lamps or switches, an optional
  * reason under the title, and the tile grid (four columns from 600 wide inside, otherwise two; flow
  * buttons always two side by side). Tiles keep their element while the section draws again. While editing
- * it has a grip before its title and ends with "Tegel toevoegen".
+ * it has a grip before its title and ends with "Tegel toevoegen". On a phone the only tile it shows is wide, and a
+ * single tile further on moves up into the gap before a wide one, also on the page itself.
  */
 export class MhSection extends LitElement {
   static override properties = {
@@ -50,6 +55,7 @@ export class MhSection extends LitElement {
     baseSeed: { attribute: false },
     menuOpen: { type: Boolean, reflect: true, attribute: 'menu-open' },
     editing: { type: Boolean, reflect: true },
+    sizing: { type: Boolean },
     fixed: { type: Boolean },
     tileStore: { attribute: false },
     place: { attribute: false, hasChanged: placeChanged },
@@ -74,6 +80,8 @@ export class MhSection extends LitElement {
   /** While the menu is open the section lies above its neighbours, so the menu floats over them. */
   declare menuOpen: boolean;
   declare editing: boolean;
+  /** "Tegels breder of smaller" on a phone: its tiles are that only, the section itself is not edited. */
+  declare sizing: boolean;
   /** Of a room: nothing in it is arranged. */
   declare fixed: boolean;
   /** The tile elements by id; the dashboard shares one, so a tile keeps its element in another section. */
@@ -87,6 +95,8 @@ export class MhSection extends LitElement {
   /** The tiles that were just added: they light up for a moment (5.4). */
   declare freshTiles: readonly string[];
   private ownTiles = new Map<string, TileHost>();
+  /** The tile that had the focus before the section drew again. */
+  private focused: HTMLElement | null = null;
   private listening: (() => void)[] = [];
   private headingId = `section-${++headingSeq}`;
 
@@ -100,6 +110,7 @@ export class MhSection extends LitElement {
     this.baseSeed = rustigExpressive.color.defaultSeed;
     this.menuOpen = false;
     this.editing = false;
+    this.sizing = false;
     this.fixed = false;
     this.tileStore = null;
     this.place = { column: 'left', first: true, last: true };
@@ -148,7 +159,7 @@ export class MhSection extends LitElement {
     .empty { grid-column: 1 / -1; margin: 0; padding: var(--space-4); font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); color: var(--section-count-fg); }
     @container (width < ${TILE_GRID_WIDE_MIN_PX}px) {
       .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .tiles > mh-flow-tile, .placeholder.flow { grid-column: span 1; }
+      .tiles > mh-flow-tile:not([wide]), .placeholder.flow { grid-column: span 1; }
     }
     @media (width < ${PHONE_MAX_PX}px) {
       .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -186,6 +197,7 @@ export class MhSection extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    this.focused = this.focusedTile();
     if (changed.has('section') || changed.has('ctx')) this.listen();
     if (changed.has('section')) {
       const ids = new Set(this.section.tiles.map((spec) => spec.id));
@@ -194,8 +206,21 @@ export class MhSection extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    // a tile that moved up or down on a phone lost the focus on the way: it gets it back where it stands now
+    if (this.focused?.isConnected && focusLost()) this.focused.focus({ preventScroll: true });
+    this.focused = null;
     if (changed.has('seed') || changed.has('mode') || changed.has('look')) applySectionTheme(this, this.seed, this.mode, this.look);
     if (this.dropAt) this.shadowRoot?.querySelector<HTMLElement>('.placeholder')?.style.setProperty('--_height', pixels(this.dropAt.height));
+  }
+
+  /** The tile of this section that has the focus, found along the way the focus goes down from the page. */
+  private focusedTile(): HTMLElement | null {
+    let element: Element | null = document.activeElement;
+    while (element) {
+      if (element instanceof HTMLElement && element.dataset['tileId'] !== undefined && element.getRootNode() === this.shadowRoot) return element;
+      element = element.shadowRoot?.activeElement ?? null;
+    }
+    return null;
   }
 
   /** The places of the tiles on the page, in order. */
@@ -231,8 +256,12 @@ export class MhSection extends LitElement {
     if (tile.spec !== spec) tile.spec = spec;
     if (tile.ctx !== this.ctx) tile.ctx = this.ctx;
     if (tile.density !== this.density) tile.density = this.density;
-    if (tile.editing !== this.editing) tile.editing = this.editing;
+    const editing = this.editing || this.sizing;
+    if (tile.editing !== editing) tile.editing = editing;
+    if (tile.sizing !== this.sizing) tile.sizing = this.sizing;
     tile.dataset['tileId'] = spec.id;
+    const alone = this.shownAlone === spec.id;
+    if (tile.alone !== alone) tile.alone = alone;
     tile.toggleAttribute('data-dragged', spec.id === this.dragged);
     tile.toggleAttribute('data-fresh', this.freshTiles.includes(spec.id));
     return tile;
@@ -267,10 +296,32 @@ export class MhSection extends LitElement {
     return html`<button class="grip hit" data-grip aria-label=${this.ctx.t('edit.grip', { name: this.heading })} @click=${() => this.openMenu()}><mh-icon name="drag_indicator"></mh-icon></button>`;
   }
 
+  /** The id of the only tile that is shown, a tile that hides itself not counted; null when there are more or none. */
+  private get shownAlone(): string | null {
+    const tiles = this.tileStore ?? this.ownTiles;
+    const shown = this.section.tiles.filter((spec) => tiles.get(spec.id)?.hidden !== true);
+    return shown.length === 1 ? shown[0]!.id : null;
+  }
+
+  /**
+   * The tiles in rows of two on a phone, with the gaps before wide ones filled; as they are anywhere else. A tile that
+   * is not drawn yet is as wide as it will be: so no tile moves once it stands, and a widget does not load again.
+   */
+  private ordered(): TileSpec[] {
+    const { tiles } = this.section;
+    if (this.density !== 'phone') return tiles;
+    const elements = new Map(tiles.map((spec) => [spec, this.tileFor(spec)]));
+    const wide = (spec: TileSpec): boolean => {
+      const tile = elements.get(spec)!;
+      return tile.hasUpdated ? tile.wide : phoneWide(spec, tile.alone) || secondRow(spec, this.density);
+    };
+    return filledOrder(tiles, wide, (spec) => !elements.get(spec)!.hidden);
+  }
+
   /** The tiles with the empty place between them; the dragged tile itself does not count. */
   private withPlaceholder(): (TileSpec | typeof PLACEHOLDER)[] {
     const { tiles } = this.section;
-    if (!this.dropAt) return tiles;
+    if (!this.dropAt) return this.ordered();
     const before = tiles.filter((spec) => spec.id !== this.dragged)[this.dropAt.index];
     const at = before === undefined ? tiles.length : tiles.indexOf(before);
     return [...tiles.slice(0, at), PLACEHOLDER, ...tiles.slice(at)];
@@ -280,7 +331,8 @@ export class MhSection extends LitElement {
     const { section, ctx, editing, dropAt } = this;
     const empty = section.tiles.length === 0 && !dropAt ? html`<p class="empty">${ctx.t(editing ? 'edit.sectionEmpty' : 'section.empty')}</p>` : nothing;
     const add = editing ? html`<button class="add-slot" @click=${() => this.emit('open-add')}><mh-icon name="add"></mh-icon>${ctx.t('edit.addTile')}</button>` : nothing;
-    return html`<div class="tiles">${repeat(this.withPlaceholder(), (item) => (item === PLACEHOLDER ? item : item.id), (item) => (item === PLACEHOLDER
+    // a tile that becomes wider, narrower, hidden or shown changes the rows on a phone
+    return html`<div class="tiles" @tile-shape=${() => this.requestUpdate()}>${repeat(this.withPlaceholder(), (item) => (item === PLACEHOLDER ? item : item.id), (item) => (item === PLACEHOLDER
       ? html`<div class="placeholder ${dropAt?.wide ? 'wide' : ''} ${dropAt?.flow ? 'flow' : ''}"></div>` : this.tileFor(item)))}${empty}${add}</div>`;
   }
 
@@ -292,7 +344,7 @@ export class MhSection extends LitElement {
     const colours = colourGroups(title, this.seed, this.baseSeed, ctx.t);
     const groups = this.editing ? [layoutGroup('section', this.place, ctx.t), ...colours] : colours;
     return html`<section part=${this.seed === null ? 'section' : 'section own-colour'} aria-labelledby=${this.headingId}>
-      <div class="head">${this.renderGrip()}<mh-icon name=${icon} filled></mh-icon><h2 id=${this.headingId}><span class="title" part="section-title">${title}</span></h2>${count ? html`<span class="count" part="section-count">${count}</span>` : nothing}${ctx.status().canArrange === false || this.fixed ? nothing : html`<mh-section-menu
+      <div class="head">${this.renderGrip()}<mh-icon name=${icon} filled></mh-icon><h2 id=${this.headingId}><span class="title" part="section-title">${title}</span></h2>${count ? html`<span class="count" part="section-count">${count}</span>` : nothing}${ctx.status().canArrange === false || this.fixed || this.sizing ? nothing : html`<mh-section-menu
         label=${title} .t=${ctx.t} .groups=${groups}
         @select=${(e: CustomEvent<{ group: string; id: string }>) => this.onSelect(e)}
         @toggle=${(e: CustomEvent<{ open: boolean }>) => { e.stopPropagation(); this.menuOpen = e.detail.open; }}></mh-section-menu>`}</div>

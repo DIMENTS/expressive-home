@@ -127,6 +127,21 @@ test('while editing a tap on the hero opens its settings instead of a device', a
   expect(opens).toHaveLength(2);
 });
 
+test('while tiles are made wider or narrower the hero opens nothing and the keyboard passes it', async () => {
+  const fake = camper();
+  const element = await mount<MhHero>('mh-hero', { hero: fake.dashboard.hero, ctx: fake.ctx, sectionId: 'hero:d-1', sizing: true });
+  const opens = record(element, 'open-hero');
+  inside(element, '.main').click();
+  for (const stat of element.shadowRoot!.querySelectorAll<HTMLElement>('.stat')) stat.click();
+  expect([fake.actions.openDevice.mock.calls.length, opens.length]).toEqual([0, 0]);
+  expect(inside(element, '.grid').hasAttribute('inert')).toBe(true);
+  element.sizing = false;
+  await settle(element);
+  expect(inside(element, '.grid').hasAttribute('inert')).toBe(false);
+  inside(element, '.main').click();
+  expect(fake.actions.openDevice).toHaveBeenCalledTimes(1);
+});
+
 test('the colour of a hero is kept under its own section id', async () => {
   const fake = camper();
   const element = await mount<MhHero>('mh-hero', { hero: fake.dashboard.hero, ctx: fake.ctx, sectionId: 'hero:d-1' });
@@ -149,4 +164,12 @@ test('a value that is a word is told apart from a number, so it stands smaller',
   expect([kinds()[2], stats()]).toEqual([['Off-grid', true], 'stats word label']);
   await report('grid');
   expect([kinds()[2], stats()]).toEqual([['Net', false], 'stats label']);
+});
+
+test('while tiles are made wider or narrower on a phone the hero has no menu', async () => {
+  const { element } = await setup();
+  expect(element.shadowRoot!.querySelector('mh-section-menu')).not.toBeNull();
+  (element as MhHero & { sizing: boolean }).sizing = true;
+  await element.updateComplete;
+  expect(element.shadowRoot!.querySelector('mh-section-menu')).toBeNull();
 });

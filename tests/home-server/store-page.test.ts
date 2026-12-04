@@ -59,6 +59,13 @@ test('the app asks for what it needs, where it may be asked', () => {
   expect(existsSync('homey-app/.homeyignore')).toBe(true);
 });
 
+test('the store links to the public source and to where a problem can be told, and to nothing private', () => {
+  const links = manifest as unknown as { source?: string; bugs?: { url?: string }; homepage?: string; support?: string };
+  expect(links.source).toBe('https://github.com/DIMENTS/expressive-home');
+  expect(links.bugs).toEqual({ url: 'https://github.com/DIMENTS/expressive-home/issues' });
+  expect(JSON.stringify(manifest)).not.toMatch(/werkplaats|mailto:|@[\w-]+\./i);
+});
+
 test('the text ends with what it runs on', () => {
   expect(readme.en.trim().endsWith('For Homey Pro.')).toBe(true);
   expect(readme.nl.trim().endsWith('Voor Homey Pro.')).toBe(true);

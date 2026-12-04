@@ -1,3 +1,4 @@
+import type { CalendarsRead } from './calendars';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { can, FEATURE_SCOPES } from '../homey/permissions';
@@ -30,6 +31,8 @@ export interface HomeServerDeps {
   appWidgets?: AppWidgets;
   /** The live news of those apps for their widgets; absent where it cannot be had. */
   appLive?: HubLive;
+  /** The calendars the app reads for the calendar widget; the links stay inside, only appointments come out. */
+  calendars?: { read(): CalendarsRead };
   /** What a flow said of the night of the wall tablets. */
   night: Night;
   /** The key with which flows are started, when the app itself may not. */
@@ -332,6 +335,22 @@ export function createHomeServer(deps: HomeServerDeps) {
     json(response, 200, { weather });
   }
 
+  /** The calendars as the page reads them: the calendars, and their appointments in one list with the calendar they are of. */
+  function readCalendars(request: IncomingMessage, response: ServerResponse): void {
+    device(request);
+    if (!deps.calendars) throw new HttpError(404, 'none');
+    const { timeZone, calendars } = deps.calendars.read();
+    json(response, 200, {
+      calendar: {
+        timeZone,
+        calendars: calendars.map(({ id, name, colour, source, updatedAt, problem }) => ({ id, name, colour, source, updatedAt, problem })),
+        events: calendars.flatMap(({ id, events }) => events.map((event) => ('startDate' in event
+          ? { calendar: id, title: event.title, location: event.location ?? null, startDate: event.startDate, endDate: event.endDate }
+          : { calendar: id, title: event.title, location: event.location ?? null, start: event.start, end: event.end }))),
+      },
+    });
+  }
+
   async function readEnergy(request: IncomingMessage, response: ServerResponse): Promise<void> {
     device(request);
     const period = new URLSearchParams((request.url ?? '').split('?')[1] ?? '').get('period') ?? '';
@@ -496,6 +515,7 @@ export function createHomeServer(deps: HomeServerDeps) {
       case 'GET /api/history/sources': device(request); json(response, 200, { sources: await fromHub(historySources) }); return;
       case 'GET /api/history': await readHistory(request, response); return;
       case 'GET /api/weather': await readWeather(request, response); return;
+      case 'GET /api/calendar': readCalendars(request, response); return;
       case 'GET /api/energy': await readEnergy(request, response); return;
       case 'GET /api/widgets': device(request); json(response, 200, deps.widgets.get()); return;
       case 'POST /api/widgets': await postWidgets(request, response); return;

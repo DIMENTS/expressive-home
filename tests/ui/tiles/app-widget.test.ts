@@ -57,3 +57,17 @@ test('a widget of an app hears the news it listens to, tells what it listens to,
   element.remove();
   expect(handles[1]!.stopped).toBe(true);
 });
+
+test('a widget of an app on a page the app on the hub did not serve says at once that it is only shown at home', async () => {
+  const fake = fakeContext([]);
+  // github.io: the dashboards are there, a way to the widgets of apps is not
+  fake.ctx.widgets = { boards: () => [], openBoard: () => {} };
+  const spec = { kind: 'widget', id: 't-3', size: 'single', label: 'Qiachip', widget: 'app:com.qiachip/switches', settings: {} } as const;
+  const element = await mount<HTMLElement>('mh-app-widget', { spec, ctx: fake.ctx });
+  const root = element.shadowRoot!;
+  expect(root.querySelector('iframe')).toBeNull();
+  const shown = root.querySelector('.stuck')!;
+  // with its name: otherwise nobody can tell which widget it is
+  expect(shown.textContent!.trim()).toBe('Qiachip: alleen thuis te zien');
+  expect(root.querySelector('mh-icon')!.getAttribute('name')).toBe('info');
+});

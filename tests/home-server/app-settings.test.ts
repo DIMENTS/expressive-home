@@ -48,6 +48,7 @@ test('a key for flows goes to the server, and only what became of it comes back'
   const server = {
     connected: () => true, address: () => new Promise(() => {}), devices: () => [], codes: () => ({ scan: 'x' }), buttons: () => ['Film'],
     flowKey: () => 'works', setFlowKey: vi.fn(async () => 'works'), removeFlowKey: vi.fn(), recording: () => true, appLive: () => ({ state: 'on', apps: 2 }),
+    calendars: () => ({ calendars: [], app: 'none' }),
   };
   const homey = { app: app(server) };
   const api = load<Record<string, (request: Record<string, unknown>) => Promise<unknown>>>('api.js');
@@ -56,7 +57,17 @@ test('a key for flows goes to the server, and only what became of it comes back'
   expect(await api['setFlowKey']!({ homey, body: null })).toEqual({ result: 'works' });
   await api['removeFlowKey']!({ homey });
   expect(server.removeFlowKey).toHaveBeenCalledOnce();
-  expect(await api['getState']!({ homey })).toEqual({ running: true, connected: true, devices: [], flowKey: 'works', codes: { scan: 'x' }, away: null, buttons: ['Film'], recording: true, appLive: { state: 'on', apps: 2 } });
+  expect(await api['getState']!({ homey })).toEqual({ running: true, connected: true, devices: [], flowKey: 'works', codes: { scan: 'x' }, away: null, buttons: ['Film'], recording: true, appLive: { state: 'on', apps: 2 }, calendars: { calendars: [], app: 'none' } });
+});
+
+test('a calendar link goes to the server with its name, and only what became of it comes back; one is removed by its id', async () => {
+  const server = { addCalendar: vi.fn(async () => ({ ok: true, id: 'c-1', problem: null })), removeCalendar: vi.fn(() => 'removed') };
+  const homey = { app: app(server) };
+  const api = load<Record<string, (request: Record<string, unknown>) => Promise<unknown>>>('api.js');
+  expect(await api['addCalendar']!({ homey, body: { link: 'https://example.com/secret.ics', name: 'Gezin' } })).toEqual({ ok: true, id: 'c-1', problem: null });
+  expect(server.addCalendar).toHaveBeenCalledWith('https://example.com/secret.ics', 'Gezin');
+  expect(await api['removeCalendar']!({ homey, params: { id: 'c-1' } })).toEqual({ result: 'removed' });
+  expect(manifest.api).toMatchObject({ addCalendar: { method: 'POST', path: '/calendars' }, removeCalendar: { method: 'DELETE', path: '/calendars/:id' } });
 });
 
 test('a code is asked for with a slot, a right and whether it has to be a new one', async () => {
@@ -172,7 +183,7 @@ test('the door passes only the body of a request to the server, and says so when
 test('a code for a phone away from home is asked for on purpose, with a right; what became of it is in the state', async () => {
   const server = {
     awayCode: vi.fn(() => ({ code: '12345678', role: 'use', expiresAt: 1, serial: 's' })), awayCodes: () => ({ open: null, used: { serial: 's', name: 'Telefoon' } }),
-    connected: () => true, devices: () => [{ id: 'd1', name: 'Telefoon', role: 'use', via: 'cloud' }], flowKey: () => 'none', codes: () => ({}), buttons: () => [], recording: () => true, appLive: () => ({}),
+    connected: () => true, devices: () => [{ id: 'd1', name: 'Telefoon', role: 'use', via: 'cloud' }], flowKey: () => 'none', codes: () => ({}), buttons: () => [], recording: () => true, appLive: () => ({}), calendars: () => ({ calendars: [], app: 'none' }),
   };
   const homey = { app: app(server) };
   const api = load<Record<string, (request: Record<string, unknown>) => Promise<unknown>>>('api.js');

@@ -97,6 +97,7 @@ export function contextFor(snapshot: HomeySnapshot, say: (text: string) => void,
       press: (deviceId) => say(t('tile.pressed', { name: store.getDevice(deviceId)?.name ?? '' })),
       setCapability: set, guard: set,
       lamps: (ids, on) => { for (const id of ids) set(id, 'onoff', on); },
+      aim: (deviceId, capabilityId, value) => set(deviceId, capabilityId, value),
       nudge: (deviceId, steps) => {
         const climate = climateOf(store.getDevice(deviceId)!);
         if (climate) set(deviceId, climate.target.id, clampTarget(climate.target, Number(climate.target.value ?? 20) + steps * targetStep(climate.target)));

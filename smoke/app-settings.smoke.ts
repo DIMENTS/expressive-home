@@ -405,7 +405,7 @@ test('a phone for away from home: a code of eight digits made on purpose, pairin
   expect(paired.device.role).toBe('use');
   await expect(s.page.getByText('Telefoon onderweg is gekoppeld, via de cloud.')).toBeVisible();
   await expect(s.page.getByText(/^Via de cloud · Laatst gezien/)).toBeVisible();
-  expect(await door({ call: 'session', token: paired.token })).toMatchObject({ device: { name: 'Telefoon onderweg', role: 'use' }, format: 1 });
+  expect(await door({ call: 'session', token: paired.token })).toMatchObject({ device: { name: 'Telefoon onderweg', role: 'use' }, format: 2 });
   expect(await door({ call: 'layouts', token: paired.token })).toMatchObject({ revision: expect.any(Number) });
   // controlling never goes through the door
   expect(await door({ call: 'control', token: paired.token })).toEqual({ error: 'bad' });

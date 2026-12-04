@@ -13,6 +13,9 @@ import type { Weather } from '../../widgets/weather';
 import type { EnergyPeriod } from '../../widgets/energy';
 import { weatherFace, weatherStyles } from './weather-face';
 import { energyFace, energyStyles } from './energy-face';
+import { calendarFace, calendarStyles } from './calendar-face';
+import { calendarShow } from './calendar-show';
+import type { Calendar } from '../../widgets/calendar';
 import type { EnergyReport } from '../../widgets/energy';
 
 /** The length of the arc of the gauge, in its own units: half a circle of radius 64. */
@@ -22,13 +25,12 @@ const ROW_SLACK = 0.25;
 import './app-widget';
 import { ICONS, type IconName } from '../icons/icons';
 import { deviceTileStyles, TileElement } from './tile-base';
+import { SECOND_ROW, secondRow } from '../model/phone-tiles';
 import '../parts/icon';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 /** The period an energy widget shows; today unless another is chosen. */
 const periodOf = (spec: WidgetTileSpec): EnergyPeriod => (spec.settings['period'] === 'week' || spec.settings['period'] === 'month' ? spec.settings['period'] : 'day');
-/** The widgets that read something of the hub, and the setting that gives them a second row. */
-const SECOND_ROW: Record<string, string> = { weather: 'days', energy: 'devices' };
 
 /**
  * A widget on a dashboard: the clock, a note, a link to another dashboard, an own widget or one of another app.
@@ -45,7 +47,7 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
     this.now = new Date();
   }
 
-  static override styles: CSSResultGroup = [TileElement.styles, deviceTileStyles, weatherStyles, energyStyles, css`
+  static override styles: CSSResultGroup = [TileElement.styles, deviceTileStyles, weatherStyles, energyStyles, calendarStyles, css`
     :host([hidden]) { display: none; }
     .tile { cursor: default; }
     :host([editing]) .tile { cursor: grab; }
@@ -53,6 +55,10 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
     .face { justify-content: center; gap: var(--space-4); }
     button.face { all: unset; box-sizing: border-box; display: flex; flex-direction: column; flex: 1; min-width: 0; cursor: pointer; }
     button.face:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); border-radius: var(--tile-radius); }
+    /* a calendar opens its window from anywhere on it; its lists stay lists, under a button that covers them */
+    .tile:has(> button.open) { position: relative; }
+    button.open { all: unset; position: absolute; inset: 0; border-radius: var(--tile-radius); cursor: pointer; }
+    button.open:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 
     .time { font-size: var(--widget-clock-size); line-height: var(--type-greeting-line); font-weight: var(--weight-medium); letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .date { font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); color: var(--_state); }
@@ -115,12 +121,12 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
   /** Listens to what the widget shows of the hub while it is on the page; another period is another source. */
   private watch(): void {
     const key = !this.isConnected || !this.spec || !this.ctx ? null
-      : this.spec.widget === 'weather' ? 'weather' : this.spec.widget === 'energy' ? `energy:${periodOf(this.spec)}` : null;
+      : this.spec.widget === 'weather' ? 'weather' : this.spec.widget === 'calendar' ? 'calendar' : this.spec.widget === 'energy' ? `energy:${periodOf(this.spec)}` : null;
     if (this.watching?.key === key) return;
     this.watching?.stop();
     this.watching = null;
     this.read = null;
-    const source = key === null ? undefined : key === 'weather' ? this.ctx.widgets?.weather : this.ctx.widgets?.energy?.(periodOf(this.spec));
+    const source = key === null ? undefined : key === 'weather' ? this.ctx.widgets?.weather : key === 'calendar' ? this.ctx.widgets?.calendar : this.ctx.widgets?.energy?.(periodOf(this.spec));
     if (!key || !source) return;
     const stop = (source as { listen(listener: (state: ReadState<unknown>) => void): () => void }).listen((state) => { this.read = state; this.requestUpdate(); });
     this.watching = { key, stop };
@@ -167,21 +173,21 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
   private tick(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    if (!this.spec || !['clock', 'countdown'].includes(this.spec.widget) || !this.isConnected) return;
+    if (!this.spec || !['clock', 'countdown', 'calendar'].includes(this.spec.widget) || !this.isConnected) return;
     this.now = new Date();
-    // a countdown changes at midnight
+    // a countdown changes at midnight; a calendar on the minute, when what is over goes
     const wait = this.spec.widget === 'clock' ? nextTick(this.now, this.choice.seconds)
-      : new Date(this.now.getFullYear(), this.now.getMonth(), this.now.getDate() + 1).getTime() - this.now.getTime();
+      : this.spec.widget === 'calendar' ? nextTick(this.now, false)
+        : new Date(this.now.getFullYear(), this.now.getMonth(), this.now.getDate() + 1).getTime() - this.now.getTime();
     this.timer = setTimeout(() => this.tick(), wait);
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     super.willUpdate(changed);
     this.watch();
-    // the weather and the energy have a second row when wide and asked for; never when every tile is one line
-    const second = this.spec ? SECOND_ROW[this.spec.widget] : undefined;
-    if (second !== undefined) {
-      const rows = this.spec.size === 'wide' && this.density !== 'compact' && this.spec.settings[second] === true ? 2 : 1;
+    // the weather, the energy and the calendar have a second row when wide and asked for
+    if (this.spec && SECOND_ROW[this.spec.widget] !== undefined) {
+      const rows = secondRow(this.spec, this.density) ? 2 : 1;
       if (rows > 1) this.style.setProperty('grid-row', `span ${rows}`);
       else this.style.removeProperty('grid-row');
       this.rows = rows;
@@ -195,7 +201,8 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
     }
     if (this.spec && this.ctx) {
       const gone = this.spec.widget === 'board' ? this.target() === undefined : ownWidgetId(this.spec.widget) !== null && this.ownWidget() === undefined;
-      this.hidden = !this.editing && gone;
+      // while sizing it stays away: it takes no place on the phone
+      this.hidden = (!this.editing || this.sizing) && gone;
     }
   }
 
@@ -209,15 +216,23 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
     return widgetName(this.spec, this.ctx.t);
   }
 
+  protected shownName(): string {
+    return this.name;
+  }
+
+  protected override hasSecondRow(): boolean {
+    return this.rows > 1;
+  }
+
   private editFace(content: TemplateResult, extraClass = ''): TemplateResult {
-    return html`<div class="tile ${extraClass}"><button class="face" aria-label=${this.ctx.t('edit.tile.open', { name: this.name })} @click=${() => this.openMenu()}>${content}</button>
-      <span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span></div>`;
+    return html`<div class="tile ${extraClass}"><button class="face" aria-label=${this.editLabel(this.name)} @click=${() => this.openMenu()}>${content}</button>
+      ${this.sizing ? nothing : html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>`}</div>`;
   }
 
   private renderClock(): TemplateResult {
     const { t } = this.ctx;
     const view = clockView(this.now, t.locale, this.choice);
-    // what is shown, not what is stored: on a phone no tile is wide
+    // what is shown, not what is stored: on a phone only as wide as its width there says
     const wide = this.wide;
     const body = wide
       ? html`<div class="face clock clock-wide" role="group" aria-label=${t('widget.clockLabel', { name: this.name, time: view.label })}>
@@ -256,8 +271,8 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
 
   private renderOwn(): TemplateResult {
     if (this.spec.widget.startsWith('app:')) {
-      return html`<div class="tile own" tabindex="-1"><mh-app-widget .spec=${this.spec} .ctx=${this.ctx} ?editing=${this.editing} @cover-tap=${() => this.openMenu()}></mh-app-widget>
-        ${this.editing ? html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>` : nothing}</div>`;
+      return html`<div class="tile own" tabindex="-1"><mh-app-widget .spec=${this.spec} .ctx=${this.ctx} ?editing=${this.editing} .coverLabel=${this.sizing ? this.editLabel(this.name) : null} @cover-tap=${() => this.openMenu()}></mh-app-widget>
+        ${this.editing && !this.sizing ? html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>` : nothing}</div>`;
     }
     const widget = this.ownWidget();
     const { t } = this.ctx;
@@ -266,9 +281,9 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
       return this.editFace(html`<span class="face"><span class="head"><span class="icon"><mh-icon name="widgets"></mh-icon></span>
         <span class="text"><span class="name">${widgetName(this.spec, t)}</span><span class="state">${t('widget.missing')}</span></span></span></span>`, 'missing');
     }
-    return html`<div class="tile own" tabindex="-1"><mh-own-widget .spec=${this.spec} .ctx=${this.ctx} .widget=${widget} ?editing=${this.editing}
+    return html`<div class="tile own" tabindex="-1"><mh-own-widget .spec=${this.spec} .ctx=${this.ctx} .widget=${widget} ?editing=${this.editing} .coverLabel=${this.sizing ? this.editLabel(this.name) : null}
       @cover-tap=${() => this.openMenu()} @widget-leave=${() => this.renderRoot.querySelector<HTMLElement>('.own')?.focus()}></mh-own-widget>
-      ${this.editing ? html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>` : nothing}</div>`;
+      ${this.editing && !this.sizing ? html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>` : nothing}</div>`;
   }
 
   private renderGauge(): TemplateResult {
@@ -308,6 +323,13 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
     return this.editing ? this.editFace(body) : html`<div class="tile">${body}</div>`;
   }
 
+  private renderCalendar(): TemplateResult {
+    const body = calendarFace(this.read as ReadState<Calendar> | null, this.ctx.t, { wide: this.wide, days: this.rows > 1, compact: this.density === 'compact', now: Date.now(), show: calendarShow(this.spec) });
+    if (this.editing) return this.editFace(body);
+    const open = this.ctx.widgets?.openCalendar;
+    return html`<div class="tile">${body}${open ? html`<button class="open" aria-label=${this.ctx.t('calendar.open')} @click=${() => open(this.spec)}></button>` : nothing}</div>`;
+  }
+
   private renderEnergy(): TemplateResult {
     const body = energyFace(this.read as ReadState<EnergyReport> | null, this.ctx.t, {
       period: periodOf(this.spec), wide: this.wide, devices: this.rows > 1, compact: this.density === 'compact',
@@ -341,6 +363,7 @@ export class MhWidgetTile extends TileElement<WidgetTileSpec> {
       case 'note': return this.renderNote();
       case 'board': return this.renderLink();
       case 'weather': return this.renderWeather();
+      case 'calendar': return this.renderCalendar();
       case 'energy': return this.renderEnergy();
       default: return this.renderOwn();
     }

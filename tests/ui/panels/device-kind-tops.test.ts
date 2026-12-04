@@ -7,7 +7,7 @@ import type { MhHoldButton } from '../../../src/ui/parts/hold-button';
 import type { DashboardStatus } from '../../../src/ui/app/context';
 import type { Device } from '../../../src/homey/types';
 
-import { appliances, cars, chargers, fans, vacuums } from '../../helpers/devices';
+import { appliances, cars, chargers, cookers, fans, fridges, hoods, humidifiers, mowers, vacuums } from '../../helpers/devices';
 import { inside, mount, record, settle } from '../../helpers/mount';
 import { fakeContext } from '../../helpers/ui-context';
 
@@ -103,4 +103,77 @@ test('the window of a car says whether it is locked and plugged in; only the wor
   document.body.replaceChildren();
   const v = await open(vacuums.full);
   expect(inside(v.panel, '.stands [role="status"]').textContent).toBe('In het dock');
+});
+
+// ----- a lawnmower, an oven and a cooktop, a fridge, a (de)humidifier, a range hood -----
+
+type StepperElement = HTMLElement & { value: string; less: string };
+const stepperIn = (s: Awaited<ReturnType<typeof open>>) => s.all<StepperElement>('.top-of mh-stepper');
+const stepBy = (el: HTMLElement, steps: number) => el.dispatchEvent(new CustomEvent('step', { detail: { steps }, bubbles: true, composed: true }));
+
+test('a lawnmower: its state large, its battery, start held, and home', async () => {
+  const s = await open(mowers.full);
+  expect(texts(s.top()!.querySelector('.stands')!)).toBe('|In het laadstation · 100%');
+  const [go] = s.holds('.top-of');
+  expect([go!.guarded, go!.label]).toEqual([true, 'Grasmaaier starten']);
+  s.tap('Grasmaaier naar huis');
+  expect(s.actions.guard.mock.calls).toEqual([['mower', 'mower_state', 'docked']]);
+  // what stands at the top is not below once more
+  expect(s.below()).not.toContain('mower_state');
+});
+
+test('an oven: its target large in steps of 5, its mode held below the top, off with one tap', async () => {
+  const s = await open(cookers.oven);
+  const [stepper] = stepperIn(s);
+  expect(stepper!.value).toBe('180');
+  stepBy(stepper!, 1);
+  expect(s.actions.aim.mock.calls).toEqual([['oven', 'target_temperature', 185]]);
+  s.tap('Oven uitzetten');
+  expect(s.actions.guard.mock.calls).toEqual([['oven', 'onoff', false]]);
+  expect(s.below()).not.toContain('oven_mode');
+  document.body.replaceChildren();
+  const off = await open(cookers.ovenOff);
+  const [on] = off.holds('.top-of');
+  expect([on!.guarded, on!.label]).toEqual([true, 'Oven aanzetten']);
+});
+
+test('a cooktop of zones: each zone at the top, switched on only by holding', async () => {
+  const s = await open(cookers.zones);
+  const holds = s.holds('.top-of');
+  expect(holds.some((hold) => hold.guarded)).toBe(true);
+  expect(s.below()).not.toContain('onoff.zone3');
+});
+
+test('a fridge: a row and a stepper per compartment', async () => {
+  const s = await open(fridges.combi);
+  expect(s.all('.top-of .row .label').map((el) => el.textContent!.trim())).toEqual(['Koelkast', 'Vriezer']);
+  const [, freezer] = stepperIn(s);
+  stepBy(freezer!, 1);
+  expect(s.actions.aim.mock.calls).toEqual([['combi', 'target_temperature.freezer', -17]]);
+});
+
+test('a dehumidifier: its target large in points, on and off', async () => {
+  const s = await open(humidifiers.dry);
+  const [stepper] = stepperIn(s);
+  expect(stepper!.value).toBe('50');
+  stepBy(stepper!, -1);
+  expect(s.actions.aim.mock.calls).toEqual([['droger', 'target_humidity', 0.45]]);
+  s.tap('Ontvochtiger aan of uit');
+  expect(s.actions.setCapability.mock.calls).toEqual([['droger', 'onoff', false]]);
+});
+
+test('a range hood: its light beside on and off, not below once more', async () => {
+  const s = await open(hoods.full);
+  expect(s.buttons()).toEqual(['Afzuigkap aan of uit', 'Licht van Afzuigkap']);
+  expect(s.below()).not.toContain('onoff.light');
+});
+
+test('a target without a range of the app has no stepper at the top, and so stands below as the app offers it', async () => {
+  const fields = (s: Awaited<ReturnType<typeof open>>) => s.all('.below mh-text-field').map((el) => el.getAttribute('label'));
+  const s = await open(fridges.noRange);
+  expect(stepperIn(s)).toHaveLength(0);
+  expect(fields(s)).toEqual(['target_temperature (°C)']);
+  document.body.replaceChildren();
+  const oven = await open(cookers.ovenOff);
+  expect(fields(oven)).toEqual(['target_temperature (°C)']);
 });

@@ -1,5 +1,6 @@
 import { isCar } from '../controls/car';
 import { chargerOf } from '../controls/charger';
+import { mowerOf, mowerState } from '../controls/mower';
 import { vacuumOf, vacuumState } from '../controls/vacuum';
 import type { Capability, Device } from '../homey/types';
 import { ALARM_ACTIVITY, ALARM_DANGER, BATTERY, LOW_BATTERY_PERCENT, MEANINGS, MINOR_CAPABILITIES, type Meaning } from './table';
@@ -63,12 +64,13 @@ export function mainValues(device: Device): Capability[] {
 
 /**
  * A battery-powered device is low on alarm_battery or a measure_battery below the threshold. A home battery and a car never are:
- * theirs is a charge; a vacuum cleaner is not while it is in its dock.
+ * theirs is a charge; a vacuum cleaner or a lawnmower is not while it is in its dock.
  */
 export function hasLowBattery(device: Device): boolean {
   if (isHomeBattery(device) || isCar(device)) return false;
   const vacuum = vacuumOf(device);
-  const stand = vacuum ? vacuumState(vacuum).stand : null;
+  const mower = vacuum ? null : mowerOf(device);
+  const stand = vacuum ? vacuumState(vacuum).stand : mower ? mowerState(mower).stand : null;
   if (stand === 'docked' || stand === 'charging') return false;
   if (firstByBaseId(device, BATTERY.alarm)?.value === true) return true;
   const level = firstByBaseId(device, BATTERY.level)?.value;

@@ -1,10 +1,21 @@
 import { css, html, type TemplateResult } from 'lit';
-import { isGuarded } from '../../controls/danger';
+import { isDangerous, isGuarded } from '../../controls/danger';
+import type { CapabilityValue } from '../../homey/types';
 import type { Device } from '../../homey/types';
 import type { UiContext } from '../app/context';
 import type { HeldCommand } from '../model/held-view';
 import { askDanger } from '../parts/ask-danger';
 import '../parts/hold-button';
+
+/**
+ * A command that is safe, of something that is guarded (an oven off, a lawnmower home): the way of the guarded, without a
+ * question. What is dangerous never goes here; that is held.
+ */
+export function sendSafe(ctx: UiContext, device: Device, capabilityId: string, value: CapabilityValue): void {
+  if (isDangerous(device, capabilityId, value)) return;
+  if (isGuarded(device, capabilityId)) ctx.actions.guard(device.id, capabilityId, value);
+  else ctx.actions.setCapability(device.id, capabilityId, value);
+}
 
 /** A button for something that is held when it cannot be undone; on a tile or at the top of a window. */
 export function heldButton(host: HTMLElement, ctx: UiContext, device: Device, command: HeldCommand, options: { large?: boolean; enabled?: boolean } = {}): TemplateResult {

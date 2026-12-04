@@ -2,7 +2,11 @@ import { applianceOf } from '../controls/appliance';
 import { isCar } from '../controls/car';
 import { chargerOf } from '../controls/charger';
 import { climateOf } from '../controls/climate';
+import { cookingOf } from '../controls/cooking';
 import { fanOf } from '../controls/fan';
+import { fridgeOf } from '../controls/fridge';
+import { humidityOf } from '../controls/humidity';
+import { mowerOf } from '../controls/mower';
 import { vacuumOf } from '../controls/vacuum';
 import { coverOf } from '../controls/cover';
 import { isGuarded } from '../controls/danger';
@@ -53,8 +57,12 @@ export function houseKind(device: Device): HouseKind | null {
   // a lock of something that is mainly something else comes last
   if (guard && (DOORS.includes(device.deviceClass) || guard.kind !== 'lock')) return 'guard';
   if (applianceOf(device)) return 'appliance';
+  if (cookingOf(device)) return 'cooking';
+  if (fridgeOf(device)) return 'fridge';
   if (vacuumOf(device)) return 'vacuum';
+  if (mowerOf(device)) return 'mower';
   if (climateOf(device)) return 'climate';
+  if (humidityOf(device)) return 'humidity';
   if (fanOf(device)) return 'fan';
   if (coverOf(device)) return 'cover';
   if (mediaOf(device)) return 'media';
@@ -63,6 +71,7 @@ export function houseKind(device: Device): HouseKind | null {
 
 const HOUSE_SECTIONS: Record<HouseKind, Exclude<SectionKind, 'flows'>> = {
   climate: 'climate', cover: 'covers', media: 'media', guard: 'security', fan: 'climate', vacuum: 'household', appliance: 'household', charger: 'vehicles', car: 'vehicles',
+  mower: 'household', fridge: 'household', cooking: 'household', humidity: 'climate',
 };
 
 export function sectionFor(device: Device): Exclude<SectionKind, 'flows'> {

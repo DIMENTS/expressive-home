@@ -3,10 +3,10 @@ import { generateDashboard } from '../../src/dashboard/generate';
 import { heroDeviceIds, pickHero } from '../../src/dashboard/hero';
 import { boardFromDashboard, boardFromLayout, heroFromChoice, shownColumns, type Block, type BoardView } from '../../src/layout/board';
 import { freezeOverview } from '../../src/layout/freeze';
-import { defaultHubLayout, type HeroChoice } from '../../src/layout/types';
+import { defaultHubLayout, type HeroChoice, type TileLayout } from '../../src/layout/types';
 import { createTranslate, t } from '../../src/i18n';
 import { heroView } from '../../src/ui/model/hero-view';
-import { climate, dimLamp, plug, tank } from '../dashboard/samples';
+import { climate, dimLamp, dish, plainLamp, plug, tank } from '../dashboard/samples';
 import { cap, device, snapshot } from '../helpers/build';
 import { camper } from '../helpers/camper';
 import { board, flowTile, heroSection, overview, ownSection, sensorTile, tileLayout } from '../helpers/layout';
@@ -199,4 +199,37 @@ test('two boxes of one device are told apart by the names of their values', () =
   const dish = device({ id: 'd', name: 'Schotel', caps: [cap('measure_data_rate.down', { title: 'Download', units: 'Mbit/s', value: 51 }), cap('measure_data_rate.up', { title: 'Upload', units: 'Mbit/s', value: 6 })] });
   const own = heroFromChoice({ ...TANK_HERO, stats: [ref('d', 'measure_data_rate.down'), ref('d', 'measure_data_rate.up'), ref('p', 'onoff')] }, hub(water, pump, dish), 'nl')!;
   expect(heroView(own, (id) => hub(water, pump, dish).devices[id], t).stats.map((s) => s.label)).toEqual(['Download', 'Upload', 'Waterpomp']);
+});
+
+// ----- the width on a phone -----
+
+const phoneSizes = (view: BoardView) => Object.fromEntries([...view.left, ...view.right].flatMap((b) => (b.type === 'section' ? b.section.tiles.map((tile) => [tile.id, tile.phoneSize]) : [])));
+const lampTile = (deviceId: string, partial: Partial<TileLayout> = {}) => tileLayout({ kind: 'light', id: `${deviceId}:light`, deviceId, size: 'wide', onoffCapabilityId: 'onoff', dimCapabilityId: 'dim' }, partial);
+
+test('a tile of an own dashboard is as wide on a phone as somebody chose there, or else as on a laptop, except a lamp', () => {
+  const clock = tileLayout({ kind: 'widget', id: 'w-1', size: 'wide', widget: 'clock', settings: {} });
+  const view = boardFromLayout(board('d-1', [ownSection('own:a', [
+    lampTile('l1'),
+    lampTile('l1', { id: 'chosen', phoneSize: 'wide' }),
+    tileLayout({ kind: 'switch', id: 'p1:switch', deviceId: 'p1', size: 'wide', onoffCapabilityId: 'onoff', detailCapabilityId: null }),
+    tileLayout({ kind: 'switch', id: 'narrow', deviceId: 'p1', size: 'wide', onoffCapabilityId: 'onoff', detailCapabilityId: null }, { phoneSize: 'single' }),
+    sensorTile('s1:t', 's1'),
+    clock,
+    flowTile('f-1', 'flow-1'),
+  ])]), snapshot([dimLamp, plug, climate], { flows: [{ id: 'flow-1', name: 'Nacht', kind: 'flow', startable: true }] }), 'nl');
+  expect(phoneSizes(view)).toEqual({ 'l1:light': 'single', chosen: 'wide', 'p1:switch': 'wide', narrow: 'single', 's1:t': 'single', 'w-1': 'wide', 'f-1': 'single' });
+});
+
+test('a lamp that lost its dimmer and is drawn as a switch is still a lamp for its width on a phone', () => {
+  const view = boardFromLayout(board('d-1', [ownSection('own:a', [lampTile('l2')])]), snapshot([plainLamp]), 'nl');
+  const [tile] = section(view, 'own:a').tiles;
+  expect([tile!.kind, tile!.size, tile!.phoneSize]).toEqual(['switch', 'wide', 'single']);
+});
+
+test('the Overzicht that fills itself takes the widths chosen on a phone beside it; a lamp is single otherwise', () => {
+  const dashboard = generateDashboard(snapshot([dimLamp, plug, dish]), { grouping: 'type' });
+  expect(phoneSizes(boardFromDashboard(dashboard, 'overview'))).toEqual({ 'l1:light': 'single', 'p1:switch': 'single', 'o1:multi': 'wide' });
+  const chosen = boardFromDashboard(dashboard, 'overview', { 'l1:light': 'wide', 'p1:switch': 'wide', 'o1:multi': 'single' });
+  // three values are always wide
+  expect(phoneSizes(chosen)).toEqual({ 'l1:light': 'wide', 'p1:switch': 'wide', 'o1:multi': 'wide' });
 });

@@ -5,7 +5,11 @@ import { mediaOf, mediaState } from '../../controls/media';
 import { applianceOf, applianceState } from '../../controls/appliance';
 import { carOf, carState } from '../../controls/car';
 import { chargerOf, chargerState } from '../../controls/charger';
+import { cookingOf, cookingState } from '../../controls/cooking';
 import { fanOf, fanState } from '../../controls/fan';
+import { fridgeOf, fridgeState } from '../../controls/fridge';
+import { humidityOf, humidityState } from '../../controls/humidity';
+import { mowerOf, mowerState } from '../../controls/mower';
 import { vacuumOf, vacuumState } from '../../controls/vacuum';
 import { HOUSE_KINDS, type DeviceTileSpec, type FlowTileSpec } from '../../dashboard/types';
 import type { Capability, CapabilityValue, Device, Flow } from '../../homey/types';
@@ -157,11 +161,71 @@ const percent = (n: number | null): string => (n === null ? '' : `${n}%`);
 function fan(device: Device, view: TileView, t: Translate): void {
   const found = fanOf(device);
   if (!found) return;
-  const { on, speed, mode } = fanState(found);
+  const { on, speed, mode, light, filterDue } = fanState(found);
   view.state = on === null ? 'neutral' : on ? 'on' : 'off';
   view.level = speed === null ? null : Math.round(speed * 100);
   const how = mode === 'auto' ? t('fan.auto') : percent(view.level);
-  view.stateText = on === false ? t('tile.off') : on === true ? join(t, t('tile.on'), how) : how;
+  // the light of a hood and its filter come after what it does
+  const besides = [light === true ? t('fan.lightOn') : '', filterDue ? t('fan.filterDue') : ''];
+  view.stateText = on === false ? join(t, t('tile.off'), ...besides) : on === true ? join(t, t('tile.on'), how, ...besides) : join(t, how, ...besides);
+}
+
+function mower(device: Device, view: TileView, t: Translate): void {
+  const found = mowerOf(device);
+  if (!found) return;
+  const { stand, battery, problem } = mowerState(found);
+  view.state = stand === null ? 'neutral' : stand === 'mowing' ? 'on' : 'off';
+  view.level = battery;
+  // what is wrong goes first; it is no danger
+  const first = problem ? t(`mower.${problem.baseId}` as MessageKey) : stand ? t(`mower.${stand}` as MessageKey) : '';
+  view.stateText = join(t, first, percent(battery));
+}
+
+function cooking(device: Device, view: TileView, t: Translate): void {
+  const found = cookingOf(device);
+  if (!found) return;
+  const { on, zonesOn, heating, target, measure, minutesLeft, power } = cookingState(found);
+  view.state = on === null ? 'neutral' : on ? 'on' : 'off';
+  if (on !== true) {
+    view.stateText = on === false ? t('tile.off') : '';
+    return;
+  }
+  const left = minutesLeft !== null ? t('appliance.left', { time: minutesText(minutesLeft, t) }) : '';
+  if (found.kind === 'cooktop') {
+    const uses = found.power && power !== null && power > 0 ? joinValue(formatValue(found.power, 'tile', t)) : '';
+    view.stateText = join(t, zonesOn > 1 ? t('cooking.zones', { n: zonesOn }) : t('tile.on'), uses, left);
+    return;
+  }
+  const first = heating ? t('cooking.heating', { now: degrees(measure!, t), target: degrees(target!, t) }) : join(t, t('tile.on'), target === null ? '' : degrees(target, t));
+  view.stateText = join(t, first, left);
+}
+
+function fridge(device: Device, view: TileView, t: Translate): void {
+  const found = fridgeOf(device);
+  if (!found) return;
+  const { compartments, doorOpen } = fridgeState(found);
+  // a fridge is always on, which is no news; an open door is
+  view.state = doorOpen === true ? 'on' : 'neutral';
+  const temperatures = compartments.map((part, index) => {
+    const value = part.measure ?? part.target;
+    if (value === null) return '';
+    const name = index === 0 ? '' : part.kind ? t(`fridge.${part.kind}`) : part.title;
+    return name ? `${name} ${degrees(value, t)}` : degrees(value, t);
+  });
+  view.stateText = join(t, doorOpen === true ? t('fridge.doorOpen') : '', ...temperatures);
+}
+
+const humidityPercent = (value: number, t: Translate): string => `${new Intl.NumberFormat(t.locale, { maximumFractionDigits: 0 }).format(value)}%`;
+
+function humidity(device: Device, view: TileView, t: Translate): void {
+  const found = humidityOf(device);
+  if (!found) return;
+  const { on, measure, target, working, problem } = humidityState(found);
+  view.state = on === false ? 'off' : on === true ? 'on' : 'neutral';
+  view.level = target === null ? null : Math.round(target);
+  const first = problem ? t(`humidity.${problem.baseId}` as MessageKey) : on === false ? t('tile.off') : working ? t(`humidity.${working}`) : on === true ? t('tile.on') : '';
+  const toward = working && target !== null ? t('humidity.toward', { target: humidityPercent(target, t) }) : '';
+  view.stateText = join(t, first, measure === null ? '' : humidityPercent(measure, t), toward);
 }
 
 function vacuum(device: Device, view: TileView, t: Translate): void {
@@ -315,6 +379,10 @@ export function tileView(spec: DeviceTileSpec, device: Device | undefined, t: Tr
     case 'appliance': appliance(device, view, t); break;
     case 'charger': charger(device, view, t); break;
     case 'car': car(device, view, t, busy); break;
+    case 'mower': mower(device, view, t); break;
+    case 'cooking': cooking(device, view, t); break;
+    case 'fridge': fridge(device, view, t); break;
+    case 'humidity': humidity(device, view, t); break;
   }
   alarmed(spec, device, view, t);
   view.warn = hasLowBattery(device);

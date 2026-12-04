@@ -7,6 +7,7 @@ import { boardFromDashboard, boardFromLayout, drawnTiles, type BoardView } from 
 import { applyEdit, newLayoutId, type LayoutEdit } from '../../layout/edit';
 import { countDropped, layoutFileName, readLayoutFile, writeLayoutFile } from '../../layout/file';
 import { everythingOn, freezeOverview } from '../../layout/freeze';
+import { phoneSizesIn, withPhoneSizes } from '../../layout/phone';
 import { tileRefs } from '../../layout/refs';
 import { reconcile, type GoneItem, type NewItem } from '../../layout/reconcile';
 import { defaultHubLayout, OVERVIEW_ID, roomOfBoard, ROOMS_ID, type DashboardLayout, type HubLayout, type SectionLayout, type TileLayout } from '../../layout/types';
@@ -61,8 +62,10 @@ export interface LayoutsDeps {
 interface Step { id: number; layout: HubLayout; appearance: Appearance | null }
 
 /** Edits of the sections of a dashboard: on the automatic Overzicht they freeze it first. */
+/** Whether an edit arranges the tiles of a dashboard: on the automatic Overzicht that freezes it. A width on a phone does not. */
 const arranges = (edit: LayoutEdit): edit is Extract<LayoutEdit, { dashboardId: string }> =>
-  'dashboardId' in edit && edit.type !== 'set-dashboard' && edit.type !== 'set-chart' && edit.type !== 'move-dashboard' && edit.type !== 'remove-dashboard';
+  'dashboardId' in edit && edit.type !== 'set-dashboard' && edit.type !== 'set-chart' && edit.type !== 'move-dashboard' && edit.type !== 'remove-dashboard'
+  && edit.type !== 'set-phone-size';
 
 /** A layout with the choices for the hub of another. */
 function withChoices({ grouping: _grouping, rooms: _rooms, ...rest }: HubLayout, from: { grouping?: HubLayout['grouping'] | undefined; rooms?: HubLayout['rooms'] | undefined }): HubLayout {
@@ -147,7 +150,7 @@ export function createLayouts(deps: LayoutsDeps) {
     else layout = result.layout;
     ({ news, gone } = result);
     const open = find(boardId);
-    board = !open ? viewOf(boardId, snapshot) : open.sections === null ? boardFromDashboard(dashboard, open.id) : boardFromLayout(open, snapshot, deps.locale());
+    board = !open ? viewOf(boardId, snapshot) : open.sections === null ? boardFromDashboard(dashboard, open.id, open.phoneSizes) : boardFromLayout(open, snapshot, deps.locale());
   }
 
   /** What is chosen for the whole hub; what stands as it would without a choice is not written down. */
@@ -173,7 +176,9 @@ export function createLayouts(deps: LayoutsDeps) {
     const snapshot = deps.snapshot();
     if (overviewIsOwn() || !snapshot) return layout;
     const { sections, known, names } = freezeOverview(automatic(snapshot), snapshot);
-    return { ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? { ...d, sections } : d)), known, names: { ...layout.names, ...names } };
+    // the widths chosen on a phone beside it go into its tiles
+    const own = ({ phoneSizes, ...dashboard }: DashboardLayout): DashboardLayout => ({ ...dashboard, sections: withPhoneSizes(sections, phoneSizes) });
+    return { ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? own(d) : d)), known, names: { ...layout.names, ...names } };
   }
 
   /** A place among the tiles that are shown as a place among all tiles of the section: the hidden ones (6.2) keep theirs. */
@@ -186,10 +191,20 @@ export function createLayouts(deps: LayoutsDeps) {
     return { ...change, index: before === undefined ? others.length : others.indexOf(before) };
   }
 
+  /** The widths beside a dashboard that fills itself, of the tiles it still has: of a tile that is gone none stays. */
+  function withoutGone(next: HubLayout, dashboardId: string): HubLayout {
+    const ids = new Set(dashboard?.sections.flatMap((section) => section.tiles.map((tile) => tile.id)) ?? []);
+    const only = (d: DashboardLayout): DashboardLayout => {
+      const phoneSizes = Object.fromEntries(Object.entries(d.phoneSizes ?? {}).filter(([id]) => ids.has(id)));
+      return { ...d, phoneSizes };
+    };
+    return { ...next, dashboards: next.dashboards.map((d) => (d.id === dashboardId && d.sections === null && dashboard ? only(d) : d)) };
+  }
+
   function edit(change: LayoutEdit, group: string | null = null): void {
     const base = arranges(change) && change.dashboardId === OVERVIEW_ID ? frozen() : layout;
     const next = applyEdit(base, change.type === 'move-tile' ? placeAmongAll(base, change) : change);
-    if (next !== base) commit(next, null, group);
+    if (next !== base) commit(change.type === 'set-phone-size' ? withoutGone(next, change.dashboardId) : next, null, group);
   }
 
   /** The tiles the app itself would choose for something new, under ids of the layout. */
@@ -338,7 +353,9 @@ export function createLayouts(deps: LayoutsDeps) {
      */
     arrangeOverview(arranged: { sections: SectionLayout[]; known: string[]; names: Record<string, string> }): boolean {
       if (overviewIsOwn() || hubId === null) return false;
-      keep({ ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? { ...d, sections: arranged.sections } : d)), known: arranged.known, names: { ...layout.names, ...arranged.names } });
+      // the widths chosen on a phone beside it go into its tiles, as when it is frozen
+      const own = ({ phoneSizes, ...dashboard }: DashboardLayout): DashboardLayout => ({ ...dashboard, sections: withPhoneSizes(arranged.sections, phoneSizes) });
+      keep({ ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? own(d) : d)), known: arranged.known, names: { ...layout.names, ...arranged.names } });
       undoSteps.clear();
       lastGroup = null;
       refresh();
@@ -347,7 +364,12 @@ export function createLayouts(deps: LayoutsDeps) {
     },
     resetOverview(): void {
       if (!overviewIsOwn()) return;
-      commit({ ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? { ...d, sections: null } : d)) });
+      // the widths chosen on a phone stay, beside it
+      const automatic = (d: DashboardLayout): DashboardLayout => {
+        const phoneSizes = phoneSizesIn(d.sections ?? []);
+        return { ...d, sections: null, ...(phoneSizes ? { phoneSizes } : {}) };
+      };
+      commit({ ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? automatic(d) : d)) });
     },
     /** Null when no hub is known yet: there is nothing to save. */
     exportLayout(now: Date): { fileName: string; text: string } | null {

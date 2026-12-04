@@ -70,7 +70,7 @@ class ExpressiveHomeApp extends Homey.App {
   async getState() {
     if (!this.server) return { running: false, problem: this.problem };
     const { server } = this;
-    return { running: true, connected: server.connected(), devices: server.devices(), flowKey: server.flowKey(), codes: server.codes(), away: server.awayCodes ? server.awayCodes() : null, buttons: server.buttons(), recording: server.recording(), appLive: server.appLive() };
+    return { running: true, connected: server.connected(), devices: server.devices(), flowKey: server.flowKey(), codes: server.codes(), away: server.awayCodes ? server.awayCodes() : null, buttons: server.buttons(), recording: server.recording(), appLive: server.appLive(), calendars: server.calendars() };
   }
 
   /** The code that another device pairs with; a new one when none is open, or when that is asked for. */
@@ -101,6 +101,17 @@ class ExpressiveHomeApp extends Homey.App {
     if (!this.server) throw new Error('not-possible');
     this.server.removeFlowKey();
     return true;
+  }
+
+  /** A calendar link with a name; what comes back is only whether it was taken and how its first reading went. */
+  async addCalendar(link, name) {
+    if (!this.server) throw new Error('not-possible');
+    return this.server.addCalendar(link, name);
+  }
+
+  removeCalendar(id) {
+    if (!this.server || typeof id !== 'string') throw new Error('not-possible');
+    return { result: this.server.removeCalendar(id) };
   }
 
   /** "Zelf opnemen wat Homey niet bijhoudt", on or off. */

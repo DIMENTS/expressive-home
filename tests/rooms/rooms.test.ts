@@ -30,7 +30,7 @@ test('the rooms of the example house stand in the order of the hub', () => {
   expect(roomsOf(house(), nl).map((r) => [r.name, r.icon])).toEqual([
     ['Woonkamer', 'weekend'], ['Keuken', 'countertops'], ['Hal', 'door_front'], ['Slaapkamer', 'bed'], ['Werkkamer', 'computer'], ['Badkamer', 'bathtub'], ['Garage', 'garage'], ['Tuin', 'yard'],
   ]);
-  expect(roomsOf(house(), nl)[1]!.deviceIds).toEqual(['kitchen-ceiling', 'kitchen-speaker', 'kitchen-fridge', 'kitchen-leak', 'kitchen-smoke', 'kitchen-dishwasher', 'kitchen-counter']);
+  expect(roomsOf(house(), nl)[1]!.deviceIds).toEqual(['kitchen-hood', 'kitchen-ceiling', 'kitchen-speaker', 'kitchen-fridge', 'kitchen-cooktop', 'kitchen-leak', 'kitchen-oven', 'kitchen-smoke', 'kitchen-dishwasher', 'kitchen-counter']);
 });
 
 test('without an order they stand by name, floor by floor', () => {
@@ -150,4 +150,12 @@ test('a room has all its devices, also those of the hero, per kind and wide to o
   expect(living.sections.map((x) => x.kind)).toEqual(['lights', 'switches', 'climate', 'covers', 'media', 'household', 'security']);
   for (const tile of living.sections.flatMap((x) => x.tiles)) if (['climate', 'cover', 'media', 'guard', 'vacuum'].includes(tile.kind)) expect([tile.kind, tile.size]).toEqual([tile.kind, 'wide']);
   expect(living.sections.find((x) => x.kind === 'switches')!.tiles[0]!.size).toBe('single');
+});
+
+test('on a phone every tile of a room keeps its own width: what the room makes wide is for a tablet and a laptop', () => {
+  const s = house();
+  const living = roomDashboard(roomsOf(s, nl)[0]!, s, 'nl');
+  const tiles = living.sections.flatMap((x) => x.tiles);
+  expect(tiles.some((tile) => tile.size === 'wide')).toBe(true);
+  expect(new Set(tiles.map((tile) => tile.phoneSize))).toEqual(new Set(['single']));
 });

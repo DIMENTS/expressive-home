@@ -4,7 +4,7 @@
 
 Een dashboard voor Homey Pro waarin het ontwerp voorop staat, in de stijl van Material 3 Expressive. Je krijgt meteen een samengesteld dashboard van je eigen apparaten, en richt het daarna in zoals je wilt. Het werkt op een laptop, een tablet aan de muur en een telefoon, ook zonder internet.
 
-Dit is versie 1.0.0. Hij staat nog niet in de Homey App Store; hieronder staat hoe je hem op je eigen Homey zet.
+Hij staat nog niet in de Homey App Store; hieronder staat hoe je hem op je eigen Homey zet.
 
 ![Het dashboard op een breed scherm](docs/images/dashboard.png)
 
@@ -22,6 +22,8 @@ Dit is versie 1.0.0. Hij staat nog niet in de Homey App Store; hieronder staat h
 - **Telefoon**: een eigen indeling met dimmen door een lamp vast te houden en te vegen.
 - **Wandtablet**: een rustbeeld met een grote klok, de accu, temperaturen en wat aandacht vraagt, en 's nachts bijna zwart.
 - **Zonder internet**: een appje op de Homey toont het dashboard op je eigen netwerk.
+- **Keuken en tuin**: een oven, een kookplaat, een koelkast-vriezer, een afzuigkap, een ontvochtiger en een grasmaaier krijgen elk een eigen tegel; aanzetten wat warm wordt en de maaier starten vragen vasthouden of een bevestiging.
+- **Agenda**: een widget met de afspraken van vandaag en de komende dagen, uit agendalinks die je in de instellingen van het appje toevoegt (de links blijven op de Homey), of uit de app IcalCalendar. Alleen thuis.
 - **Toegankelijk**: alles werkt met het toetsenbord en een schermlezer, en "minder beweging" wordt gevolgd.
 
 Er is geen account en geen eigen server. Rondkijken kan zonder Homey, in een voorbeeldhuis of in een camper.
@@ -97,6 +99,6 @@ De code is TypeScript met [Lit](https://lit.dev) en zonder ander raamwerk. Alle 
 
 Copyright © 2026 DIMENTS. [GPL-3.0](LICENSE). Met als aanvullende toestemming onder artikel 7 van die licentie: je mag dit programma samenvoegen met het pakket `homey-api` van Athom B.V. en het geheel verspreiden.
 
-Gebruikt: [Lit](https://lit.dev) (BSD-3-Clause), [Material Color Utilities](https://github.com/material-foundation/material-color-utilities) en [Material Symbols](https://fonts.google.com/icons) (Apache-2.0) en Google Sans Flex (OFL-1.1). `homey-api` is van Athom en zit niet in deze map; het wordt bij het installeren opgehaald.
+Gebruikt: [Lit](https://lit.dev) (BSD-3-Clause), [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0, in het appje op de Homey), [Material Color Utilities](https://github.com/material-foundation/material-color-utilities) en [Material Symbols](https://fonts.google.com/icons) (Apache-2.0) en Google Sans Flex (OFL-1.1). `homey-api` is van Athom en zit niet in deze map; het wordt bij het installeren opgehaald.
 
 Dit project hoort niet bij Athom of Google. Homey is een merk van Athom B.V.; Material Design is van Google.

@@ -441,8 +441,24 @@ import i_electric_car from '@material-symbols/svg-400/rounded/electric_car.svg?r
 import i_electric_car_fill from '@material-symbols/svg-400/rounded/electric_car-fill.svg?raw';
 import i_swap_horiz from '@material-symbols/svg-400/rounded/swap_horiz.svg?raw';
 import i_swap_horiz_fill from '@material-symbols/svg-400/rounded/swap_horiz-fill.svg?raw';
+import i_fit_width from '@material-symbols/svg-400/rounded/fit_width.svg?raw';
+import i_fit_width_fill from '@material-symbols/svg-400/rounded/fit_width-fill.svg?raw';
 import i_home_pin from '@material-symbols/svg-400/rounded/home_pin.svg?raw';
 import i_home_pin_fill from '@material-symbols/svg-400/rounded/home_pin-fill.svg?raw';
+import i_oven_gen from '@material-symbols/svg-400/rounded/oven_gen.svg?raw';
+import i_oven_gen_fill from '@material-symbols/svg-400/rounded/oven_gen-fill.svg?raw';
+import i_skillet_cooktop from '@material-symbols/svg-400/rounded/skillet_cooktop.svg?raw';
+import i_skillet_cooktop_fill from '@material-symbols/svg-400/rounded/skillet_cooktop-fill.svg?raw';
+import i_range_hood from '@material-symbols/svg-400/rounded/range_hood.svg?raw';
+import i_range_hood_fill from '@material-symbols/svg-400/rounded/range_hood-fill.svg?raw';
+import i_humidity_low from '@material-symbols/svg-400/rounded/humidity_low.svg?raw';
+import i_humidity_low_fill from '@material-symbols/svg-400/rounded/humidity_low-fill.svg?raw';
+import i_humidity_high from '@material-symbols/svg-400/rounded/humidity_high.svg?raw';
+import i_humidity_high_fill from '@material-symbols/svg-400/rounded/humidity_high-fill.svg?raw';
+import i_door_open from '@material-symbols/svg-400/rounded/door_open.svg?raw';
+import i_door_open_fill from '@material-symbols/svg-400/rounded/door_open-fill.svg?raw';
+import i_calendar_add_on from '@material-symbols/svg-400/rounded/calendar_add_on.svg?raw';
+import i_calendar_add_on_fill from '@material-symbols/svg-400/rounded/calendar_add_on-fill.svg?raw';
 
 export const ICON_NAMES = [
   'tablet', 'bedtime',
@@ -468,6 +484,8 @@ export const ICON_NAMES = [
   'share', 'content_copy', 'history', 'contrast', 'verified_user',
   'sticky_note_2', 'block', 'code', 'apps', 'speed', 'hourglass_top', 'open_in_new',
   'cleaning_services', 'dishwasher', 'electric_car', 'swap_horiz', 'home_pin',
+  'oven_gen', 'skillet_cooktop', 'range_hood', 'humidity_low', 'humidity_high', 'door_open', 'calendar_add_on',
+  'fit_width',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -485,6 +503,14 @@ export const ICONS: Readonly<Record<IconName, { outline: string; fill: string }>
   electric_car: { outline: i_electric_car, fill: i_electric_car_fill },
   swap_horiz: { outline: i_swap_horiz, fill: i_swap_horiz_fill },
   home_pin: { outline: i_home_pin, fill: i_home_pin_fill },
+  oven_gen: { outline: i_oven_gen, fill: i_oven_gen_fill },
+  skillet_cooktop: { outline: i_skillet_cooktop, fill: i_skillet_cooktop_fill },
+  range_hood: { outline: i_range_hood, fill: i_range_hood_fill },
+  humidity_low: { outline: i_humidity_low, fill: i_humidity_low_fill },
+  humidity_high: { outline: i_humidity_high, fill: i_humidity_high_fill },
+  door_open: { outline: i_door_open, fill: i_door_open_fill },
+  calendar_add_on: { outline: i_calendar_add_on, fill: i_calendar_add_on_fill },
+  fit_width: { outline: i_fit_width, fill: i_fit_width_fill },
   cloud: { outline: i_cloud, fill: i_cloud_fill },
   cloud_off: { outline: i_cloud_off, fill: i_cloud_off_fill },
   progress_activity: { outline: i_progress_activity, fill: i_progress_activity_fill },

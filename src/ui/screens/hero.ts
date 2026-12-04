@@ -47,6 +47,7 @@ export class MhHero extends LitElement {
     menuOpen: { type: Boolean, reflect: true, attribute: 'menu-open' },
     sectionId: { type: String },
     editing: { type: Boolean, reflect: true },
+    sizing: { type: Boolean },
     place: { attribute: false, hasChanged: placeChanged },
     chart: { attribute: false },
     sources: { state: true },
@@ -60,6 +61,8 @@ export class MhHero extends LitElement {
   /** The id its colour and choice are kept under; every dashboard has its own hero. */
   declare sectionId: string;
   declare editing: boolean;
+  /** Tiles are made wider or narrower on a phone: the hero has no menu meanwhile. */
+  declare sizing: boolean;
   /** Where the hero stands, for its menu while editing. */
   declare place: SectionPlace;
   /** The hero's own colour, saved under its section id, or null to follow the dashboard. */
@@ -90,6 +93,7 @@ export class MhHero extends LitElement {
     this.menuOpen = false;
     this.sectionId = HERO_SECTION_ID;
     this.editing = false;
+    this.sizing = false;
     this.place = { column: 'left', first: true, last: true };
     this.chart = null;
     this.sources = [];
@@ -273,7 +277,7 @@ export class MhHero extends LitElement {
       ...charts.map((chart) => ({ id: chart, label: ctx.t(chart === 'battery' ? 'chart.hero.battery' : chart === 'solar' ? 'chart.hero.solar' : 'chart.hero.solarUse'), checked: this.chart === chart })),
     ] }];
     const groups = this.editing ? [layoutGroup('hero', this.place, ctx.t), ...chartGroup, ...colours] : [...chartGroup, ...colours];
-    return html`<div class="head">${this.editing ? html`<button class="grip hit" data-grip aria-label=${ctx.t('edit.grip', { name: title })} @click=${() => this.openMenu()}><mh-icon name="drag_indicator"></mh-icon></button>` : nothing}<mh-icon name=${icon} filled></mh-icon><h2 id="hero-title"><span class="title" part="hero-title">${title}</span></h2>${ctx.status().canArrange === false ? nothing : html`<mh-section-menu
+    return html`<div class="head">${this.editing ? html`<button class="grip hit" data-grip aria-label=${ctx.t('edit.grip', { name: title })} @click=${() => this.openMenu()}><mh-icon name="drag_indicator"></mh-icon></button>` : nothing}<mh-icon name=${icon} filled></mh-icon><h2 id="hero-title"><span class="title" part="hero-title">${title}</span></h2>${ctx.status().canArrange === false || this.sizing ? nothing : html`<mh-section-menu
         label=${title} .t=${ctx.t} .groups=${groups}
         @select=${(e: CustomEvent<{ group: string; id: string }>) => this.onSelect(e)}
         @toggle=${(e: CustomEvent<{ open: boolean }>) => { e.stopPropagation(); this.menuOpen = e.detail.open; }}></mh-section-menu>`}</div>`;
@@ -290,10 +294,12 @@ export class MhHero extends LitElement {
     const view = heroView(this.hero, (id) => ctx.store.getDevice(id), ctx.t);
     const words = view.stats.filter((stat) => isWords(stat.value)).length;
     const labels = view.stats.some((stat) => hasLongWord(stat.label)) ? 'labels' : view.stats.some((stat) => hasLongWord(stat.label, 9)) ? 'label' : '';
-    const open = (deviceId: string) => { if (!editing) ctx.actions.openDevice(deviceId); };
+    // while tiles are made wider or narrower the hero only stands there: it opens nothing and the keyboard passes it
+    const still = this.sizing;
+    const open = (deviceId: string) => { if (!editing && !still) ctx.actions.openDevice(deviceId); };
     return html`<section part=${this.seed === null ? 'hero' : 'hero own-colour'} aria-labelledby="hero-title">
       ${this.renderTitle(view.title, view.icon)}
-      <div class="grid" @click=${() => { if (editing) this.openSettings(); }}>
+      <div class="grid" ?inert=${still} @click=${() => { if (editing) this.openSettings(); }}>
         <button class="main" aria-label=${editing ? ctx.t('edit.hero.open', { name: view.title }) : ctx.t('hero.more', { name: view.title, value: joinValue(view.number) })} @click=${() => open(view.primaryDeviceId)}>
           <p class="number ${isWords(view.number.text) ? 'long' : ''}" part="hero-number">${view.number.text}${view.number.unit ? html`<span class="unit" part="hero-unit">${view.number.unit}</span>` : nothing}</p>
           ${view.line ? html`<p class="line">${view.line}</p>` : nothing}
@@ -306,7 +312,7 @@ export class MhHero extends LitElement {
           return deviceId && !editing ? html`<button class=${kind} part="hero-stat" @click=${() => open(deviceId)}>${inner}</button>` : html`<div class=${kind} part="hero-stat">${inner}</div>`;
         })}</div>` : nothing}
       </div>
-      ${this.chart && heroChartsOf(this.hero, this.sources).includes(this.chart) ? html`<mh-hero-chart exportparts=${CHART_PARTS} .ctx=${ctx} .hero=${this.hero} chart=${this.chart} .sources=${this.sources} ?readable=${!editing}></mh-hero-chart>` : nothing}
+      ${this.chart && heroChartsOf(this.hero, this.sources).includes(this.chart) ? html`<mh-hero-chart exportparts=${CHART_PARTS} .ctx=${ctx} .hero=${this.hero} chart=${this.chart} .sources=${this.sources} ?readable=${!editing && !still} ?inert=${still}></mh-hero-chart>` : nothing}
     </section>`;
   }
 }

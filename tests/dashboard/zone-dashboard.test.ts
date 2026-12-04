@@ -76,7 +76,8 @@ test('every next room goes to the shortest column; alone there is one column', (
 
 test('per kind, music and curtains go where there is room; everything else stays where it was', () => {
   const columns = (s: HomeySnapshot) => { const board = generateDashboard(s, { grouping: 'type', locale: 'nl' }); const { left, right } = splitColumns(board.sections, board.hero !== null); return [left.map((x) => x.kind), right.map((x) => x.kind)]; };
-  expect(columns(house())).toEqual([['lights', 'switches', 'covers', 'media', 'household', 'vehicles'], ['climate', 'security', 'other', 'flows']]);
+  // the household of the house is large: the cars go where there is room
+  expect(columns(house())).toEqual([['lights', 'switches', 'covers', 'media', 'household'], ['climate', 'vehicles', 'security', 'other', 'flows']]);
   expect(columns(hub([lamp('a', null), covers.both, media.full, guards.lock], []))).toEqual([['lights', 'covers'], ['media', 'security']]);
   // the camper
   expect(columns(camperSnapshot())).toEqual([['lights', 'switches'], ['climate', 'water', 'security', 'other', 'flows']]);

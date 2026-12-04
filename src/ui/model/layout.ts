@@ -1,5 +1,5 @@
 import { coverOf, coverState } from '../../controls/cover';
-import { carUnlocked, isBusy, isCharging } from '../../controls/doing';
+import { carUnlocked, fridgeOpen, isBusy, isCharging } from '../../controls/doing';
 import { isCar } from '../../controls/car';
 import { guardOf, guardState } from '../../controls/guard';
 import { mediaOf, mediaState } from '../../controls/media';
@@ -72,6 +72,7 @@ export function houseCount(devices: readonly (Device | undefined)[], t: Translat
     if (isBusy(device)) n.busy += 1;
     if (isCharging(device)) n.charging += 1;
     if (carUnlocked(device)) n.unlocked += 1;
+    if (fridgeOpen(device)) n.open += 1;
     // a car has its own lock, counted just now
     const guard = isCar(device) ? null : guardOf(device);
     const said = guard && guardState(guard);
@@ -89,7 +90,7 @@ export function houseCount(devices: readonly (Device | undefined)[], t: Translat
     .filter((text): text is string => typeof text === 'string').reduce((a, b) => (a === '' ? b : t('tile.join', { a, b })), '');
 }
 
-const HOUSE: readonly string[] = ['cover', 'media', 'guard', 'vacuum', 'appliance', 'charger', 'car'];
+const HOUSE: readonly string[] = ['cover', 'media', 'guard', 'vacuum', 'appliance', 'charger', 'car', 'mower', 'fridge', 'cooking'];
 
 /** Whether the head of a section says something that changes with its devices. */
 export const countsSomething = (section: Section): boolean => section.zone !== undefined || countsOn(section) || section.tiles.some((spec) => HOUSE.includes(spec.kind));

@@ -37,6 +37,10 @@ const skip = (): RawCap[] => [press('speaker_prev', ['Vorige', 'Previous']), pre
 const readOnly = (cap: RawCap): RawCap => ({ ...cap, setable: false });
 const STATE: Words = ['Stand', 'State'];
 const VACUUM: readonly (readonly [string, Words])[] = [['cleaning', ['Zuigt', 'Cleaning']], ['spot_cleaning', ['Zuigt een plek', 'Spot cleaning']], ['docked', ['In het dock', 'Docked']], ['charging', ['Laadt op', 'Charging']], ['stopped', ['Gestopt', 'Stopped']]];
+const MOWER: readonly (readonly [string, Words])[] = [['mowing', ['Maait', 'Mowing']], ['docked', ['In het laadstation', 'Docked']], ['paused', ['Gepauzeerd', 'Paused']], ['error', ['Storing', 'Fault']]];
+/** A temperature of a part of a device: a fridge and a freezer in one. */
+const temperatureOf = (part: string, title: Words, value: number): RawCap => ({ ...temperature(value), id: `measure_temperature.${part}`, title });
+const targetOf = (part: string, title: Words, value: number, min: number, max: number): RawCap => ({ ...target(value, min, max, 1), id: `target_temperature.${part}`, title });
 const RUNS: readonly (readonly [string, Words])[] = [['stopped', ['Niet bezig', 'Not running']], ['running', ['Bezig', 'Running']], ['paused', ['Gepauzeerd', 'Paused']], ['error', ['Storing', 'Fault']]];
 const PLUGGED: readonly (readonly [string, Words])[] = [['plugged_in_charging', ['Laadt', 'Charging']], ['plugged_in_discharging', ['Levert terug', 'Discharging']], ['plugged_in_paused', ['Gepauzeerd', 'Paused']], ['plugged_in', ['Aangesloten', 'Plugged in']], ['plugged_out', ['Niet aangesloten', 'Plugged out']]];
 
@@ -84,7 +88,15 @@ const DEVICES: readonly RawDevice[] = [
   { id: 'kitchen-counter', room: 'kitchen', name: ['Werkblad', 'Worktop'], class: 'light', caps: [onoff(false), dim(0.6)] },
   { id: 'kitchen-speaker', room: 'kitchen', name: ['Keukenradio', 'Kitchen radio'], class: 'speaker', caps: [playing(false), ...skip(), volume(0.2), mute()] },
   { id: 'kitchen-smoke', room: 'kitchen', name: ['Rookmelder', 'Smoke alarm'], class: 'sensor', caps: [alarm('alarm_smoke', ['Rookalarm', 'Smoke alarm'], [['Rook', 'Smoke'], ['Geen rook', 'No smoke']]), battery(91)] },
-  { id: 'kitchen-fridge', room: 'kitchen', name: ['Koelkast', 'Fridge'], class: 'fridge', caps: [target(4, 2, 8, 1), temperature(4.2), contact()] },
+  { id: 'kitchen-fridge', room: 'kitchen', name: ['Koelkast', 'Fridge'], class: 'fridge_and_freezer', caps: [targetOf('fridge', ['Koelkast', 'Fridge'], 4, 2, 8), temperatureOf('fridge', ['Koelkast', 'Fridge'], 4.2),
+    targetOf('freezer', ['Vriezer', 'Freezer'], -18, -24, -16), temperatureOf('freezer', ['Vriezer', 'Freezer'], -17.8), contact()] },
+  { id: 'kitchen-oven', room: 'kitchen', name: ['Oven', 'Oven'], class: 'oven', caps: [onoff(false),
+    choice('oven_mode', ['Stand', 'Mode'], [['bake', ['Boven- en onderwarmte', 'Top and bottom heat']], ['convection', ['Hetelucht', 'Fan oven']], ['grill', ['Grill', 'Grill']]], 'convection'),
+    target(180, 30, 275, 5), temperature(21)] },
+  { id: 'kitchen-cooktop', room: 'kitchen', name: ['Kookplaat', 'Hob'], class: 'cooktop', caps: [onoff(false), power(0)] },
+  { id: 'kitchen-hood', room: 'kitchen', name: ['Afzuigkap', 'Cooker hood'], class: 'hood', caps: [onoff(false), { ...part('fan_speed', ['Stand', 'Speed'], 0.5), step: 0.25 },
+    { id: 'onoff.light', title: ['Licht', 'Light'], type: 'boolean', setable: true, value: false },
+    readOnly(choice('level_carbon_filter', ['Koolstoffilter', 'Carbon filter'], [['ok', ['In orde', 'Fine']], ['warning', ['Bijna vol', 'Nearly full']], ['critical', ['Vol', 'Full']]], 'ok'))] },
   { id: 'kitchen-dishwasher', room: 'kitchen', name: ['Vaatwasser', 'Dishwasher'], class: 'socket', virtual: 'dishwasher', caps: [onoff(true), power(3)] },
   { id: 'kitchen-leak', room: 'kitchen', name: ['Lekmelder', 'Leak sensor'], class: 'sensor', caps: [alarm('alarm_water', ['Wateralarm', 'Water alarm'], [['Water', 'Water'], ['Droog', 'Dry']]), battery(13)] },
   // the hall
@@ -115,6 +127,9 @@ const DEVICES: readonly RawDevice[] = [
     { id: 'progress', title: ['Voortgang', 'Progress'], type: 'number', units: '%', min: 0, max: 100, decimals: 0, value: 60 },
     readOnly(choice('laundry_washer_program', ['Programma', 'Programme'], [['normal', ['Katoen 40°', 'Cotton 40°']], ['quick', ['Snel', 'Quick']], ['whites', ['Witte was', 'Whites']]], 'normal')),
     reading('remaining_time', ['Resterende tijd', 'Time remaining'], 'min', 42, 0), onoff(true), power(450)] },
+  { id: 'bathroom-dry', room: 'bathroom', name: ['Ontvochtiger', 'Dehumidifier'], class: 'dehumidifier', caps: [onoff(true),
+    { id: 'target_humidity', title: ['Doelvochtigheid', 'Target humidity'], type: 'number', setable: true, min: 0, max: 1, step: 0.05, decimals: 2, units: '%', value: 0.5 }, humidity(62),
+    alarm('alarm_tank_empty', ['Waterbak', 'Water tank'], [['Vol', 'Full'], ['In orde', 'Fine']])] },
   // the garage
   { id: 'garage-door', room: 'garage', name: ['Garagedeur', 'Garage door'], class: 'garagedoor', caps: [{ id: 'garagedoor_closed', title: ['Gesloten', 'Closed'], type: 'boolean', setable: true, value: true }] },
   { id: 'garage-solar', room: 'garage', name: ['Zonnepanelen', 'Solar panels'], class: 'solarpanel', caps: [power(1840), reading('meter_power', ['Energie', 'Energy'], 'kWh', 5120.3)] },
@@ -126,6 +141,8 @@ const DEVICES: readonly RawDevice[] = [
   { id: 'garage-car', room: 'garage', name: ['Auto', 'Car'], class: 'car', energy: { electricCar: true }, caps: [battery(64), reading('measure_distance.range', ['Actieradius', 'Range'], 'km', 240, 0),
     readOnly(choice('ev_charging_state', ['Laden', 'Charging'], PLUGGED, 'plugged_in')), locked(true), target(20, 15, 28, 0.5), temperature(9)] },
   // the garden
+  { id: 'garden-mower', room: 'garden', name: ['Grasmaaier', 'Lawnmower'], class: 'lawnmower', caps: [choice('mower_state', STATE, MOWER, 'docked'), battery(100),
+    alarm('alarm_stuck', ['Vast', 'Stuck'], [['Vast', 'Stuck'], ['Vrij', 'Free']])] },
   { id: 'garden-awning', room: 'garden', name: ['Zonwering', 'Awning'], class: 'sunshade', caps: [coverState(), coverSet(1)] },
   { id: 'garden-lights', room: 'garden', name: ['Tuinverlichting', 'Garden lights'], class: 'light', caps: [onoff(false)] },
   { id: 'garden-gate', room: 'garden', name: ['Poort', 'Gate'], class: 'sensor', caps: [{ id: 'locked', title: ['Op slot', 'Locked'], type: 'boolean', value: true }, battery(39)] },
@@ -176,6 +193,14 @@ const CHARGE_W = 11_040;
 const CHARGE_TICKS = 6;
 /** How far the car goes on a percent of its battery, in km. */
 const KM_PER_PERCENT = 3.75;
+/** How fast an oven heats and cools a tick, and how warm a kitchen is; what a hob uses. */
+const OVEN_UP = 8;
+const OVEN_DOWN = 3;
+const KITCHEN = 21;
+const HOB_W = 1800;
+/** How fast a dehumidifier dries a room, a point this often, and how humid the bathroom gets without it. */
+const DRY_TICKS = 6;
+const DAMP = 70;
 
 /** The robot vacuum runs down while it cleans and charges in its dock; the washing machine goes on; the charge point fills the car. */
 function live(hub: LifeHub, device: Device, ticks: number): void {
@@ -191,6 +216,22 @@ function live(hub: LifeHub, device: Device, ticks: number): void {
     const full = Math.min(100, num('measure_battery') + 2);
     hub.report(device.id, 'measure_battery', full);
     if (full === 100) hub.report(device.id, 'vacuumcleaner_state', 'docked');
+  }
+  const mower = cap('mower_state')?.value;
+  if (ticks % ROBOT_TICKS === 0 && mower === 'mowing') {
+    const left = Math.max(0, num('measure_battery') - 1);
+    hub.report(device.id, 'measure_battery', left);
+    if (left <= 20) hub.report(device.id, 'mower_state', 'docked');
+  }
+  if (ticks % ROBOT_TICKS === 0 && mower === 'docked' && num('measure_battery') < 100) hub.report(device.id, 'measure_battery', Math.min(100, num('measure_battery') + 2));
+  if (device.deviceClass === 'oven' && typeof cap('measure_temperature')?.value === 'number') {
+    const [now, aim] = [num('measure_temperature'), cap('onoff')?.value === true ? num('target_temperature') : KITCHEN];
+    const next = now < aim ? Math.min(aim, now + OVEN_UP) : Math.max(aim, now - OVEN_DOWN);
+    if (next !== now) hub.report(device.id, 'measure_temperature', next);
+  }
+  if (ticks % DRY_TICKS === 0 && cap('target_humidity') !== undefined && typeof cap('measure_humidity')?.value === 'number') {
+    const [now, aim] = [num('measure_humidity'), cap('onoff')?.value === false ? DAMP : Math.round(num('target_humidity') * 100)];
+    if (now !== aim) hub.report(device.id, 'measure_humidity', now + Math.sign(aim - now));
   }
   if (ticks % WASH_TICKS === 0 && cap('operational_state')?.value === 'running') {
     const done = Math.min(100, num('progress') + 1);
@@ -285,6 +326,8 @@ export function houseLife(): Life {
           return false;
         }
         case 'onoff': {
+          // a hob uses power while it is on
+          if (device?.deviceClass === 'cooktop') { hub.report(deviceId, 'measure_power', value === true ? HOB_W : 0); return false; }
           // white goods that are switched off stop; switched on they begin a program again
           if (!has(device, 'operational_state')) return false;
           if (value === false) { hub.report(deviceId, 'operational_state', 'stopped'); hub.report(deviceId, 'measure_power', 0); }
@@ -315,7 +358,7 @@ export function houseLife(): Life {
         }
         live(hub, device, ticks);
         const [measured, wanted] = [cap('measure_temperature')?.value, cap('target_temperature')?.value];
-        if (ticks % WARM_TICKS === 0 && device.deviceClass !== 'fridge' && device.deviceClass !== 'car' && typeof measured === 'number' && typeof wanted === 'number' && cap('onoff')?.value !== false && cap('thermostat_mode')?.value !== 'off' && Math.abs(wanted - measured) >= 0.1) {
+        if (ticks % WARM_TICKS === 0 && !['fridge', 'fridge_and_freezer', 'oven', 'car'].includes(device.deviceClass) && typeof measured === 'number' && typeof wanted === 'number' && cap('onoff')?.value !== false && cap('thermostat_mode')?.value !== 'off' && Math.abs(wanted - measured) >= 0.1) {
           hub.report(device.id, 'measure_temperature', round(measured + Math.sign(wanted - measured) * 0.1, 1));
         }
       }

@@ -2,16 +2,24 @@ import { LitElement, css, html, nothing, type CSSResultGroup, type PropertyDecla
 import type { DeviceTileSpec, TileSpec } from '../../dashboard/types';
 import type { ShownDensity } from '../../theme/types';
 import type { UiContext } from '../app/context';
+import { phoneWide } from '../model/phone-tiles';
 import { tileView, type TileState, type TileView } from '../model/tile-view';
 import { observeLongPress } from '../parts/long-press';
 import { sharedStyles } from '../parts/shared-styles';
 import '../parts/icon';
 import { tileStatePart } from '../part-names';
 
+/** Why the width of a tile on a phone cannot change: three values, alone in its section, a second row, a flow. */
+export type SizeLock = 'multi' | 'alone' | 'rows' | 'flow';
+
+/** A tile asks for its other width on a phone. */
+export interface TileSizeDetail { tileId: string; wide: boolean; lock: SizeLock | null; name: string }
+
 /**
  * What every tile shares: its spec, the context, the density, and the attributes `state`, `wide`,
  * `density`, `stale` (no route) and `editing` that the styles read. A tile listens to the store only while it is
- * on the page, and redraws at most once per store flush.
+ * on the page, and redraws at most once per store flush. It tells its section with `tile-shape` when it becomes
+ * wider, narrower, hidden or shown: on a phone the section fills its gaps by that.
  */
 export abstract class TileElement<S extends TileSpec = TileSpec> extends LitElement {
   static override properties: PropertyDeclarations = {
@@ -22,6 +30,8 @@ export abstract class TileElement<S extends TileSpec = TileSpec> extends LitElem
     wide: { type: Boolean, reflect: true },
     stale: { type: Boolean, reflect: true },
     editing: { type: Boolean, reflect: true },
+    alone: { type: Boolean },
+    sizing: { type: Boolean, reflect: true },
   };
 
   declare spec: S;
@@ -32,7 +42,16 @@ export abstract class TileElement<S extends TileSpec = TileSpec> extends LitElem
   declare stale: boolean;
   /** In the edit mode: a tap opens the tile's menu and switches nothing. */
   declare editing: boolean;
+  /** The only tile its section shows: on a phone it takes the whole width. */
+  declare alone: boolean;
+  /**
+   * "Tegels breder of smaller" on a phone, always with `editing`: a tap asks for the other width with `tile-size` and
+   * does nothing else; there is nothing to drag.
+   */
+  declare sizing: boolean;
   private listening: (() => void)[] = [];
+  /** What the section last heard: wide, and hidden. */
+  private shape = '';
 
   constructor() {
     super();
@@ -41,6 +60,8 @@ export abstract class TileElement<S extends TileSpec = TileSpec> extends LitElem
     this.wide = false;
     this.stale = false;
     this.editing = false;
+    this.alone = false;
+    this.sizing = false;
   }
 
   /** The store keys this tile listens to; a device tile listens to its device. */
@@ -63,9 +84,38 @@ export abstract class TileElement<S extends TileSpec = TileSpec> extends LitElem
     this.listening = [this.ctx.store.subscribeStructure(redraw), ...this.deviceIds().map((id) => this.ctx.store.subscribeDevice(id, redraw))];
   }
 
-  /** Reports that the menu of this tile is asked for. */
+  /** Reports that the menu of this tile is asked for; while sizing, that its other width is. */
   protected openMenu(): void {
+    if (this.sizing) {
+      const detail: TileSizeDetail = { tileId: this.spec.id, wide: this.wide, lock: this.sizeLock(), name: this.shownName() };
+      this.dispatchEvent(new CustomEvent('tile-size', { detail, bubbles: true, composed: true }));
+      return;
+    }
     this.dispatchEvent(new CustomEvent('tile-menu', { detail: { tileId: this.spec.id }, bubbles: true, composed: true }));
+  }
+
+  /** The name this tile shows. */
+  protected abstract shownName(): string;
+
+  /** Whether the widget has a second row: then it is wide on a phone, whatever its width there. */
+  protected hasSecondRow(): boolean {
+    return false;
+  }
+
+  /** Why the width of this tile on a phone cannot change, or null when it can. */
+  private sizeLock(): SizeLock | null {
+    if (this.spec.kind === 'multi') return 'multi';
+    if (this.alone) return 'alone';
+    if (this.hasSecondRow()) return 'rows';
+    return this.spec.kind === 'flow' ? 'flow' : null;
+  }
+
+  /** What a screen reader hears of the one button of the tile while editing: what a tap does. */
+  protected editLabel(name: string): string {
+    const { t } = this.ctx;
+    if (!this.sizing) return t('edit.tile.open', { name });
+    if (this.sizeLock() !== null) return t(this.wide ? 'sizing.isWide' : 'sizing.isSingle', { name });
+    return t(this.wide ? 'sizing.makeSingle' : 'sizing.makeWide', { name });
   }
 
   /** Puts the focus on the part of the tile that can be operated. */
@@ -80,9 +130,16 @@ export abstract class TileElement<S extends TileSpec = TileSpec> extends LitElem
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('spec') || changed.has('ctx')) this.listen();
-    // two beside each other on a phone, except where more values stand in a row
-    if (this.spec) this.wide = this.spec.size === 'wide' && (this.density !== 'phone' || this.spec.kind === 'multi');
+    if (this.spec) this.wide = this.density === 'phone' ? phoneWide(this.spec, this.alone) : this.spec.size === 'wide';
     if (this.ctx) this.stale = this.ctx.status().route === null;
+  }
+
+  protected override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    const shape = `${this.wide} ${this.hidden}`;
+    if (shape === this.shape) return;
+    this.shape = shape;
+    this.dispatchEvent(new CustomEvent('tile-shape', { bubbles: true }));
   }
 
   static override styles: CSSResultGroup = [sharedStyles, css`
@@ -172,6 +229,8 @@ export const deviceTileStyles = css`
   :host([editing]) .head { padding-right: calc(var(--icon-m) + var(--space-4)); }
   :host([editing][density="compact"]) .head { padding-right: 0; }
   :host([editing][density="compact"]) .tile { padding-right: calc(var(--icon-m) + var(--space-16)); }
+  /* while sizing there is no grip to keep room for */
+  :host([sizing]) .head { padding-right: 0; }
   :host([density="compact"]) .grip { top: 50%; transform: translateY(-50%); }
   .more:hover { background: color-mix(in srgb, currentColor var(--state-pressed), transparent); }
   .tile:hover .more, .more:focus-visible { opacity: 1; }
@@ -202,6 +261,9 @@ export const deviceTileStyles = css`
   :host([density="phone"]) .more { top: 50%; right: var(--space-4); transform: translateY(-50%); pointer-events: none; }
   :host([density="phone"]) .more:focus-visible { pointer-events: auto; }
   :host([density="phone"]) .tile:hover .more:not(:focus-visible) { opacity: 0; }
+  /* wide on a phone: the name and state above, the buttons and the slider below; the button stays off them */
+  :host([density="phone"][wide]) .tile { flex-direction: column; align-items: stretch; }
+  :host([density="phone"][wide]) .more { top: var(--space-6); right: var(--space-6); transform: none; }
 
   @media (prefers-reduced-motion: reduce) {
     :host([state="on"]) .icon, :host([state="danger"]) .icon { clip-path: var(--shape-circle); }
@@ -220,6 +282,10 @@ export abstract class DeviceTileElement<S extends DeviceTileSpec = DeviceTileSpe
 
   protected deviceIds(): string[] {
     return [this.spec.deviceId];
+  }
+
+  protected shownName(): string {
+    return this.editName;
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -329,11 +395,11 @@ export abstract class DeviceTileElement<S extends DeviceTileSpec = DeviceTileSpe
     const extra = this.ariaExtra();
     return html`<div class="tile ${this.spec.kind}" part=${this.partNames()} @click=${() => this.activate()}>
       ${this.renderBehind()}
-      <div class="face" role="button" tabindex="0" aria-label=${editing ? this.ctx.t('edit.tile.open', { name: this.editName }) : extra ? `${view.ariaLabel}, ${extra}` : view.ariaLabel}
+      <div class="face" role="button" tabindex="0" aria-label=${editing ? this.editLabel(this.editName) : extra ? `${view.ariaLabel}, ${extra}` : view.ariaLabel}
         aria-pressed=${toggles ? (view.state === 'on' ? 'true' : 'false') : nothing}
         @keydown=${(event: KeyboardEvent) => this.onKey(event)}>${this.renderFace()}</div>
       ${this.renderExtra()}
-      ${editing ? html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>` : html`<button class="more hit" aria-label=${this.ctx.t('tile.more', { name: view.name })}
+      ${editing ? (this.sizing ? nothing : html`<span class="grip hit" data-grip><mh-icon name="drag_indicator"></mh-icon></span>`) : html`<button class="more hit" aria-label=${this.ctx.t('tile.more', { name: view.name })}
         @pointerdown=${(event: Event) => event.stopPropagation()}
         @click=${(event: Event) => { event.stopPropagation(); this.openDevice(); }}><mh-icon name="more_vert"></mh-icon></button>`}
     </div>`;

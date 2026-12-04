@@ -22,9 +22,9 @@ type LightSpec = Extract<DeviceTileSpec, { kind: 'light' }>;
 
 /**
  * The lamp tile. Wide: icon beside name and state ("Aan · 80%"), the slider below (beside it
- * in compact). A tap toggles; dragging dims live and the controller turns a lamp that is off on. Single, and on a
- * phone: without the slider; the state shows the level. Holding it then, and swiping up and down without lifting, dims
- *: it reports `dim`, for the dimmer it grows into.
+ * in compact). A tap toggles; dragging dims live and the controller turns a lamp that is off on. Single (on a phone
+ * unless it is wide there): without the slider; the state shows the level. Holding it then, and swiping up and down
+ * without lifting, dims: it reports `dim`, for the dimmer it grows into.
  */
 export class MhLightTile extends DeviceTileElement<LightSpec> {
   static override styles: CSSResultGroup = [DeviceTileElement.styles, css`

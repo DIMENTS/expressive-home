@@ -23,3 +23,5 @@ export const HERO_LABEL_ROW_PX = 352;
 export const HOLD_TEXT_MIN_PX = 270;
 /** In a narrower row of buttons there is no room for a slider beside them. */
 export const CONTROL_SLIDER_MIN_PX = 224;
+/** An hour of the weather needs this much room, with the gap beside it: in a narrower list the last hours stay away. */
+export const WEATHER_HOUR_PX = 43;

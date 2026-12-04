@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { sticksOut } from './fits';
+import { everyTileWide, sticksOut } from './fits';
 
 // No text of the dashboard sticks out of the block it belongs to, on wide windows and tablets,
 // and on phones.
@@ -34,6 +34,26 @@ for (const density of ['comfortable', 'compact'] as const) {
       await context.close();
     });
   }
+}
+
+for (const width of [390, 320]) {
+  test(`every text stays in its block with every tile wide on a phone: ${width} wide`, async ({ browser }) => {
+    for (const home of [/voorbeeldhuis/i, /in een camper/i]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'nl-NL' });
+      const page = await context.newPage();
+      await page.goto('/');
+      await page.getByRole('button', { name: home }).first().click();
+      await expect(page.locator('mh-nav-bar nav')).toBeVisible();
+      await page.waitForTimeout(600);
+      await everyTileWide(page);
+      for (const kind of ['none', 'inverting', 'grid', 'large']) {
+        await state(page, kind);
+        await page.waitForTimeout(150);
+        expect([String(home), kind, await sticksOut(page)]).toEqual([String(home), kind, []]);
+      }
+      await context.close();
+    }
+  });
 }
 
 test('an own hero whose value is a text stays in its block too', async ({ browser }) => {

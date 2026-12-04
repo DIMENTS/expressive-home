@@ -5,8 +5,8 @@ import type { WidgetTileSpec } from '../../src/dashboard/types';
 
 const spec = (widget: string, settings: WidgetTileSpec['settings'] = {}): WidgetTileSpec => ({ kind: 'widget', id: 't-1', size: 'single', widget, settings });
 
-test('the app has a clock, a note, a link, a gauge, a countdown, a group button, the weather and the energy', () => {
-  expect(BUILT_IN_WIDGETS.map((w) => w.id)).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy']);
+test('the app has a clock, a note, a link, a gauge, a countdown, a group button, the weather, the energy and the calendar', () => {
+  expect(BUILT_IN_WIDGETS.map((w) => w.id)).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy', 'calendar']);
   expect(builtInWidget('clock')?.icon).toBe('schedule');
   expect(builtInWidget('own:x')).toBeUndefined();
 });

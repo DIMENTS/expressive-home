@@ -233,3 +233,37 @@ test('the chart of a hero is chosen per dashboard, also on the automatic Overzic
   expect(none.dashboards[0]).not.toHaveProperty('chart');
   expect(applyEdit(layout, { type: 'set-chart', dashboardId: 'nope', chart: 'solar' })).toEqual(layout);
 });
+
+test('another size on a laptop is the width on a phone too; a name changes neither', () => {
+  const wide = applyEdit(sample(), { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { size: 'wide' } });
+  const tile = wide.dashboards[0]!.sections![1]!.tiles[0]!;
+  expect([tile.size, tile.phoneSize]).toEqual(['wide', 'wide']);
+  const named = applyEdit(wide, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { label: 'Binnen' } });
+  expect(named.dashboards[0]!.sections![1]!.tiles[0]!.phoneSize).toBe('wide');
+  const back = applyEdit(named, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { size: 'single' } });
+  expect(back.dashboards[0]!.sections![1]!.tiles[0]!.phoneSize).toBe('single');
+});
+
+test('the size a tile already has, chosen again, changes nothing: not its width on a phone either', () => {
+  const phone = applyEdit(sample(), { type: 'set-phone-size', dashboardId: 'overview', tileId: 't-1', size: 'wide' });
+  expect(phone.dashboards[0]!.sections![1]!.tiles[0]!.size).toBe('single');
+  expect(applyEdit(phone, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { size: 'single' } })).toBe(phone);
+  const named = applyEdit(phone, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { size: 'single', label: 'Binnen' } });
+  expect(named.dashboards[0]!.sections![1]!.tiles[0]!).toMatchObject({ size: 'single', phoneSize: 'wide', label: 'Binnen' });
+});
+
+test('a width on a phone changes only the phone, follows what the kind can be, and keeps the automatic overview automatic', () => {
+  const phone = applyEdit(sample(), { type: 'set-phone-size', dashboardId: 'overview', tileId: 't-2', size: 'wide' });
+  const tile = phone.dashboards[0]!.sections![1]!.tiles[1]!;
+  expect([tile.size, tile.phoneSize]).toEqual(['single', 'wide']);
+  const flow = applyEdit(sample(), { type: 'set-phone-size', dashboardId: 'overview', tileId: 't-4', size: 'wide' });
+  expect(flow.dashboards[0]!.sections![2]!.tiles[0]!.phoneSize).toBe('single');
+  const automatic = deepFreeze(hubLayout([overview(null)]));
+  const remembered = applyEdit(automatic, { type: 'set-phone-size', dashboardId: 'overview', tileId: 'd1:light', size: 'wide' });
+  expect(remembered.dashboards[0]).toEqual({ id: 'overview', name: null, icon: null, sections: null, phoneSizes: { 'd1:light': 'wide' } });
+  const again = applyEdit(remembered, { type: 'set-phone-size', dashboardId: 'overview', tileId: 'd1:light', size: 'single' });
+  expect(again.dashboards[0]!.phoneSizes).toEqual({ 'd1:light': 'single' });
+  const same = sample();
+  expect(applyEdit(same, { type: 'set-phone-size', dashboardId: 'overview', tileId: 'nope', size: 'wide' })).toBe(same);
+  expect(applyEdit(same, { type: 'set-phone-size', dashboardId: 'nope', tileId: 't-1', size: 'wide' })).toBe(same);
+});

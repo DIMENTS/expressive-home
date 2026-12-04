@@ -29,6 +29,10 @@ registerTile({ kind: 'media', tag: 'mh-media-tile', sizes: ['single', 'wide'] })
 registerTile({ kind: 'guard', tag: 'mh-guard-tile', sizes: ['single', 'wide'] });
 registerTile({ kind: 'fan', tag: 'mh-fan-tile', sizes: ['single', 'wide'] });
 registerTile({ kind: 'vacuum', tag: 'mh-vacuum-tile', sizes: ['single', 'wide'] });
+registerTile({ kind: 'mower', tag: 'mh-mower-tile', sizes: ['single', 'wide'] });
+registerTile({ kind: 'cooking', tag: 'mh-cooking-tile', sizes: ['single', 'wide'] });
+registerTile({ kind: 'fridge', tag: 'mh-fridge-tile', sizes: ['single', 'wide'] });
+registerTile({ kind: 'humidity', tag: 'mh-humidity-tile', sizes: ['single', 'wide'] });
 registerTile({ kind: 'appliance', tag: 'mh-appliance-tile', sizes: ['single', 'wide'] });
 registerTile({ kind: 'charger', tag: 'mh-charger-tile', sizes: ['single', 'wide'] });
 registerTile({ kind: 'car', tag: 'mh-car-tile', sizes: ['single', 'wide'] });

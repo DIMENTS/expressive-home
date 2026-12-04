@@ -1,3 +1,4 @@
+import { KNOWN_KINDS } from '../../src/layout/keep-widgets';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ConnectionError, type ClientEvent } from '../../src/homey/client';
 import { createServedClient, RESYNC_RETRY_MS } from '../../src/served/client';
@@ -473,7 +474,7 @@ test('saving puts the layouts on the hub and only theme and language in the brow
   const config = await s.served.store.load();
   s.answers.set('PUT api/layouts', (body) => ({ ...(body as object), revision: 2 }));
   await s.save({ ...config, theme: { seed: '#3a5ba9', mode: 'dark', density: 'compact' }, layouts: layouts('Energie') });
-  expect(s.sent.at(-1)).toEqual(['PUT', 'api/layouts', { base: 1, layouts: layouts('Energie'), sectionSeeds: { 'type:lights': '#a6422a' }, knows: ['widget', 'widget:weather', 'widget:energy'] }]);
+  expect(s.sent.at(-1)).toEqual(['PUT', 'api/layouts', { base: 1, layouts: layouts('Energie'), sectionSeeds: { 'type:lights': '#a6422a' }, knows: [...KNOWN_KINDS] }]);
   expect(s.values.get(STORAGE_KEY)).toContain('#3a5ba9');
   for (const secret of ['Energie', 'type:lights', 'paired', HOMEY_ID]) expect(s.values.get(STORAGE_KEY)).not.toContain(secret);
   // only the theme: nothing for the hub

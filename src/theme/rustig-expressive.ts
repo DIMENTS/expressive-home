@@ -261,6 +261,11 @@ export const rustigExpressive: ThemeDefinition = {
     'widget-gauge-width': '150px', 'widget-gauge-stroke': '14', 'widget-gauge-lift': '34px', 'widget-gauge-fill': 'var(--slider-fill)', 'widget-gauge-track': 'var(--slider-track)',
     // the weather
     'widget-weather-icon': 'var(--c-primary)', 'widget-weather-icon-size': '36px', 'widget-weather-small-icon-size': '22px', 'widget-weather-rule': 'var(--c-outline-variant)', 'widget-weather-rule-width': '1px',
+    // the colours of calendars: three of the roles, and three with the hue of primary turned, so they follow every theme
+    'calendar-1': 'var(--c-primary)', 'calendar-2': 'var(--c-tertiary)', 'calendar-3': 'var(--c-secondary)',
+    'calendar-4': 'oklch(from var(--c-primary) l c calc(h + 60))', 'calendar-5': 'oklch(from var(--c-primary) l c calc(h + 180))', 'calendar-6': 'oklch(from var(--c-primary) l c calc(h + 300))',
+    'widget-calendar-dot-size': '10px', 'widget-calendar-time-width': '58px', 'widget-calendar-range-width': '120px', 'widget-calendar-rule': 'var(--c-outline-variant)', 'widget-calendar-rule-width': '1px',
+    'widget-calendar-now-bg': 'var(--tile-cell-bg)', 'widget-calendar-chip-bg': 'var(--tile-cell-bg)', 'widget-calendar-chip-height': '32px', 'widget-calendar-chip-icon-size': '18px',
     'widget-energy-icon': 'var(--c-primary)', 'widget-energy-icon-size': '36px', 'widget-energy-sun': 'var(--c-primary)', 'widget-energy-use': 'var(--c-tertiary)', 'widget-energy-axis': 'var(--c-outline-variant)', 'widget-energy-chart-height': '76px', 'widget-energy-device-bar': 'var(--c-tertiary)', 'widget-energy-device-bar-height': '8px', 'widget-energy-name-width': '120px',
   },
 };

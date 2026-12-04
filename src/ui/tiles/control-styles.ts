@@ -20,6 +20,8 @@ export const controlStyles = css`
   .b.dim:not(:hover) { opacity: var(--state-disabled-content); }
   .b:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
   .line > mh-slider, .line > mh-stepper, .line > mh-hold-button { flex: 1 1 0; min-width: 0; }
+  /* beside a stepper a button is as narrow as a step: the number between its buttons needs the room */
+  .line.aim > .b { flex: none; width: var(--control-step-width); }
   /* nothing beside them: they share the row */
   .line:not(:has(mh-slider)) > .b { flex: 1 1 0; }
   .line.joined { gap: var(--space-4); }

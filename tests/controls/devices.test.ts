@@ -23,8 +23,9 @@ test('a fan with a speed, swinging or a mode is a fan; on and off alone is not',
 });
 
 test('a fan says whether it is on, how fast in its own range, whether it swings and its mode', () => {
-  expect(fanState(fanOf(fans.standing)!)).toEqual({ on: true, speed: 0.6, oscillating: true, mode: 'on' });
-  expect(fanState(fanOf(fans.dimmed)!)).toEqual({ on: false, speed: 0.4, oscillating: null, mode: null });
+  // without a light or a filter those say nothing
+  expect(fanState(fanOf(fans.standing)!)).toEqual({ on: true, speed: 0.6, oscillating: true, mode: 'on', light: null, filterDue: false });
+  expect(fanState(fanOf(fans.dimmed)!)).toEqual({ on: false, speed: 0.4, oscillating: null, mode: null, light: null, filterDue: false });
   // without onoff: on while it turns; the mode off is off
   const noSwitch = device({ deviceClass: 'fan', caps: [cap('fan_speed', { setable: true, value: 0.2 }), cap('fan_mode', { type: 'enum', setable: true, value: 'off', options: [{ id: 'off', title: 'off' }] })] });
   expect(fanState(fanOf(noSwitch)!).on).toBe(false);

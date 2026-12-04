@@ -39,6 +39,8 @@ import '../parts/empty-state';
 import '../parts/menu';
 import type { MhMenu } from '../parts/menu';
 import './edit-bar';
+import './sizing-bar';
+import type { MhSizingBar } from './sizing-bar';
 import './header';
 import './hero';
 import './news-card';
@@ -62,7 +64,8 @@ export const DIM_CLOSE_MS = 200;
  * dashboard (a BoardView) in two columns (7 to 5) from COLUMNS_MIN_PX wide. While editing, the edit bar is
  * at the top and every column ends with "Sectie toevoegen"; the menus of tiles and sections report `layout-edit`,
  * and a move is announced for screen readers. Tiles and sections can be dragged (8.4); this element is what the
- * dragging measures and shows its empty place on.
+ * dragging measures and shows its empty place on. On a phone, while tiles are made wider or narrower, the bar of that
+ * is at the top and Escape ends it (`sizing-done`).
  */
 export class MhDashboard extends LitElement {
   static override properties = {
@@ -77,6 +80,8 @@ export class MhDashboard extends LitElement {
     boardIcon: { type: String },
     boardMenu: { attribute: false },
     editing: { type: Boolean },
+    sizing: { type: Boolean },
+    sizable: { type: Boolean },
     canUndo: { type: Boolean },
     firstTime: { type: Boolean },
     phase: { type: String },
@@ -120,6 +125,10 @@ export class MhDashboard extends LitElement {
   /** The menu of the dashboard in the edit bar. */
   declare boardMenu: MenuGroup[];
   declare editing: boolean;
+  /** "Tegels breder of smaller" on a phone. */
+  declare sizing: boolean;
+  /** Whether "Meer" offers it: this phone may arrange, and a dashboard of its own is open. */
+  declare sizable: boolean;
   declare canUndo: boolean;
   /** The Overzicht is still automatic: the first change makes it an own one. */
   declare firstTime: boolean;
@@ -184,6 +193,8 @@ export class MhDashboard extends LitElement {
     this.boardIcon = 'dashboard';
     this.boardMenu = [];
     this.editing = false;
+    this.sizing = false;
+    this.sizable = false;
     this.canUndo = false;
     this.firstTime = false;
     this.tileMenu = null;
@@ -260,6 +271,8 @@ export class MhDashboard extends LitElement {
     this.stopListening();
     this.endDrag();
     this.endDim();
+    if (this.sizingRoom) document.documentElement.style.removeProperty('scroll-padding-top');
+    this.sizingRoom = false;
   }
 
   private stopListening(): void {
@@ -317,6 +330,46 @@ export class MhDashboard extends LitElement {
       this.shadowRoot?.querySelector('mh-rail')?.focusEdit();
     }
     if (changed.has('freshTiles')) void this.showFresh();
+    this.placeSizingBar(changed);
+  }
+
+  /** The focus was in the bar of sizing: when it goes, the focus goes to the content. */
+  private sizingBarFocused = false;
+
+  /**
+   * What the keyboard brings into view stays below the bar of sizing: the page keeps room for it at the top. The bar
+   * gets the focus when it comes.
+   */
+  private placeSizingBar(changed: PropertyValues<this>): void {
+    const bar = this.shadowRoot?.querySelector<MhSizingBar>('mh-sizing-bar');
+    if (!bar) {
+      if (this.sizingRoom) document.documentElement.style.removeProperty('scroll-padding-top');
+      this.sizingRoom = false;
+      if (this.sizingBarFocused) {
+        this.sizingBarFocused = false;
+        this.focusContent();
+      }
+      return;
+    }
+    this.sizingRoom = true;
+    void bar.updateComplete.then(() => {
+      if (!bar.isConnected) return;
+      document.documentElement.style.setProperty('scroll-padding-top', pixels(bar.room()));
+      if (changed.has('sizing')) bar.focus({ preventScroll: true });
+    });
+  }
+
+  /** The page keeps room for the bar of sizing. */
+  private sizingRoom = false;
+
+  private get shownSizing(): boolean {
+    return this.sizing && this.phone && this.phase === 'ready';
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.defaultPrevented || !this.shownSizing) return;
+    event.preventDefault();
+    this.dispatchEvent(new CustomEvent('sizing-done', { bubbles: true, composed: true }));
   }
 
   /** A tile that was just added is brought into view. */
@@ -713,7 +766,7 @@ export class MhDashboard extends LitElement {
       hero.setAttribute('exportparts', HERO_PARTS);
       this.heroes.set(id, hero);
       this.mark(hero, id);
-      return Object.assign(hero, common, { hero: block.hero, sectionId: id, chart: this.heroChart });
+      return Object.assign(hero, common, { hero: block.hero, sectionId: id, chart: this.heroChart, sizing: this.shownSizing });
     }
     const section = this.sections.get(id) ?? document.createElement('mh-section');
     section.setAttribute('exportparts', SECTION_PARTS);
@@ -722,7 +775,7 @@ export class MhDashboard extends LitElement {
     this.mark(section, id);
     const dragged = this.drag?.kind === 'tile' ? this.drag.id : null;
     return Object.assign(section, common, {
-      section: block.section, fixed: this.room !== null, density: this.density, note, tileStore: this.tiles, dropAt: this.dropPlaceIn(id), dragged, freshTiles: this.freshTiles,
+      section: block.section, fixed: this.room !== null, sizing: this.shownSizing, density: this.density, note, tileStore: this.tiles, dropAt: this.dropPlaceIn(id), dragged, freshTiles: this.freshTiles,
     });
   }
 
@@ -801,12 +854,13 @@ export class MhDashboard extends LitElement {
     const status = this.ctx.status();
     const chips = headerChips({ devices: this.ctx.store.getDevices(), route: status.route, connecting: this.connecting, canControl: status.canControl, demo: status.demo }, this.ctx.t);
     const editing = this.editing && this.phase === 'ready';
-    return html`<div class="app" part="page" @dim=${(e: CustomEvent<DimDetail>) => this.onDim(e)}>
-      ${this.phone ? html`<mh-nav-bar exportparts=${NAV_PARTS} ?own-css=${this.ownCss} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel}></mh-nav-bar>` : html`<mh-rail exportparts=${RAIL_PARTS} ?own-css=${this.ownCss} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel} ?editing=${editing} ?editBlocked=${this.phase !== 'ready' || this.isRooms} ?useOnly=${status.canArrange === false} .pointEdit=${this.pointEdit}></mh-rail>`}
+    return html`<div class="app" part="page" @dim=${(e: CustomEvent<DimDetail>) => this.onDim(e)} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
+      ${this.phone ? html`<mh-nav-bar exportparts=${NAV_PARTS} ?own-css=${this.ownCss} ?canSize=${this.sizable} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel}></mh-nav-bar>` : html`<mh-rail exportparts=${RAIL_PARTS} ?own-css=${this.ownCss} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel} ?editing=${editing} ?editBlocked=${this.phase !== 'ready' || this.isRooms} ?useOnly=${status.canArrange === false} .pointEdit=${this.pointEdit}></mh-rail>`}
       <main tabindex="-1">
         ${this.renderBanner()}
         ${editing ? html`<mh-edit-bar .t=${this.ctx.t} boardName=${this.boardName} ?canUndo=${this.canUndo} ?firstTime=${this.firstTime} .menu=${this.boardMenu}
           @focusin=${() => { this.barFocused = true; }} @focusout=${() => { this.barFocused = false; }}></mh-edit-bar>` : nothing}
+        ${this.shownSizing ? html`<mh-sizing-bar .t=${this.ctx.t} @focusin=${() => { this.sizingBarFocused = true; }} @focusout=${() => { this.sizingBarFocused = false; }}></mh-sizing-bar>` : nothing}
         <mh-header exportparts=${HEADER_PARTS} .chips=${chips} .ctx=${this.ctx} ?phone=${this.phone}></mh-header>
         ${this.renderNews()}
         ${this.renderNext()}

@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
+import { addWidgets, everyTileWide, notWide } from './fits';
 
 // The dashboard on a phone, with the example hub, in Chromium and WebKit.
 
@@ -44,7 +45,8 @@ const textOver = (page: Page) => page.evaluate(() => {
       if (element.matches('.tile, .stat, .cell, .option, nav button, mh-flow-tile, .head') && element.offsetWidth > 0 && getComputedStyle(element).visibility !== 'hidden') {
         const box = element.getBoundingClientRect();
         for (const leaf of element.querySelectorAll<HTMLElement>('*')) {
-          if (leaf.children.length > 0 || !leaf.textContent?.trim()) continue;
+          // what is not shown cannot stick out
+          if (leaf.children.length > 0 || !leaf.textContent?.trim() || leaf.getClientRects().length === 0) continue;
           const text = leaf.getBoundingClientRect();
           if (text.left < box.left - 1 || text.right > box.right + 1) found.push(`${element.className}: ${leaf.textContent.trim().slice(0, 40)}`);
         }
@@ -69,9 +71,9 @@ for (const [width, colorScheme, locale] of [[320, 'light', 'nl-NL'], [320, 'dark
     await example();
     expect(await inside(page)).toBe(true);
     const more = page.locator('mh-nav-bar [aria-haspopup]');
-    for (const [item, panel] of [[0, 'mh-theme-panel'], [1, 'mh-settings-panel']] as const) {
+    for (const [item, panel] of [[/^(Thema|Theme)$/, 'mh-theme-panel'], [/^(Instellingen|Settings)$/, 'mh-settings-panel']] as const) {
       await more.tap();
-      await page.getByRole('menuitem').nth(item).tap();
+      await page.getByRole('menuitem', { name: item }).tap();
       await expect(sheet(page, panel)).toHaveCount(1);
       const box = (await page.locator(`${panel} aside`).boundingBox())!;
       expect([Math.round(box.x), Math.round(box.width)]).toEqual([0, width]);
@@ -113,9 +115,9 @@ for (const [width, locale] of [[320, 'nl-NL'], [360, 'en-GB'], [390, 'nl-NL']] a
     await page.keyboard.press('Escape');
     await expect(sheet(page, panel)).toHaveCount(0);
   };
-  for (const [item, panel] of [[0, 'mh-theme-panel'], [1, 'mh-settings-panel']] as const) {
+  for (const [item, panel] of [[/^(Thema|Theme)$/, 'mh-theme-panel'], [/^(Instellingen|Settings)$/, 'mh-settings-panel']] as const) {
     await page.locator('mh-nav-bar [aria-haspopup]').tap();
-    await page.getByRole('menuitem').nth(item).tap();
+    await page.getByRole('menuitem', { name: item }).tap();
     await fits(panel);
   }
   for (const tile of ['mh-multi-tile', 'mh-sensor-tile', 'mh-tank-tile']) {
@@ -294,7 +296,7 @@ test('long names stay inside: the notice, and the choice of the dashboard to sta
       expect([box.x >= 0, box.x + box.width <= width, button.x + button.width <= box.x + box.width]).toEqual([true, true, true]);
     }
     await page.locator('mh-nav-bar [aria-haspopup]').tap();
-    await page.getByRole('menuitem').nth(1).tap();
+    await page.getByRole('menuitem', { name: 'Instellingen' }).tap();
     await page.locator('mh-settings-panel').evaluate((panel) => {
       const settings = panel as HTMLElement & { boards: unknown; status: object };
       settings.status = { ...settings.status, demo: false };
@@ -338,6 +340,76 @@ test('an open colour menu stays clear of the bar, which stays in sight', async (
   await context.close();
 });
 
+// ----- with a keyboard or a screen reader the focus never lies under the bar -----
+
+/** What has the focus, through the shadow roots: its box with its own ring, the top of the bar, and the scroll of the page. */
+const focusNow = (page: Page) => page.evaluate(() => {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  if (element === null || element === document.body) return null;
+  const tabbed = ((window as unknown as { tabbed?: Set<Element> }).tabbed ??= new Set<Element>());
+  const again = tabbed.has(element);
+  tabbed.add(element);
+  const style = getComputedStyle(element);
+  const out = style.outlineStyle === 'none' ? 0 : Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+  const box = element.getBoundingClientRect();
+  let host: Node = element;
+  while (host.getRootNode() instanceof ShadowRoot && (host as Element).localName !== 'mh-nav-bar') host = (host.getRootNode() as ShadowRoot).host;
+  const bar = document.querySelector('mh-app')!.shadowRoot!.querySelector('mh-dashboard')!.shadowRoot!.querySelector('mh-nav-bar')!.shadowRoot!.querySelector('nav')!.getBoundingClientRect();
+  const name = element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 40) ?? element.localName;
+  return { name, top: box.top - out, bottom: box.bottom + out, bar: bar.top, inBar: (host as Element).localName === 'mh-nav-bar', again, y: window.scrollY };
+});
+
+/** Tabs once round the page: how much got the focus, what lay (partly) under the bar, and where the page jumped when the bar got it. */
+async function tabRound(page: Page) {
+  await page.evaluate(() => { delete (window as unknown as { tabbed?: unknown }).tabbed; });
+  const round = { count: 0, under: [] as string[], jumped: [] as string[] };
+  for (let step = 0; step < 400; step += 1) {
+    const before = await page.evaluate(() => window.scrollY);
+    await page.keyboard.press('Tab');
+    const now = await focusNow(page);
+    if (now === null) continue;
+    if (now.again) break;
+    round.count += 1;
+    if (now.inBar && now.y !== before) round.jumped.push(`${now.name}: from ${before} to ${now.y}`);
+    if (!now.inBar && (now.bottom > now.bar + 0.5 || now.top < -0.5)) round.under.push(`${now.name}: ${Math.round(now.top)} to ${Math.round(now.bottom)}, the bar from ${Math.round(now.bar)}`);
+  }
+  return round;
+}
+
+const roomBelow = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom);
+
+test('tabbing through the example house, what has the focus never lies under the bar', async ({ browser, browserName }) => {
+  const { context, page, clean } = await phone(browser);
+  await page.getByRole('button', { name: 'Rondkijken in een voorbeeldhuis' }).tap();
+  await expect(page.locator('mh-nav-bar nav')).toBeVisible();
+  await expect(page.locator('mh-flow-tile')).toHaveCount(4);
+  const round = await tabRound(page);
+  expect(round.count).toBeGreaterThan(100);
+  expect([round.under, round.jumped]).toEqual([[], []]);
+
+  if (browserName === 'chromium') {
+    // the bar grows with the edge of a phone without a button: the room grows along
+    const client = await context.newCDPSession(page);
+    await client.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { bottom: 34 } } as never);
+    await expect.poll(() => page.locator('mh-nav-bar nav').evaluate((nav) => nav.getBoundingClientRect().height)).toBeGreaterThan(100);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const higher = await tabRound(page);
+    expect(higher.count).toBeGreaterThan(100);
+    expect([higher.under, higher.jumped]).toEqual([[], []]);
+  }
+
+  // held sideways there is no bar, and no room for it
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator('mh-rail')).toBeVisible();
+  expect(await roomBelow(page)).toBe('auto');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('mh-nav-bar nav')).toBeVisible();
+  await expect.poll(() => roomBelow(page)).not.toBe('auto');
+  await clean();
+  await context.close();
+});
+
 test('held sideways nothing lies under the island of the phone', async ({ browser, browserName }) => {
   test.skip(browserName !== 'chromium', 'the edges of a phone are set through the DevTools protocol');
   const { context, page, clean } = await phone(browser, { viewport: { width: 844, height: 390 }, screen: { width: 844, height: 390 } });
@@ -352,6 +424,125 @@ test('held sideways nothing lies under the island of the phone', async ({ browse
   await page.waitForTimeout(800);
   const panel = (await page.locator('mh-theme-panel aside').boundingBox())!;
   expect([panel.x + panel.width <= 844 - 47, panel.y + panel.height <= 390 - 21]).toEqual([true, true]);
+  await clean();
+  await context.close();
+});
+
+// ----- wide on a phone -----
+
+const KINDS = ['appliance', 'car', 'charger', 'climate', 'cooking', 'cover', 'fan', 'flow', 'fridge', 'generic', 'guard', 'humidity', 'light', 'media', 'mower', 'multi', 'sensor', 'switch', 'vacuum', 'widget'];
+
+for (const [width, colorScheme] of [[320, 'light'], [390, 'dark']] as const) {
+  test(`a tile of every kind made wide on a phone is wide, and stays inside: ${width} wide, ${colorScheme}`, async ({ browser }) => {
+    const { context, page, clean } = await phone(browser, { viewport: { width, height: 800 }, screen: { width, height: 800 }, colorScheme });
+    await page.getByRole('button', { name: /voorbeeldhuis/i }).first().tap();
+    await expect(page.locator('mh-nav-bar nav')).toBeVisible();
+    await page.waitForTimeout(600);
+    await addWidgets(page);
+    await page.waitForTimeout(400);
+    expect(await everyTileWide(page)).toEqual(KINDS);
+    await page.waitForTimeout(400);
+    expect(await notWide(page)).toEqual([]);
+    expect(await inside(page)).toBe(true);
+    expect(await textOver(page)).toEqual([]);
+    await clean();
+    await context.close();
+  });
+}
+
+test('Meer, "Tegels breder of smaller": a tap makes a tile wide and single again, and switches nothing', async ({ browser }) => {
+  const { context, page, clean, example } = await phone(browser);
+  await example();
+  const lamps = () => page.locator('mh-light-tile .state').allInnerTexts();
+  const before = await lamps();
+  const lamp = page.locator('mh-light-tile').first();
+  const width = async () => Math.round((await lamp.boundingBox())!.width);
+  const single = await width();
+  await page.locator('mh-nav-bar [aria-haspopup]').tap();
+  await page.getByRole('menuitem', { name: 'Tegels breder of smaller' }).tap();
+  const bar = page.getByRole('toolbar', { name: 'Tegels breder of smaller' });
+  await expect(bar).toBeVisible();
+  await lamp.tap();
+  await expect.poll(width).toBeGreaterThan(single * 1.8);
+  await lamp.tap();
+  await expect.poll(width).toBe(single);
+  // what cannot change says why
+  await page.locator('mh-multi-tile').first().tap();
+  await expect(page.locator('mh-snackbar').getByText('Altijd breed: drie waarden passen niet in een smalle tegel.')).toBeVisible();
+  expect([await lamps(), await sheet(page, 'mh-device-panel').count(), await page.locator('mh-dimmer').count()]).toEqual([before, 0, 0]);
+  await bar.getByRole('button', { name: 'Klaar' }).tap();
+  await expect(bar).toHaveCount(0);
+  expect(await width()).toBe(single);
+  await clean();
+  await context.close();
+});
+
+test('in "Tegels breder of smaller" the tile with the focus is never under the bar', async ({ browser }) => {
+  const { context, page, clean } = await phone(browser, { hasTouch: false, isMobile: false });
+  await page.getByRole('button', { name: /voorbeeldhuis/i }).first().click();
+  await expect(page.locator('mh-nav-bar nav')).toBeVisible();
+  await page.getByRole('button', { name: 'Meer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Tegels breder of smaller' }).click();
+  await expect(page.getByRole('toolbar', { name: 'Tegels breder of smaller' })).toBeVisible();
+  const under = () => page.evaluate(() => {
+    let element = document.activeElement;
+    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    const host = (element!.getRootNode() as ShadowRoot).host as HTMLElement | undefined;
+    if (!host?.dataset['tileId']) return null;
+    const find = (root: ParentNode): Element | null => { for (const e of root.querySelectorAll('*')) { if (e.localName === 'mh-sizing-bar') return e; const inside = e.shadowRoot && find(e.shadowRoot); if (inside) return inside; } return null; };
+    const bar = find(document)!.shadowRoot!.querySelector('.bar')!.getBoundingClientRect();
+    const box = host.getBoundingClientRect();
+    return box.top < bar.bottom - 1 && box.bottom > bar.top ? host.dataset['tileId'] : null;
+  });
+  const found: string[] = [];
+  let tiles = 0;
+  for (const key of [...Array<string>(40).fill('Tab'), ...Array<string>(40).fill('Shift+Tab')]) {
+    await page.keyboard.press(key);
+    const id = await under();
+    tiles += await page.evaluate(() => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return ((e!.getRootNode() as ShadowRoot).host as HTMLElement | undefined)?.dataset['tileId'] ? 1 : 0; });
+    if (id) found.push(id);
+  }
+  expect([tiles > 30, found]).toEqual([true, []]);
+  await clean();
+  await context.close();
+});
+
+test('in "Tegels breder of smaller" the focus stays on a tile made wide, also when the tile after it moves up', async ({ browser }) => {
+  const { context, page, clean } = await phone(browser, { hasTouch: false, isMobile: false });
+  await page.getByRole('button', { name: /voorbeeldhuis/i }).first().click();
+  await expect(page.locator('mh-nav-bar nav')).toBeVisible();
+  await page.getByRole('button', { name: 'Meer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Tegels breder of smaller' }).click();
+  await expect(page.getByRole('toolbar', { name: 'Tegels breder of smaller' })).toBeVisible();
+  // a single tile on the right of its row, with a single one after it that moves up into the gap
+  const id = await page.evaluate(() => {
+    const walk = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('*')].flatMap((e) => [...(e.localName === 'mh-section' ? [e] : []), ...(e.shadowRoot ? walk(e.shadowRoot) : [])]);
+    for (const section of walk(document)) {
+      const tiles = [...section.shadowRoot!.querySelectorAll<HTMLElement & { wide: boolean; spec: { kind: string } }>('.tiles > [data-tile-id]')].filter((tile) => !tile.hidden);
+      for (let i = 1; i + 1 < tiles.length; i += 1) {
+        const [before, tile, after] = [tiles[i - 1]!, tiles[i]!, tiles[i + 1]!];
+        const right = Math.round(before.getBoundingClientRect().top) === Math.round(tile.getBoundingClientRect().top);
+        if (right && !before.wide && !tile.wide && !after.wide && !['multi', 'flow'].includes(tile.spec.kind)) {
+          tile.scrollIntoView({ block: 'center' });
+          tile.focus();
+          return tile.dataset['tileId']!;
+        }
+      }
+    }
+    return null;
+  });
+  expect(id).not.toBeNull();
+  const focused = () => page.evaluate(() => {
+    let element = document.activeElement;
+    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+    const host = (element!.getRootNode() as ShadowRoot).host as HTMLElement | undefined;
+    return host?.dataset['tileId'] ? [host.dataset['tileId'], host.hasAttribute('wide')] : null;
+  });
+  expect(await focused()).toEqual([id, false]);
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toEqual([id, true]);
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toEqual([id, false]);
   await clean();
   await context.close();
 });

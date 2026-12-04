@@ -42,7 +42,8 @@ const texts = (el: Element) => [...el.children].map((child) => child.textContent
 const commit = (slider: HTMLElement, fraction: number, type = 'commit') => slider.dispatchEvent(new CustomEvent(type, { detail: { fraction }, bubbles: true, composed: true }));
 
 test('a device that is no such thing has the window it had', async () => {
-  const s = await open(heating.fridge);
+  // only parts of a boiler: no climate of its own
+  const s = await open(heating.gateway);
   expect([s.top(), s.sheet().subheading]).toEqual([null, '']);
 });
 

@@ -20,6 +20,15 @@ export function fitSize(kind: TileSpec['kind'], size: TileSize): TileSize {
   return kind === 'flow' ? 'single' : size;
 }
 
+/**
+ * The width of a tile on a phone: the one somebody chose there or with its size; otherwise its size, except that a
+ * lamp is single: the app makes every lamp with a slider wide by itself, and nobody chose that for a phone.
+ * `kind` is the kind as stored, not as drawn now.
+ */
+export function phoneSizeOf(kind: TileSpec['kind'], size: TileSize, chosen: TileSize | undefined): TileSize {
+  return fitSize(kind, chosen ?? (kind === 'light' ? 'single' : size));
+}
+
 /** A tile for one value, or null when the device does not have it. The id is the layout's. */
 export function tileForValue(device: Device, capabilityId: string, id: string): DeviceTileSpec | null {
   const cap = capOf(device, capabilityId);
@@ -77,6 +86,7 @@ function adapted(spec: DeviceTileSpec, device: Device): DeviceTileSpec {
     case 'button': return isGuarded(device, spec.capabilityId) ? guardedOwn() : has(spec.capabilityId) ? spec : own();
     case 'sensor': case 'generic': return has(spec.capabilityId) ? spec : own();
     case 'climate': case 'cover': case 'media': case 'guard': case 'fan': case 'vacuum': case 'appliance': case 'charger': case 'car':
+    case 'mower': case 'fridge': case 'cooking': case 'humidity':
       return houseKind(device) === spec.kind ? spec : own();
     // of a later version
     default: return spec;
@@ -125,10 +135,13 @@ export function waitsForValue(tile: TileLayout, tiles: readonly TileLayout[], de
   });
 }
 
-/** The spec a stored device tile is drawn with now: with the layout's id, size and own look; null when it is gone. */
+/**
+ * The spec a stored device tile is drawn with now: with the layout's id, size, width on a phone and own look; null
+ * when it is gone.
+ */
 export function currentSpec(tile: TileLayout, device: Device | undefined): DeviceTileSpec | null {
   const spec = followDevice(tile, device);
-  return spec && { ...spec, id: tile.id, size: fitSize(spec.kind, tile.size), label: tile.label, icon: tile.icon };
+  return spec && { ...spec, id: tile.id, size: fitSize(spec.kind, tile.size), phoneSize: phoneSizeOf(tile.spec.kind, tile.size, tile.phoneSize), label: tile.label, icon: tile.icon };
 }
 
 /** What "Tegel instellen" can choose for a tile; an empty list means the group is not shown. */

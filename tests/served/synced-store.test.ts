@@ -124,7 +124,7 @@ test('a device that may arrange saves on the hub, not more often than every two 
   expect(house.layouts.get().layouts[HOMEY]?.names).toEqual({ a: 'een' });
   await tick(KEY_SAVE_EVERY_MS);
   expect(house.layouts.get().layouts[HOMEY]?.names).toEqual({ a: 'twee' });
-  expect(SHARED_FORMAT).toBe(1);
+  expect(SHARED_FORMAT).toBe(2);
 });
 
 test('a device that may only use saves nothing on the hub', async () => {

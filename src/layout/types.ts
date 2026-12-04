@@ -15,9 +15,10 @@ export const roomOfBoard = (boardId: string): string | null => (boardId.startsWi
 
 /**
  * A tile as it is stored. `source`: the whole device (or flow), or one value of it.
- * `size` is the truth; a spec gets it when the tile is drawn.
+ * `size` is the truth; a spec gets it when the tile is drawn. `phoneSize`: its width on a phone, once somebody chose
+ * one; absent, a phone follows `size`, except for a lamp (see `phoneSizeOf`).
  */
-export interface TileLayout { id: string; spec: TileSpec; size: TileSize; label: string | null; icon: string | null; source: 'device' | 'value' }
+export interface TileLayout { id: string; spec: TileSpec; size: TileSize; label: string | null; icon: string | null; source: 'device' | 'value'; phoneSize?: TileSize }
 
 export type HeroValueRef = CapRef | { net: true };
 
@@ -44,8 +45,11 @@ export interface SectionLayout {
 /** What the chart in the hero of a dashboard shows. */
 export type HeroChart = 'battery' | 'solar' | 'solar-use';
 export const HERO_CHARTS: readonly HeroChart[] = ['battery', 'solar', 'solar-use'];
-/** `chart`: the chart in its hero; absent is none, so dashboards from before stay as they were. */
-export interface DashboardLayout { id: string; name: string | null; icon: string | null; sections: SectionLayout[] | null; chart?: HeroChart }
+/**
+ * `chart`: the chart in its hero; absent is none, so dashboards from before stay as they were. `phoneSizes`: on the
+ * automatic Overzicht only, the widths chosen on a phone per tile id, so that it stays automatic.
+ */
+export interface DashboardLayout { id: string; name: string | null; icon: string | null; sections: SectionLayout[] | null; chart?: HeroChart; phoneSizes?: Record<string, TileSize> }
 
 /** Everything the owner arranged for one Homey. */
 export interface HubLayout {

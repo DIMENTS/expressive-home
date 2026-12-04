@@ -186,6 +186,10 @@ export function createServedClient(link: Link): ServedClient {
       const answer = await link.request('GET', 'api/weather') as { weather?: unknown } | null;
       return answer?.weather ?? null;
     },
+    async readCalendar() {
+      const answer = await link.request('GET', 'api/calendar') as { calendar?: unknown } | null;
+      return answer?.calendar ?? null;
+    },
     // the app on the hub knows its time zone
     async readEnergy(period) {
       const answer = await link.request('GET', `api/energy?period=${encodeURIComponent(period)}`) as { report?: unknown } | null;

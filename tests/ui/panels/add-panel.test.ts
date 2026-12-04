@@ -156,7 +156,7 @@ test('widgets have their own list; the plus adds one with its defaults, nothing 
   deep(p.element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
   await wait(p.element);
   const rows = deepAll(p.element, '[data-widget]');
-  expect(rows.map((row) => row.getAttribute('data-widget'))).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy']);
+  expect(rows.map((row) => row.getAttribute('data-widget'))).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy', 'calendar']);
   expect(p.adds).toEqual([]);
   p.plus(rows[0]!).click();
   expect(p.adds).toEqual([{ name: 'Klok', tiles: [{ id: 't-1', spec: { kind: 'widget', id: 't-1', size: 'wide', widget: 'clock', settings: {} }, size: 'wide', label: null, icon: null, source: 'device' }] }]);

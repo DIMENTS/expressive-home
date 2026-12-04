@@ -110,7 +110,7 @@ test('adapting keeps the id, the size and the own look', () => {
 
 test('the spec of a stored tile now: adapted, remade for one value, or null when it is gone', () => {
   const lamp = tileLayout(first(dimLamp), { size: 'single', label: 'Boven', icon: 'park', id: 't-l' });
-  expect(currentSpec(lamp, dimLamp)).toEqual({ ...first(dimLamp), id: 't-l', size: 'single', label: 'Boven', icon: 'park' });
+  expect(currentSpec(lamp, dimLamp)).toEqual({ ...first(dimLamp), id: 't-l', size: 'single', phoneSize: 'single', label: 'Boven', icon: 'park' });
   expect(currentSpec(lamp, undefined)).toBeNull();
   const value = sensorTile('t-v', 'o1', 'measure_download', { source: 'value' });
   expect(currentSpec(value, dish)).toMatchObject({ kind: 'sensor', id: 't-v', capabilityId: 'measure_download' });

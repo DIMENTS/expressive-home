@@ -11,7 +11,7 @@ export function fakeContext(devices: Device[], status: Partial<DashboardStatus> 
   const store = createStore((flush) => { pending = flush; });
   store.load(snapshot(devices, { flows }));
   const actions = {
-    toggle: vi.fn(), slide: vi.fn(), press: vi.fn(), setCapability: vi.fn(), guard: vi.fn(), nudge: vi.fn(), lamps: vi.fn(),
+    toggle: vi.fn(), slide: vi.fn(), press: vi.fn(), setCapability: vi.fn(), guard: vi.fn(), nudge: vi.fn(), aim: vi.fn(), lamps: vi.fn(),
     startFlow: vi.fn(async () => true), openDevice: vi.fn(),
   };
   const state: DashboardStatus = { route: 'local', canControl: true, canStartFlows: true, demo: false, ...status };

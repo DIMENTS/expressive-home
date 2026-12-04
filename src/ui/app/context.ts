@@ -1,6 +1,7 @@
+import type { Calendar } from '../../widgets/calendar';
 import type { AppWidgetRow } from '../../widgets/app-widget-link';
 import type { WidgetFile } from '../../widgets/widget-file';
-import type { TileSpec } from '../../dashboard/types';
+import type { TileSpec, WidgetTileSpec } from '../../dashboard/types';
 import type { CapabilityValue, Route } from '../../homey/types';
 import type { Translate } from '../../i18n/index';
 import type { Store } from '../../state/store';
@@ -32,6 +33,8 @@ export interface UiActions {
   lamps(deviceIds: readonly string[], on: boolean): void;
   /** The target of a thermostat so many steps up or down; tapping adds up. */
   nudge(deviceId: string, steps: number): void;
+  /** A number of another device (an oven, a fridge, a humidity) to this value, within what the app allows; sent after the last tap. */
+  aim(deviceId: string, capabilityId: string, value: number): void;
   startFlow(flowId: string, kind: 'flow' | 'advanced'): Promise<boolean>;
   openDevice(deviceId: string): void;
 }
@@ -56,6 +59,10 @@ export interface WidgetContext {
   appApi?(ref: string, method: string, path: string, body: unknown): Promise<{ status: number; body: unknown } | null>;
   /** The weather of the hub, shared by every tile and the rest screen. */
   weather?: ReadSource<Weather>;
+  /** The calendars the app on the hub reads, shared by every calendar widget. */
+  calendar?: ReadSource<Calendar>;
+  /** Opens the window of a calendar widget, with the days ahead. */
+  openCalendar?(spec: WidgetTileSpec): void;
   /** A period of Homey Energy, shared likewise. */
   energy?(period: EnergyPeriod): ReadSource<EnergyReport>;
   /** The live news of the app of such a widget; absent where there is none. */

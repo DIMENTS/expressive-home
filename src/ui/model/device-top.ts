@@ -2,7 +2,11 @@ import { applianceOf } from '../../controls/appliance';
 import { carOf } from '../../controls/car';
 import { chargerOf } from '../../controls/charger';
 import { climateOf } from '../../controls/climate';
+import { cookingOf, ovenStep } from '../../controls/cooking';
 import { fanOf } from '../../controls/fan';
+import { fridgeOf, fridgeStep } from '../../controls/fridge';
+import { humidityOf } from '../../controls/humidity';
+import { mowerOf, mowerState } from '../../controls/mower';
 import { vacuumOf, vacuumState } from '../../controls/vacuum';
 import { coverOf, coverState, type Cover } from '../../controls/cover';
 import { guardOf } from '../../controls/guard';
@@ -44,18 +48,26 @@ export function shownOnTop(device: Device, kind: HouseKind): ReadonlySet<string>
       return ids(...Object.values(rest) as (Capability | null)[], media.playing ? null : onoff);
     }
     case 'guard': return ids(guardOf(device)?.cap);
-    case 'fan': { const fan = fanOf(device); return ids(fan?.onoff, fan?.speed, fan?.oscillating, fan?.mode); }
+    case 'fan': { const fan = fanOf(device); return ids(fan?.onoff, fan?.speed, fan?.oscillating, fan?.mode, fan?.light); }
     case 'vacuum': { const vacuum = vacuumOf(device); return ids(vacuum?.state, vacuum?.onoff, vacuum?.docked, vacuum?.battery, vacuum?.job, vacuum ? vacuumState(vacuum).problem : null); }
     case 'appliance': { const appliance = applianceOf(device); return ids(appliance?.operational, appliance?.running, appliance?.progress, appliance?.remaining, appliance?.onoff); }
     case 'charger': { const charger = chargerOf(device); return ids(charger?.charging, charger?.onoff, charger?.state, charger?.power, charger?.session, charger?.target); }
     case 'car': { const car = carOf(device); return ids(car?.battery, car?.range, car?.charging, car?.lock); }
+    case 'mower': { const mower = mowerOf(device); return ids(mower?.state, mower?.onoff, mower?.docked, mower?.battery, mower ? mowerState(mower).problem : null); }
+    // a target is aimed at the top only within the range of the app; without it, it stands below as the app offers it
+    case 'fridge': { const fridge = fridgeOf(device); return ids(...(fridge?.compartments.flatMap((c) => [c.measure, c.target && fridgeStep(c.target) ? c.target : null]) ?? []), fridge?.door); }
+    case 'cooking': {
+      const cooking = cookingOf(device);
+      return ids(cooking?.onoff, ...(cooking?.zones ?? []), cooking?.target && ovenStep(cooking.target) ? cooking.target : null, cooking?.measure, cooking?.remaining, cooking?.mode, cooking?.time);
+    }
+    case 'humidity': { const humidity = humidityOf(device); return ids(humidity?.onoff, humidity?.target, humidity?.measure); }
   }
 }
 
 /** The line under the name at the top of the window. */
 export function topLine(device: Device, kind: HouseKind, view: TileView, t: Translate): string {
   // what these say stands large under it
-  if (kind === 'guard' || kind === 'fan' || kind === 'vacuum' || kind === 'appliance' || kind === 'charger' || kind === 'car') return '';
+  if (kind !== 'climate' && kind !== 'cover' && kind !== 'media') return '';
   if (kind === 'climate') {
     const measure = climateOf(device)?.measure;
     const now = measure && typeof measure.value === 'number' ? degrees(measure.value, t) : null;

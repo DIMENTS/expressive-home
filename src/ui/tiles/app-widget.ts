@@ -20,18 +20,22 @@ export const appWidgetPage = (ref: string): string | null => {
  * answered in the form of Homey's own widgets. It looks as that app made it.
  */
 export class MhAppWidget extends LitElement {
-  static override properties = { spec: { attribute: false }, ctx: { attribute: false }, editing: { type: Boolean }, state: { state: true } };
+  static override properties = { spec: { attribute: false }, ctx: { attribute: false }, editing: { type: Boolean }, coverLabel: { attribute: false }, state: { state: true } };
 
   declare spec: WidgetTileSpec;
   declare ctx: UiContext;
   declare editing: boolean;
-  declare state: 'loading' | 'ready' | 'stuck' | 'safe';
+  /** What the cover says while editing, when the tile says it: while sizing, what a tap does. */
+  declare coverLabel: string | null;
+  /** `home`: this page did not come from the app on the hub, the only way to such a widget. */
+  declare state: 'loading' | 'ready' | 'stuck' | 'safe' | 'home';
   private frame: HTMLIFrameElement | null = null;
   private stops: (() => void)[] = [];
 
   constructor() {
     super();
     this.editing = false;
+    this.coverLabel = null;
     this.state = 'loading';
   }
 
@@ -84,7 +88,8 @@ export class MhAppWidget extends LitElement {
     this.end();
     const page = appWidgetPage(this.spec.widget);
     if (this.ctx.widgets?.safe?.()) { this.state = 'safe'; return; }
-    if (!page || !this.ctx.widgets?.appApi) { this.state = 'stuck'; return; }
+    if (!this.ctx.widgets?.appApi) { this.state = 'home'; return; }
+    if (!page) { this.state = 'stuck'; return; }
     this.state = 'loading';
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
@@ -129,10 +134,11 @@ export class MhAppWidget extends LitElement {
 
   override render() {
     const { t } = this.ctx;
-    const cover = this.editing ? html`<button class="cover" aria-label=${t('edit.tile.open', { name: this.name })}
+    const cover = this.editing ? html`<button class="cover" aria-label=${this.coverLabel ?? t('edit.tile.open', { name: this.name })}
       @click=${() => this.dispatchEvent(new CustomEvent('cover-tap', { bubbles: true, composed: true }))}></button>` : nothing;
-    if (this.state === 'stuck' || this.state === 'safe') {
-      return html`<div class="stuck"><mh-icon name=${this.state === 'safe' ? 'shield' : 'error'}></mh-icon>${this.state === 'safe' ? t('widget.safe') : t('widget.stuck', { name: this.name })}</div>${cover}`;
+    if (this.state !== 'loading' && this.state !== 'ready') {
+      const [icon, text] = this.state === 'safe' ? ['shield', t('widget.safe')] : this.state === 'home' ? ['info', t('widget.homeOnlyNamed', { name: this.name })] : ['error', t('widget.stuck', { name: this.name })];
+      return html`<div class="stuck"><mh-icon name=${icon}></mh-icon>${text}</div>${cover}`;
     }
     return html`<div class="slot"></div>${cover}`;
   }

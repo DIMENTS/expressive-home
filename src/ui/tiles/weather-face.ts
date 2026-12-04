@@ -2,6 +2,7 @@ import { css, html, nothing, type TemplateResult } from 'lit';
 import type { Translate } from '../../i18n/index';
 import type { ReadState } from '../../widgets/live-reads';
 import { daysAfter, formatDegrees, hoursAfter, weatherAge, weatherIconName, weatherSentence, weatherState, type Weather, type WeatherPoint } from '../../widgets/weather';
+import { WEATHER_HOUR_PX } from '../breakpoints';
 import '../parts/icon';
 
 /** How many hours and days a wide widget shows. */
@@ -9,7 +10,7 @@ export const WEATHER_HOURS = 4;
 export const WEATHER_DAYS = 5;
 
 export interface WeatherFaceOptions {
-  /** As it is shown: on a phone no tile is wide. */
+  /** As it is shown: on a phone as wide as it is there. */
   wide: boolean;
   /** The second row with the coming days. */
   days: boolean;
@@ -28,6 +29,11 @@ export const weatherStyles = css`
   .weather .main { display: grid; gap: var(--space-2); flex: none; min-width: 0; }
   .weather ul { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-4); flex: 1; min-width: 0;
     --icon-size: var(--widget-weather-small-icon-size); }
+  /* the hours that fit: on the narrowest phones three */
+  .weather .hours { container-type: inline-size; }
+  @container (width < ${4 * WEATHER_HOUR_PX}px) { .weather .hours li:nth-child(n + 4) { display: none; } }
+  @container (width < ${3 * WEATHER_HOUR_PX}px) { .weather .hours li:nth-child(n + 3) { display: none; } }
+  @container (width < ${2 * WEATHER_HOUR_PX}px) { .weather .hours li:nth-child(n + 2) { display: none; } }
   .weather li { display: grid; justify-items: center; gap: var(--space-2); font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); color: var(--_state); }
   .weather li .deg, .weather li .hi { color: var(--_fg); font-weight: var(--weight-strong); }
   .weather .days { margin-top: var(--tile-pad); padding-top: var(--space-8); border-top: var(--widget-weather-rule-width) solid var(--widget-weather-rule); }

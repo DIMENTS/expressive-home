@@ -1,6 +1,6 @@
 {
   "id": "app.expressive.home",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "compatibility": ">=12.2.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -31,6 +31,10 @@
   },
   "author": {
     "name": "DIMENTS"
+  },
+  "source": "https://github.com/DIMENTS/expressive-home",
+  "bugs": {
+    "url": "https://github.com/DIMENTS/expressive-home/issues"
   },
   "flow": {
     "triggers": [
@@ -174,6 +178,14 @@
     "setFlowKey": {
       "method": "POST",
       "path": "/flow-key"
+    },
+    "addCalendar": {
+      "method": "POST",
+      "path": "/calendars"
+    },
+    "removeCalendar": {
+      "method": "DELETE",
+      "path": "/calendars/:id"
     },
     "removeFlowKey": {
       "method": "DELETE",

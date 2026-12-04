@@ -23,7 +23,10 @@ const OWN = ['dashboard', 'palette', 'settings', 'home', 'cloud', 'cloud_off', '
   // weather and energy
   'partly_cloudy_night', 'weather_snowy', 'thunderstorm', 'foggy',
   // fans, vacuum cleaners, white goods, charge points and cars
-  'cleaning_services', 'dishwasher', 'electric_car', 'swap_horiz', 'home_pin'];
+  'cleaning_services', 'dishwasher', 'electric_car', 'swap_horiz', 'home_pin',
+  'oven_gen', 'skillet_cooktop', 'range_hood', 'humidity_low', 'humidity_high', 'door_open', 'calendar_add_on',
+  // wider or narrower tiles on a phone
+  'fit_width'];
 
 const EXPECTED = [...new Set([...OWN, ...ICON_LIBRARY.flatMap((g) => g.icons.map((icon) => icon.name))])];
 

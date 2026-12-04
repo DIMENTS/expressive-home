@@ -59,6 +59,10 @@ export interface HomeyClient {
   };
   /** The weather of the hub, as it gives it; it throws with a status (403: the key may not) when it cannot be read. */
   readWeather?(): Promise<unknown>;
+  /** The calendars the app on the hub reads; only through the app at home, absent elsewhere. */
+  readCalendar?(): Promise<unknown>;
+  /** Whether an app is on the hub; false when that cannot be asked. */
+  appInstalled?(app: string): Promise<boolean>;
   /** The report of Homey Energy for the period that holds now, in the time zone of the hub; it throws as above. */
   readEnergy?(period: EnergyPeriod, timeZone: string): Promise<unknown>;
   /** The rooms and the flows as they are now; null when they could not be read. */

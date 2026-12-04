@@ -19,8 +19,8 @@ export interface SettingDef {
   device?: string;
 }
 
-/** The settings of the widgets of the app, in the language of the app. */
-export function builtInSettings(widget: string, t: Translate): SettingDef[] {
+/** The settings of the widgets of the app, in the language of the app; a calendar offers the calendars there are. */
+export function builtInSettings(widget: string, t: Translate, calendars: readonly { id: string; name: string }[] = []): SettingDef[] {
   switch (widget) {
     case 'clock': return [
       { id: 'date', type: 'checkbox', title: t('widget.setting.date'), default: true },
@@ -47,6 +47,12 @@ export function builtInSettings(widget: string, t: Translate): SettingDef[] {
       { id: 'devices', type: 'devices', title: t('widget.setting.devices') },
     ];
     case 'weather': return [{ id: 'days', type: 'checkbox', title: t('widget.setting.days'), default: false }];
+    case 'calendar': return [
+      { id: 'calendar', type: 'dropdown', title: t('widget.setting.calendar'), default: '', values: [{ id: '', title: t('widget.setting.allCalendars') }, ...calendars.map(({ id, name }) => ({ id, title: name }))] },
+      { id: 'days', type: 'checkbox', title: t('widget.setting.days'), default: false },
+      { id: 'location', type: 'checkbox', title: t('widget.setting.location'), default: false },
+      { id: 'busy', type: 'checkbox', title: t('widget.setting.busy'), default: false },
+    ];
     case 'energy': return [
       { id: 'period', type: 'dropdown', title: t('widget.setting.period'), default: 'day', values: [{ id: 'day', title: t('widget.period.day') }, { id: 'week', title: t('widget.period.week') }, { id: 'month', title: t('widget.period.month') }] },
       { id: 'devices', type: 'checkbox', title: t('widget.setting.perDevice'), default: false },
@@ -60,8 +66,8 @@ export function settingValue(spec: WidgetTileSpec, def: SettingDef): WidgetSetti
   return Object.hasOwn(spec.settings, def.id) ? spec.settings[def.id]! : def.default ?? null;
 }
 
-/** Whether a widget wants its settings before it is any use: everything but the clock, the weather, the energy and a widget of an app. */
-export const wantsSettings = (widget: string): boolean => !['clock', 'weather', 'energy'].includes(widget) && !widget.startsWith('app:');
+/** Whether a widget wants its settings before it is any use: everything but the clock, the weather, the energy, the calendar and a widget of an app. */
+export const wantsSettings = (widget: string): boolean => !['clock', 'weather', 'energy', 'calendar'].includes(widget) && !widget.startsWith('app:');
 
 /** The settings of an own widget as its file describes them, in the language of the app. */
 export function ownSettings(widget: WidgetFile, language: string): SettingDef[] {

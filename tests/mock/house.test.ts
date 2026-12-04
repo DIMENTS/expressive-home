@@ -11,10 +11,10 @@ import { createMockClient } from '../../src/mock/mock-client';
 const snapshot = toSnapshot(houseRaw('nl'));
 const devices = Object.values(snapshot.devices);
 
-test('it is a house of about forty devices in eight rooms', () => {
+test('it is a house of about fifty devices in eight rooms', () => {
   const rooms = [...new Set(devices.map((d) => snapshot.zones[d.zoneId!]!.name))];
   expect(devices.length).toBeGreaterThanOrEqual(38);
-  expect(devices.length).toBeLessThanOrEqual(48);
+  expect(devices.length).toBeLessThanOrEqual(56);
   expect(rooms.sort()).toEqual(['Badkamer', 'Garage', 'Hal', 'Keuken', 'Slaapkamer', 'Tuin', 'Werkkamer', 'Woonkamer']);
   // and floors above them without a device of their own
   expect(Object.values(snapshot.zones).map((z) => z.name)).toEqual(expect.arrayContaining(['Thuis', 'Beneden', 'Boven', 'Buiten']));
@@ -63,6 +63,15 @@ test('it has the shapes that real apps have', () => {
     charger: having('charger', (ids) => ids.includes('evcharger_charging_state') && ids.includes('meter_power.session')),
     car: having('car', (ids) => ids.includes('target_temperature') && ids.includes('locked')),
   }).toEqual({ fanWithSpeed: true, plainFan: true, vacuum: true, washer: true, plugAsDishwasher: true, charger: true, car: true });
+  // and of a lawnmower, a fridge-freezer with a door, an oven and a cooktop, a range hood with a light, a dehumidifier
+  expect({
+    mower: having('mower', (ids) => ids.includes('mower_state') && ids.includes('measure_battery')),
+    fridgeFreezer: having('fridge', (ids) => ids.includes('target_temperature.freezer') && ids.includes('alarm_contact')),
+    oven: having('cooking', (ids) => ids.includes('oven_mode') && ids.includes('target_temperature')),
+    cooktop: devices.some((d) => houseKind(d) === 'cooking' && d.deviceClass === 'cooktop'),
+    hood: having('fan', (ids) => ids.includes('onoff.light')),
+    dehumidifier: having('humidity', (ids) => ids.includes('target_humidity')),
+  }).toEqual({ mower: true, fridgeFreezer: true, oven: true, cooktop: true, hood: true, dehumidifier: true });
   // nothing is a bare tile
   expect(devices.filter((d) => tilesFor(d).length === 0).map((d) => d.name)).toEqual([]);
 });
@@ -198,6 +207,43 @@ test('a vacuum cleaner cleans, its battery runs down, and back in its dock it ch
   expect([s.value(robot.id, 'vacuumcleaner_state'), s.value(robot.id, 'docked')]).toEqual(['charging', true]);
   vi.advanceTimersByTime(LIFE_MS * 400);
   expect([s.value(robot.id, 'vacuumcleaner_state'), s.value(robot.id, 'measure_battery')]).toEqual(['docked', 100]);
+});
+
+test('a lawnmower mows, its battery runs down, and sent home it charges', async () => {
+  const s = await living();
+  const mower = s.find('mower', 'mower_state');
+  await s.mock.setCapability(mower.id, 'mower_state', 'mowing');
+  vi.advanceTimersByTime(LIFE_MS * 40);
+  expect(s.value(mower.id, 'mower_state')).toBe('mowing');
+  expect(s.value(mower.id, 'measure_battery')).toBeLessThan(100);
+  await s.mock.setCapability(mower.id, 'mower_state', 'docked');
+  vi.advanceTimersByTime(LIFE_MS * 400);
+  expect([s.value(mower.id, 'mower_state'), s.value(mower.id, 'measure_battery')]).toEqual(['docked', 100]);
+});
+
+test('an oven heats up to its target when it is on and cools down when it is off; a cooktop uses power when it is on', async () => {
+  const s = await living();
+  const oven = s.find('cooking', 'oven_mode');
+  await s.mock.setCapability(oven.id, 'onoff', true);
+  vi.advanceTimersByTime(LIFE_MS * 10);
+  const warm = s.value(oven.id, 'measure_temperature') as number;
+  expect(warm).toBeGreaterThan(30);
+  vi.advanceTimersByTime(LIFE_MS * 100);
+  expect(s.value(oven.id, 'measure_temperature')).toBe(s.value(oven.id, 'target_temperature'));
+  await s.mock.setCapability(oven.id, 'onoff', false);
+  vi.advanceTimersByTime(LIFE_MS * 10);
+  expect(s.value(oven.id, 'measure_temperature')).toBeLessThan(s.value(oven.id, 'target_temperature') as number);
+  const cooktop = devices.find((d) => d.deviceClass === 'cooktop')!;
+  await s.mock.setCapability(cooktop.id, 'onoff', true);
+  expect(s.value(cooktop.id, 'measure_power')).toBeGreaterThan(0);
+});
+
+test('a dehumidifier dries the air toward its target', async () => {
+  const s = await living();
+  const dry = s.find('humidity', 'target_humidity');
+  const before = s.value(dry.id, 'measure_humidity') as number;
+  vi.advanceTimersByTime(LIFE_MS * 100);
+  expect(s.value(dry.id, 'measure_humidity')).toBeLessThan(before);
 });
 
 test('the washing machine gets on, its time runs out, and then it is done', async () => {

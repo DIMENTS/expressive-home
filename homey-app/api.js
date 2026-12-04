@@ -10,6 +10,9 @@ module.exports = {
   async removeDevice({ homey, params }) { return homey.app.removeDevice(params.id); },
   async setFlowKey({ homey, body }) { return homey.app.setFlowKey(body && body.key); },
   async removeFlowKey({ homey }) { return homey.app.removeFlowKey(); },
+  // a calendar link goes in and never comes out: only its name, colour and how it is doing
+  async addCalendar({ homey, body }) { return homey.app.addCalendar(body && body.link, body && body.name); },
+  async removeCalendar({ homey, params }) { return homey.app.removeCalendar(params.id); },
   async resetLooks({ homey }) { return homey.app.resetLooks(); },
   async setRecording({ homey, body }) { return homey.app.setRecording(body && body.on); },
   async wipeRecording({ homey }) { return homey.app.wipeRecording(); },

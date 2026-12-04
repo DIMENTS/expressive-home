@@ -2,7 +2,7 @@
 // documents. Both are built from this file, so a page and an app of other versions can tell that they differ.
 
 /** The shape of the shared documents. Goes up when a page of before could lose something of a page of now. */
-export const SHARED_FORMAT = 1;
+export const SHARED_FORMAT = 2;
 
 /** Every question the door answers; anything else is refused. */
 export const DOOR_CALLS = ['pair', 'measure', 'session', 'layouts', 'put-layouts', 'looks', 'looks-ops', 'widgets', 'widgets-ops', 'unpair'] as const;

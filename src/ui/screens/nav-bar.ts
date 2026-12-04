@@ -4,15 +4,21 @@ import { t as dutch, type Translate } from '../../i18n';
 import type { IconName } from '../icons/icons';
 import type { MenuGroup } from '../parts/menu';
 import { sharedStyles } from '../parts/shared-styles';
+import { pixels } from '../pixels';
 import { ROOMS_ID } from '../../layout/types';
 import type { RailBoard, RailTarget } from './rail';
 import '../parts/icon';
 import '../parts/menu';
 
+/** The bar whose room the page keeps now: only that one gives it back. */
+let roomFor: MhNavBar | null = null;
+
 /**
- * The bar at the bottom of a phone, in the place of the rail: the dashboards, and "Meer" last, with the
- * theme and the settings. More dashboards than fit scroll beside "Meer"; the open one is brought into view. Reports
- * `navigate` as the rail does.
+ * The bar at the bottom of a phone, in the place of the rail: the dashboards, and "Meer" last, with
+ * "Tegels breder of smaller" where it can be (`start-sizing`), the theme and the settings. More dashboards than fit
+ * scroll beside "Meer"; the open one is brought into view. Reports `navigate` as the rail does. While it is there the
+ * page keeps room at its foot for it, so that what gets the focus is scrolled clear of it: only
+ * `scroll-padding-bottom`, so the room at the top of the page stays as it is.
  */
 export class MhNavBar extends LitElement {
   static override properties = {
@@ -23,6 +29,7 @@ export class MhNavBar extends LitElement {
     open: { state: true },
     tight: { state: true },
     ownCss: { type: Boolean, attribute: 'own-css', reflect: true },
+    canSize: { type: Boolean },
   };
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
@@ -35,7 +42,11 @@ export class MhNavBar extends LitElement {
   declare tight: boolean;
   /** Own CSS is on: the button with Thema and Instellingen keeps a ground and colour of its own. */
   declare ownCss: boolean;
+  /** "Tegels breder of smaller" is first in the menu: this phone may arrange, and a dashboard of its own is open. */
+  declare canSize: boolean;
   private resized: ResizeObserver | null = null;
+  /** Follows the height of the bar, with the edge of the phone and own CSS. */
+  private measured: ResizeObserver | null = null;
 
   constructor() {
     super();
@@ -43,6 +54,7 @@ export class MhNavBar extends LitElement {
     this.boards = [];
     this.activeBoard = '';
     this.panel = 'none';
+    this.canSize = false;
     this.open = false;
     this.tight = false;
     this.ownCss = false;
@@ -82,6 +94,7 @@ export class MhNavBar extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    void this.updateComplete.then(() => this.keepRoom());
     if (typeof ResizeObserver === 'undefined') return;
     // another width: tried anew whether everything fits
     this.resized = new ResizeObserver(() => { this.tight = false; this.requestUpdate(); });
@@ -92,6 +105,31 @@ export class MhNavBar extends LitElement {
     super.disconnectedCallback();
     this.resized?.disconnect();
     this.resized = null;
+    this.measured?.disconnect();
+    this.measured = null;
+    if (roomFor !== this) return;
+    roomFor = null;
+    this.ownerDocument.documentElement.style.removeProperty('scroll-padding-bottom');
+  }
+
+  /** The page keeps room at its foot as high as the bar, measured, and the gap the page keeps under its end. */
+  private keepRoom(): void {
+    const nav = this.shadowRoot?.querySelector('nav');
+    if (!nav || !this.isConnected) return;
+    roomFor = this;
+    const place = () => {
+      if (roomFor !== this) return;
+      const { height } = nav.getBoundingClientRect();
+      const { style } = this.ownerDocument.documentElement;
+      // not drawn: no room
+      if (height > 0) style.setProperty('scroll-padding-bottom', `calc(${pixels(height)} + var(--space-24))`);
+      else style.removeProperty('scroll-padding-bottom');
+    };
+    place();
+    this.measured?.disconnect();
+    if (typeof ResizeObserver === 'undefined') return;
+    this.measured = new ResizeObserver(place);
+    this.measured.observe(nav, { box: 'border-box' });
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -130,6 +168,7 @@ export class MhNavBar extends LitElement {
     const { t } = this;
     const { rooms } = this;
     return [{ kind: 'items', id: 'more', title: '', items: [
+      ...(this.canSize ? [{ id: 'sizing', label: t('sizing.title'), checked: null, icon: 'fit_width' as const }] : []),
       ...(rooms && this.tight ? [{ id: 'rooms', label: rooms.name, checked: null, icon: rooms.icon }] : []),
       { id: 'theme', label: t('nav.theme'), checked: null, icon: 'palette' },
       { id: 'settings', label: t('nav.settings'), checked: null, icon: 'settings' },
@@ -145,6 +184,7 @@ export class MhNavBar extends LitElement {
     this.open = false;
     if (event.detail.id === 'rooms') this.emit(`board:${ROOMS_ID}`);
     if (event.detail.id === 'theme' || event.detail.id === 'settings') this.emit(event.detail.id);
+    if (event.detail.id === 'sizing') this.dispatchEvent(new CustomEvent('start-sizing', { bubbles: true, composed: true }));
   }
 
   private onClose(event: Event): void {

@@ -719,6 +719,19 @@ export function createController(deps: ControllerDeps) {
     });
   }
 
+  /** A target of an oven, a fridge or a humidity, after the last tap: one command per capability. */
+  const aims = new Map<string, { value: number; timer: unknown; sent: Promise<void>; done(): void; fail(error: unknown): void }>();
+  function sendAim(key: string, deviceId: string, capabilityId: string): void {
+    const aim = aims.get(key);
+    if (!aim) return;
+    aims.delete(key);
+    if (!client) { aim.fail(new Error('left')); return; }
+    withTimeout(client.setCapability(deviceId, capabilityId, aim.value)).then(aim.done, (error: unknown) => {
+      aim.fail(error);
+      deps.notify({ text: t('notify.controlFailed', { name: nameOf(deviceId) }), icon: 'error', tone: 'error' });
+    });
+  }
+
   /** The target was set another way: what was tapped before that does not count any more. */
   function forgetNudge(deviceId: string, capabilityId: string): void {
     const nudge = nudges.get(deviceId);
@@ -745,6 +758,26 @@ export function createController(deps: ControllerDeps) {
     lamps(deviceIds, on) {
       if (!mayControl()) return;
       for (const { deviceId, capabilityId, value } of lampsCommands(deviceIds.flatMap((id) => store.getDevice(id) ?? []), on)) if (!guarded(deviceId, capabilityId)) send(deviceId, capabilityId, value);
+    },
+    aim(deviceId, capabilityId, value) {
+      const device = store.getDevice(deviceId);
+      const cap = device?.available ? device.capabilities[capabilityId] : undefined;
+      if (!cap?.setable || cap.type !== 'number' || !mayControl() || guarded(deviceId, capabilityId)) return;
+      const within = Math.min(cap.max ?? value, Math.max(cap.min ?? value, value));
+      const key = `${deviceId}\n${capabilityId}`;
+      let aim = aims.get(key);
+      if (aim) deps.clearTimeout(aim.timer);
+      else {
+        const made = { value: within, timer: null as unknown, done: () => {}, fail: (_error: unknown) => {} };
+        aim = { ...made, sent: new Promise<void>((done, fail) => Object.assign(made, { done, fail })) };
+        aim.done = made.done;
+        aim.fail = made.fail;
+        aims.set(key, aim);
+      }
+      const { sent } = aim;
+      aim.value = within;
+      aim.timer = deps.setTimeout(() => sendAim(key, deviceId, capabilityId), NUDGE_MS);
+      store.control(deviceId, capabilityId, within, () => sent).catch(() => {});
     },
     nudge(deviceId, steps) {
       const device = store.getDevice(deviceId);
@@ -788,7 +821,8 @@ export function createController(deps: ControllerDeps) {
       const dims = device?.capabilities[capabilityId]?.baseId === 'dim';
       const toggles = device ? device.capabilityOrder.map((id) => device.capabilities[id]).filter((c) => c?.baseId === 'onoff' && c.setable) : [];
       const onoff = toggles.find((c) => c?.id === 'onoff') ?? toggles[0];
-      if (dims && onoff && onoff.value === false && value > 0) send(deviceId, onoff.id, true, final);
+      // but never what then gets hot or moves: switching that on is held
+      if (dims && onoff && onoff.value === false && value > 0 && !isGuarded(device!, onoff.id)) send(deviceId, onoff.id, true, final);
       send(deviceId, capabilityId, value, final);
     },
     press(deviceId, capabilityId, quiet = false) {
@@ -829,7 +863,7 @@ export function createController(deps: ControllerDeps) {
   });
 
   /** The hub that is open now, for something to ask it; throws without one (not now), or 404 when it has no such thing. */
-  const asked = <K extends 'readWeather' | 'readEnergy'>(kind: K): NonNullable<HomeyClient[K]> => {
+  const asked = <K extends 'readWeather' | 'readEnergy' | 'readCalendar'>(kind: K): NonNullable<HomeyClient[K]> => {
     const open = state.route === null ? null : client;
     if (!open) throw new Error('No hub now');
     const read = open[kind];
@@ -841,6 +875,8 @@ export function createController(deps: ControllerDeps) {
     history,
     /** The weather of the hub that is open. */
     readWeather: async (): Promise<unknown> => asked('readWeather')(),
+    /** The calendars the app on the hub reads; a 404 where there is no app (away from home). */
+    readCalendar: async (): Promise<unknown> => asked('readCalendar')(),
     /** A report of Homey Energy of the hub that is open; the days are those of this device's time zone (the app on the hub uses its own). */
     readEnergy: async (period: EnergyPeriod): Promise<unknown> => asked('readEnergy')(period, Intl.DateTimeFormat().resolvedOptions().timeZone),
     getState: () => state,

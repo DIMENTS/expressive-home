@@ -163,3 +163,71 @@ export const cars = {
   /** Another class: only the charging state of a car tells. */
   other: device({ id: 'xpeng', name: 'Xpeng', deviceClass: 'other', caps: [battery(23), choice('ev_charging_state', PLUGGED, 'plugged_in_charging', { setable: false }), num('range', 98, { units: 'km' })] }),
 };
+
+const MOWER = ['mowing', 'docked', 'paused', 'error'];
+
+/** Lawnmowers. */
+export const mowers = {
+  /** By the standard. */
+  full: device({ id: 'mower', name: 'Grasmaaier', deviceClass: 'lawnmower', caps: [choice('mower_state', MOWER, 'docked'), battery(100), flag('alarm_stuck', false), flag('alarm_problem', false)] }),
+  /** Only onoff and whether it is home, as many apps do. */
+  onoff: device({ id: 'automower', name: 'Maaier', deviceClass: 'lawnmower', caps: [bool('onoff', false), flag('docked', true), battery(80), press('button.park')] }),
+  /** Another class, with its state. */
+  other: device({ id: 'worx', name: 'Landroid', deviceClass: 'other', caps: [choice('mower_state', MOWER, 'mowing'), battery(64)] }),
+  /** Stuck in the grass. */
+  stuck: device({ id: 'stuckmower', name: 'Achtertuin', deviceClass: 'lawnmower', caps: [choice('mower_state', MOWER, 'error'), battery(40), flag('alarm_stuck', true)] }),
+  /** Its state can only be read; it starts by its own buttons. */
+  buttons: device({ id: 'gardena', name: 'Gardena', deviceClass: 'lawnmower', caps: [choice('mower_state', MOWER, 'paused', { setable: false }), battery(70), press('button.start'), press('button.park')] }),
+};
+
+/** Fridges and freezers with temperatures. */
+export const fridges = {
+  /** One compartment, with a door. */
+  plain: device({ id: 'koel', name: 'Koelkast', deviceClass: 'fridge', caps: [target(4, { min: 2, max: 8, step: 1 }), temperature(4.2), flag('alarm_contact', false)] }),
+  /** Two compartments by suffix, the door open. */
+  combi: device({ id: 'combi', name: 'Koelkast', deviceClass: 'fridge_and_freezer', caps: [target(4, { min: 2, max: 8, step: 1 }, 'target_temperature.fridge'), num('measure_temperature.fridge', 6.1, { units: '°C' }), target(-18, { min: -24, max: -16, step: 1 }, 'target_temperature.freezer'), num('measure_temperature.freezer', -17.6, { units: '°C' }), flag('alarm_contact', true), bool('onoff', true)] }),
+  /** A freezer that only measures. */
+  freezer: device({ id: 'vries', name: 'Vriezer', deviceClass: 'freezer', caps: [temperature(-19)] }),
+  /** A target without a range. */
+  noRange: device({ id: 'norange', name: 'Wijnkoeler', deviceClass: 'fridge', caps: [target(12, { min: null, max: null }), temperature(12.4)] }),
+  /** A fridge on a plug: no temperature, it stays as it was. */
+  plug: device({ id: 'koelplug', name: 'Koelkast', deviceClass: 'fridge', caps: [bool('onoff', true), power(85)] }),
+};
+
+/** Ovens, microwaves and cooktops, and what else heats food. */
+export const cookers = {
+  /** An oven with a mode, a target, a measurement and a remaining time. */
+  oven: device({ id: 'oven', name: 'Oven', deviceClass: 'oven', caps: [bool('onoff', true), choice('oven_mode', ['bake', 'convection', 'grill'], 'convection'), target(180, { min: 30, max: 275, step: 1 }), temperature(142), num('remaining_time', 25, { units: 'min' })] }),
+  /** Switched off, without a range. */
+  ovenOff: device({ id: 'ovenoff', name: 'Oven', deviceClass: 'oven', caps: [bool('onoff', false), target(200, { min: null, max: null }), temperature(21)] }),
+  /** A microwave with only onoff. */
+  microwave: device({ id: 'magnetron', name: 'Magnetron', deviceClass: 'microwave', caps: [bool('onoff', false)] }),
+  /** A cooktop with zones only. */
+  zones: device({ id: 'kookplaat', name: 'Kookplaat', deviceClass: 'cooktop', caps: [bool('onoff.zone1', true), bool('onoff.zone2', true), bool('onoff.zone3', false), power(2100)] }),
+  /** A cooktop with a plain onoff. */
+  plain: device({ id: 'inductie', name: 'Inductie', deviceClass: 'cooktop', caps: [bool('onoff', false), power(0)] }),
+  /** A cooktop that says nothing it can do: it stays as it was. */
+  mute: device({ id: 'stilplaat', name: 'Kookplaat', deviceClass: 'cooktop', caps: [power(0)] }),
+  /** A kettle: no tile of its own, but switching it on is held. */
+  kettle: device({ id: 'kettle', name: 'Waterkoker', deviceClass: 'kettle', caps: [bool('onoff', false), power(0), temperature(18)] }),
+};
+
+/** Humidifiers and dehumidifiers. */
+export const humidifiers = {
+  /** A dehumidifier by the standard: the target from 0 to 1, the measurement from 0 to 100. */
+  dry: device({ id: 'droger', name: 'Ontvochtiger', deviceClass: 'dehumidifier', caps: [bool('onoff', true), num('target_humidity', 0.5, { setable: true, min: 0, max: 1, decimals: 2, units: '%' }), num('measure_humidity', 58, { units: '%' }), flag('alarm_tank_empty', false)] }),
+  /** A humidifier with a range of its own, the tank empty. */
+  wet: device({ id: 'bevochtiger', name: 'Luchtbevochtiger', deviceClass: 'humidifier', caps: [bool('onoff', false), num('target_humidity', 45, { setable: true, min: 30, max: 80, step: 1, units: '%' }), num('measure_humidity', 38, { units: '%' }), flag('alarm_tank_empty', true)] }),
+  /** Another class with a target it can be given. */
+  other: device({ id: 'vocht', name: 'Vocht', deviceClass: 'other', caps: [num('target_humidity', 0.45, { setable: true, min: 0, max: 1 }), num('measure_humidity', 44, { units: '%' })] }),
+};
+
+/** Range hoods. */
+export const hoods = {
+  /** Speed, a light and a filter that is due. */
+  full: device({ id: 'kap', name: 'Afzuigkap', deviceClass: 'hood', caps: [bool('onoff', true), part('fan_speed', 0.5), bool('onoff.light', true), choice('level_carbon_filter', ['ok', 'warning', 'critical'], 'warning', { setable: false })] }),
+  /** Only on and off and a light. */
+  light: device({ id: 'kaplicht', name: 'Afzuigkap', deviceClass: 'hood', caps: [bool('onoff', false), bool('onoff.light', false)] }),
+  /** Only on and off: stays a switch. */
+  plain: device({ id: 'kapaan', name: 'Afzuigkap', deviceClass: 'hood', caps: [bool('onoff', true)] }),
+};

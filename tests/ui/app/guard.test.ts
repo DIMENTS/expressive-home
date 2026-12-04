@@ -4,8 +4,8 @@ import { createSwitchableTranslate } from '../../../src/i18n';
 import { createStore } from '../../../src/state/store';
 import { BUSY_MS, CONTROL_TIMEOUT_MS, createController, NUDGE_MS, type ControllerDeps } from '../../../src/ui/app/controller';
 import { fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
-import { snapshot } from '../../helpers/build';
-import { covers, guards, heating, media } from '../../helpers/devices';
+import { cap, device, snapshot } from '../../helpers/build';
+import { cookers, covers, fridges, guards, heating, media, mowers } from '../../helpers/devices';
 
 // Commands for locks, doors and alarms, and for a target temperature.
 
@@ -217,4 +217,42 @@ test('setting the target another way while it is still tapped: that counts, and 
   s.actions.setCapability('own', 'netatmo_thermostat_mode', 'away');
   vi.advanceTimersByTime(NUDGE_MS);
   expect(s.hub.setCapability.mock.calls.filter(([, id]) => id === 'target_temperature')).toHaveLength(3);
+});
+
+// ----- a target of something else: an oven, a fridge, a humidity -----
+
+test('aiming a target of another device adds up per capability, is seen at once and goes as one command', async () => {
+  const s = await setup([fridges.combi]);
+  s.actions.aim('combi', 'target_temperature.fridge', 5);
+  s.actions.aim('combi', 'target_temperature.freezer', -20);
+  s.actions.aim('combi', 'target_temperature.fridge', 6);
+  expect([s.value('combi', 'target_temperature.fridge'), s.value('combi', 'target_temperature.freezer'), s.hub.setCapability.mock.calls]).toEqual([6, -20, []]);
+  vi.advanceTimersByTime(NUDGE_MS);
+  expect(s.hub.setCapability.mock.calls).toEqual([['combi', 'target_temperature.freezer', -20], ['combi', 'target_temperature.fridge', 6]]);
+});
+
+test('aiming never goes past what the app allows, and never sends what is guarded', async () => {
+  const s = await setup([fridges.combi, cookers.ovenOff]);
+  s.actions.aim('combi', 'target_temperature.freezer', 4);
+  vi.advanceTimersByTime(NUDGE_MS);
+  expect(s.hub.setCapability.mock.calls).toEqual([['combi', 'target_temperature.freezer', -16]]);
+  // only numbers: a switch has its own way
+  s.actions.aim('ovenoff', 'onoff', 1);
+  vi.advanceTimersByTime(NUDGE_MS);
+  expect(s.hub.setCapability.mock.calls).toHaveLength(1);
+});
+
+test('switching an oven off, pausing a lawnmower and sending it home go through the way of the guarded, at once', async () => {
+  const s = await setup([cookers.oven, mowers.other, cookers.zones]);
+  s.actions.guard('oven', 'onoff', false);
+  s.actions.guard('worx', 'mower_state', 'paused');
+  s.actions.guard('kookplaat', 'onoff.zone1', false);
+  expect(s.hub.setCapability.mock.calls).toEqual([['oven', 'onoff', false], ['worx', 'mower_state', 'paused'], ['kookplaat', 'onoff.zone1', false]]);
+});
+
+test('sliding never switches on what heats food: that is held', async () => {
+  const grill = device({ id: 'grill', deviceClass: 'grill', caps: [cap('onoff', { type: 'boolean', setable: true, value: false }), cap('dim', { setable: true, min: 0, max: 1, value: 0 })] });
+  const s = await setup([grill]);
+  s.actions.slide('grill', 'dim', 0.6, true);
+  expect(s.hub.setCapability.mock.calls).toEqual([['grill', 'dim', 0.6]]);
 });

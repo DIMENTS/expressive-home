@@ -262,3 +262,92 @@ test('the empty place also shows in an empty section, instead of the text', asyn
   expect(element.shadowRoot!.querySelector('.empty')).toBeNull();
   expect(element.shadowRoot!.querySelectorAll('.placeholder')).toHaveLength(1);
 });
+
+// ----- on a phone -----
+
+/** Until the section and its tiles have heard each other. */
+async function calm(element: MhSection): Promise<void> {
+  for (let round = 0; round < 4; round += 1) {
+    await element.updateComplete;
+    await new Promise((done) => setTimeout(done, 0));
+  }
+}
+type ShownTile = HTMLElement & { spec: TileSpec; wide: boolean; alone: boolean };
+const shownTiles = (element: MhSection) => [...element.shadowRoot!.querySelectorAll<ShownTile>('.tiles > *')];
+
+async function phoneSection(tiles: TileSpec[], density: 'phone' | 'comfortable' = 'phone') {
+  const fake = camper();
+  const section: Section = { id: 'own:a', kind: 'own', titleKey: 'section.own', tiles };
+  const element = await mount<MhSection>('mh-section', { section, ctx: fake.ctx, density, note: '' });
+  await calm(element);
+  return { element, ids: () => shownTiles(element).map((tile) => tile.spec.id) };
+}
+const lamps = (widths: ('single' | 'wide')[]): TileSpec[] => {
+  const all = camper().dashboard.sections.find((s) => s.kind === 'lights')!.tiles;
+  return widths.map((phoneSize, index) => ({ ...all[index]!, phoneSize }));
+};
+
+test('on a phone a single tile further on moves up into the gap before a wide one, also for the keyboard', async () => {
+  const tiles = lamps(['single', 'wide', 'single', 'single']);
+  const [a, b, c, d] = tiles.map((tile) => tile.id);
+  const phone = await phoneSection(tiles);
+  // the order on the page is the order that is seen, so Tab and a screen reader follow it
+  expect(phone.ids()).toEqual([a, c, b, d]);
+  const laptop = await phoneSection(tiles, 'comfortable');
+  expect(laptop.ids()).toEqual([a, b, c, d]);
+});
+
+test('on a phone the tiles stand in their order from the first time they are drawn: none moves, so a widget does not load again', async () => {
+  const weather: TileSpec = { kind: 'widget', id: 'weather', size: 'wide', widget: 'weather', settings: { days: true } };
+  const [first, second] = lamps(['single', 'single']).map((tile) => ({ ...tile, id: `${tile.id}-2` }));
+  const tiles = [...lamps(['single', 'wide', 'single']), first!, weather, second!];
+  const fake = camper();
+  const element = document.createElement('mh-section') as MhSection;
+  Object.assign(element, { section: { id: 'own:a', kind: 'own', titleKey: 'section.own', tiles } satisfies Section, ctx: fake.ctx, density: 'phone', note: '' });
+  document.body.append(element);
+  const moved: string[] = [];
+  new MutationObserver((records) => {
+    for (const r of records) for (const node of r.removedNodes) if (node instanceof HTMLElement && node.dataset['tileId']) moved.push(node.dataset['tileId']);
+  }).observe(element.shadowRoot!, { childList: true, subtree: true });
+  await calm(element);
+  const [a, b, c, d, , f] = tiles.map((tile) => tile.id);
+  // the weather with its days is wide as well: the lamp after it moves up into the gap before it
+  expect(shownTiles(element).map((tile) => tile.spec.id)).toEqual([a, c, b, d, f, 'weather']);
+  expect(moved).toEqual([]);
+});
+
+test('on a phone a tile that keeps the focus keeps it when the tiles move to fill a gap', async () => {
+  const tiles = lamps(['single', 'single', 'single', 'single']);
+  const fake = camper();
+  const element = await mount<MhSection>('mh-section', { section: { id: 'own:a', kind: 'own', titleKey: 'section.own', tiles } satisfies Section, ctx: fake.ctx, density: 'phone', note: '', sizing: true });
+  await calm(element);
+  const second = shownTiles(element)[1]!;
+  second.focus();
+  expect(element.shadowRoot!.activeElement).toBe(second);
+  // made wide: the third tile moves up before it
+  element.section = { ...element.section, tiles: tiles.map((tile, index) => (index === 1 ? { ...tile, phoneSize: 'wide' } : tile)) };
+  await calm(element);
+  expect(shownTiles(element).map((tile) => tile.spec.id)).toEqual([0, 2, 1, 3].map((index) => tiles[index]!.id));
+  expect(element.shadowRoot!.activeElement).toBe(second);
+});
+
+test('on a phone the only tile of a section is wide; a hidden one does not count', async () => {
+  const [lamp] = lamps(['single']);
+  const one = await phoneSection([lamp!]);
+  expect(shownTiles(one.element).map((tile) => [tile.alone, tile.wide])).toEqual([[true, true]]);
+  const link: TileSpec = { kind: 'widget', id: 'w', size: 'single', widget: 'board', settings: { board: 'gone' } };
+  const hidden = await phoneSection([link, lamp!]);
+  expect(shownTiles(hidden.element).map((tile) => [tile.spec.id, tile.alone, tile.wide])).toEqual([['w', false, false], [lamp!.id, true, true]]);
+  const two = await phoneSection(lamps(['single', 'single']));
+  expect(shownTiles(two.element).map((tile) => tile.wide)).toEqual([false, false]);
+});
+
+test('while tiles are made wider or narrower they are that only: no grip, no menu, no place to add', async () => {
+  const fake = camper();
+  const section = fake.dashboard.sections.find((s) => s.kind === 'lights')!;
+  const element = await mount<MhSection>('mh-section', { section, ctx: fake.ctx, density: 'phone', note: '', sizing: true });
+  await calm(element);
+  const tiles = shownTiles(element) as (ShownTile & { sizing: boolean; editing: boolean })[];
+  expect(new Set(tiles.map((tile) => `${tile.sizing} ${tile.editing}`))).toEqual(new Set(['true true']));
+  expect([element.shadowRoot!.querySelector('mh-section-menu'), element.shadowRoot!.querySelector('.grip'), element.shadowRoot!.querySelector('.add-slot')]).toEqual([null, null, null]);
+});

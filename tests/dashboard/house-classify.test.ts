@@ -25,7 +25,8 @@ test.each<[Device, string, string]>([
 test('what only looks like it keeps its own tile', () => {
   expect([kinds(media.plugAsTv), sectionFor(media.plugAsTv)]).toEqual([['switch'], 'media']);
   expect([kinds(covers.tiltOnly), sectionFor(covers.tiltOnly)]).toEqual([['sensor'], 'covers']);
-  expect([kinds(heating.fridge), sectionFor(heating.fridge)]).toEqual([['sensor', 'sensor'], 'climate']);
+  // a fridge with a temperature is a fridge now, in the household
+  expect([kinds(heating.fridge), sectionFor(heating.fridge)]).toEqual([['fridge'], 'household']);
   expect([kinds(heating.gateway), kinds(guards.car)]).toEqual([['sensor', 'sensor'], ['car']]);
   // a lamp and a plug stay what they are, whatever else they can
   const lamp = device({ id: 'l', deviceClass: 'light', caps: [cap('onoff', { type: 'boolean', setable: true, value: true }), cap('dim', { setable: true, min: 0, max: 1 }), cap('speaker_playing', { type: 'boolean', setable: true })] });

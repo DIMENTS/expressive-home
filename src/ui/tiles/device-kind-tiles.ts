@@ -2,16 +2,24 @@ import { css, html, nothing, type CSSResultGroup, type PropertyValues } from 'li
 import { applianceOf, applianceState } from '../../controls/appliance';
 import { carOf, carState } from '../../controls/car';
 import { chargerOf, chargerState } from '../../controls/charger';
+import { cookingCommands, cookingOf, cookingState, ovenStep, type TargetSteps } from '../../controls/cooking';
 import { fanOf, fanState } from '../../controls/fan';
+import { number } from '../../controls/find';
+import { fridgeOf, fridgeStep } from '../../controls/fridge';
+import { humidityOf, humidityState, humidityStep, humidityValue } from '../../controls/humidity';
+import { mowerCommands, mowerOf, mowerState } from '../../controls/mower';
 import { vacuumCommands, vacuumOf, vacuumState } from '../../controls/vacuum';
 import type { DeviceTileSpec, HouseKind } from '../../dashboard/types';
-import type { Device } from '../../homey/types';
+import type { Capability, Device } from '../../homey/types';
+import type { MessageKey } from '../../i18n/index';
+import { degrees } from '../model/tile-view';
 import { formatKwh } from '../../widgets/energy';
 import { carLock, guardCommands } from '../model/guard-view';
-import { applianceCommand, chargerCommand } from '../model/held-view';
+import { applianceCommand, chargerCommand, cookingOnCommand, mowerGoCommand } from '../model/held-view';
 import { controlButton, controlButtonIf } from './control-styles';
 import { ControlTileElement } from './control-tile';
-import { heldButton, meter, meterStyles } from './held';
+import { heldButton, meter, meterStyles, sendSafe } from './held';
+import '../parts/stepper';
 
 type HouseSpec = Extract<DeviceTileSpec, { kind: HouseKind }>;
 
@@ -34,11 +42,12 @@ export class MhFanTile extends ControlTileElement<HouseSpec> {
     const fan = fanOf(device);
     if (!fan) return nothing;
     const { t } = this.ctx;
-    const { on, speed, oscillating } = fanState(fan);
+    const { on, speed, oscillating, light } = fanState(fan);
     const name = { name: device.name };
     return html`<div class="line">
       ${controlButtonIf(fan.onoff, () => ({ icon: 'power_settings_new', label: t('fan.label.power', name), run: () => this.command(fan.onoff!.id, on !== true), main: on === true }))}
       ${controlButtonIf(fan.oscillating, () => ({ icon: 'swap_horiz', label: t('fan.label.swing', name), run: () => this.command(fan.oscillating!.id, oscillating !== true), pressed: oscillating === true }))}
+      ${controlButtonIf(fan.light, () => ({ icon: 'lightbulb', label: t('fan.label.light', name), run: () => this.command(fan.light!.id, light !== true), pressed: light === true }))}
       ${fan.speed ? this.renderSlider({ cap: fan.speed, fraction: speed ?? 0, label: t('fan.label.speed', name), valueText: speed === null ? '' : `${Math.round(speed * 100)}%`, dimmed: on === false }) : nothing}
     </div>`;
   }
@@ -101,6 +110,107 @@ export class MhCarTile extends MeterTileElement {
   }
 }
 
-for (const [tag, element] of [['mh-fan-tile', MhFanTile], ['mh-vacuum-tile', MhVacuumTile], ['mh-appliance-tile', MhApplianceTile], ['mh-charger-tile', MhChargerTile], ['mh-car-tile', MhCarTile]] as const) {
+/** A stepper for a number of an oven, a fridge or a humidity: the next value goes through `aim`, after the last tap. */
+function stepper(tile: ControlTileElement<HouseSpec>, device: Device, cap: Capability, at: number, steps: TargetSteps, show: { value: string; unit: string; spoken: string; less: string; more: string }, toValue: (next: number) => number = (next) => next) {
+  const go = (event: CustomEvent<{ steps: number }>): void => {
+    event.stopPropagation();
+    const next = Math.min(steps.max, Math.max(steps.min, at + event.detail.steps * steps.step));
+    tile.ctx.actions.aim(device.id, cap.id, toValue(next));
+  };
+  return html`<mh-stepper value=${show.value} unit=${show.unit} spoken=${show.spoken} less=${show.less} more=${show.more}
+    ?atLeast=${at - steps.step < steps.min} ?atMost=${at + steps.step > steps.max} @step=${go}></mh-stepper>`;
+}
+
+const degreesShown = (value: number, t: Parameters<typeof degrees>[1]) => ({ value: degrees(value, t).slice(0, -1), unit: '°' });
+
+/** A lawnmower: what it does and its battery; wide with start (held) or pause, and home. Compact only the first. */
+export class MhMowerTile extends ControlTileElement<HouseSpec> {
+  protected override renderControls(device: Device) {
+    const mower = mowerOf(device);
+    if (!mower) return nothing;
+    const { t } = this.ctx;
+    const { pause, home } = mowerCommands(mower);
+    const { stand } = mowerState(mower);
+    const go = mowerGoCommand(device, t);
+    const name = { name: device.name };
+    const mowing = stand === 'mowing';
+    if (!go && !pause && !home) return nothing;
+    // the battery is in its text, as with a vacuum cleaner: the two buttons need the room
+    const first = mowing ? controlButtonIf(pause, () => ({ icon: 'pause', label: t('mower.label.pause', name), run: () => sendSafe(this.ctx, device, pause!.capabilityId, pause!.value), main: true, filled: true }))
+      : go ? heldButton(this, this.ctx, device, go) : nothing;
+    return html`<div class="line">${first}
+      ${this.density === 'compact' && first !== nothing ? nothing : controlButtonIf(home, () => ({ icon: 'home', label: t('mower.label.home', name), run: () => sendSafe(this.ctx, device, home!.capabilityId, home!.value), dim: stand === 'docked' }))}
+    </div>`;
+  }
+}
+
+/** An oven, a microwave or a cooktop: whether it is on and how hot; wide with its temperature, off with one tap, on by holding. */
+export class MhCookingTile extends ControlTileElement<HouseSpec> {
+  protected override renderControls(device: Device) {
+    const cooking = cookingOf(device);
+    if (!cooking) return nothing;
+    const { t } = this.ctx;
+    const { on, target } = cookingState(cooking);
+    if (on !== true) {
+      const command = cookingOnCommand(device, t);
+      return command ? html`<div class="line">${heldButton(this, this.ctx, device, command)}</div>` : nothing;
+    }
+    const { off } = cookingCommands(cooking);
+    // compact the tile stands beside its name: only its switch; the temperature is aimed in its window
+    const steps = cooking.target && target !== null && this.density !== 'compact' ? ovenStep(cooking.target) : null;
+    const name = { name: device.name };
+    return html`<div class="line${steps ? ' aim' : ''}">
+      ${steps && cooking.target ? stepper(this, device, cooking.target, target!, steps, { ...degreesShown(target!, t), spoken: t('climate.spoken', { name: device.name, target: degrees(target!, t) }), less: t('climate.colder', name), more: t('climate.warmer', name) }) : nothing}
+      ${off.length > 0 ? controlButton({ icon: 'power_settings_new', label: t('cooking.label.off', name), run: () => { for (const command of off) sendSafe(this.ctx, device, command.capabilityId, command.value); } }) : nothing}
+    </div>`;
+  }
+}
+
+/** A fridge or a freezer: its temperatures and its door; wide with the one compartment it lets aim (more are aimed in its window). */
+export class MhFridgeTile extends ControlTileElement<HouseSpec> {
+  protected override renderControls(device: Device) {
+    const fridge = fridgeOf(device);
+    // compact the tile stands next to its name: its temperatures are said, and aimed in its window
+    if (!fridge || this.density === 'compact') return nothing;
+    const { t } = this.ctx;
+    const parts = fridge.compartments.flatMap((part) => {
+      const at = number(part.target);
+      const steps = part.target && at !== null ? fridgeStep(part.target) : null;
+      return steps && at !== null ? [{ part, at, steps }] : [];
+    });
+    // two side by side do not fit a tile: the text says both, and its window aims them
+    if (parts.length !== 1) return nothing;
+    return html`<div class="line compartments">${parts.map(({ part, at, steps }) => {
+      const title = part.kind ? t(`fridge.${part.kind}Title` as MessageKey) : part.title;
+      const named = { name: `${device.name}, ${title}` };
+      return stepper(this, device, part.target!, at, steps, { ...degreesShown(at, t), spoken: t('climate.spoken', { name: named.name, target: degrees(at, t) }), less: t('climate.colder', named), more: t('climate.warmer', named) });
+    })}</div>`;
+  }
+}
+
+/** A humidifier or a dehumidifier: what it does and how humid it is; wide with its target and on or off. */
+export class MhHumidityTile extends ControlTileElement<HouseSpec> {
+  protected override renderControls(device: Device) {
+    const humidity = humidityOf(device);
+    if (!humidity) return nothing;
+    const { t } = this.ctx;
+    const { on, target } = humidityState(humidity);
+    const name = { name: device.name };
+    const title = { title: t('humidity.target').toLocaleLowerCase(t.locale), name: device.name };
+    const step = humidityStep(humidity);
+    const shown = target === null ? null : Math.round(target);
+    // compact the tile stands beside its name: only its switch; the target is aimed in its window
+    const aimed = humidity.target?.setable === true && shown !== null && this.density !== 'compact';
+    return html`<div class="line${aimed ? ' aim' : ''}">
+      ${aimed ? stepper(this, device, humidity.target!, shown!, { step, min: 0, max: 100 }, {
+        value: String(shown), unit: '%', spoken: t('climate.spoken', { name: device.name, target: `${shown}%` }), less: t('target.label.lower', title), more: t('target.label.higher', title),
+      }, (next) => humidityValue(humidity.target!, next)) : nothing}
+      ${controlButtonIf(humidity.onoff, () => ({ icon: 'power_settings_new', label: t('fan.label.power', name), run: () => this.command(humidity.onoff!.id, on !== true), main: on === true }))}
+    </div>`;
+  }
+}
+
+for (const [tag, element] of [['mh-fan-tile', MhFanTile], ['mh-vacuum-tile', MhVacuumTile], ['mh-appliance-tile', MhApplianceTile], ['mh-charger-tile', MhChargerTile], ['mh-car-tile', MhCarTile],
+  ['mh-mower-tile', MhMowerTile], ['mh-cooking-tile', MhCookingTile], ['mh-fridge-tile', MhFridgeTile], ['mh-humidity-tile', MhHumidityTile]] as const) {
   if (!customElements.get(tag)) customElements.define(tag, element);
 }

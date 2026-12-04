@@ -91,7 +91,54 @@ test('a page that knows widgets but not the weather or the energy cannot drop th
   expect(tilesOn(newer.doc)).toEqual(['t-1']);
 });
 
-test('a page of this version says it knows the weather and the energy', async () => {
+test('a page of this version says it knows the weather, the energy, the calendar, the new tiles of a house and the width on a phone', async () => {
   const { KNOWN_KINDS } = await import('../../src/layout/keep-widgets');
-  expect(KNOWN_KINDS).toEqual(['widget', 'widget:weather', 'widget:energy']);
+  expect(KNOWN_KINDS).toEqual(['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size']);
+});
+
+test('a page that does not know the new tiles of a house, or the calendar, cannot drop them; one that knows them can', () => {
+  const s = setup();
+  const house = (id: string, kind: string) => tileLayout({ kind, id, deviceId: `d-${id}`, size: 'single' } as never);
+  const calendar = tileLayout({ kind: 'widget', id: 'w-1', size: 'wide', widget: 'calendar', settings: {} });
+  const all = () => ({ [ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13'), house('m-1', 'mower'), calendar, house('o-1', 'cooking'), house('v-1', 'vacuum')])])]) });
+  const none = () => ({ [ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13')])])]) });
+  const now = ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity'];
+  s.shared.put(0, { layouts: all(), sectionSeeds: {}, knows: now });
+  // a page of before knew the vacuum cleaner: that one it may drop
+  const older = s.shared.put(1, { layouts: none(), sectionSeeds: {}, knows: ['widget', 'widget:weather', 'widget:energy'] });
+  expect(tilesOn(older.doc)).toEqual(['t-1', 'm-1', 'w-1', 'o-1']);
+  const newer = s.shared.put(2, { layouts: none(), sectionSeeds: {}, knows: now });
+  expect(tilesOn(newer.doc)).toEqual(['t-1']);
+});
+
+test('a page that does not know the width on a phone and sets the Overzicht back to automatic keeps the widths beside it', () => {
+  const lamp = (id: string, partial = {}) => tileLayout({ kind: 'light', id, deviceId: 'd-' + id, size: 'wide', onoffCapabilityId: null, dimCapabilityId: 'dim' }, partial);
+  const knows = ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity'];
+  const s = setup();
+  s.shared.put(0, { layouts: { [ID]: hubLayout([board('overview', [ownSection('own:a', [lamp('d1:light', { phoneSize: 'wide' }), lamp('d2:light')])])]) }, sectionSeeds: {}, knows: [...knows, 'phone-size'] });
+  const put = s.shared.put(1, { layouts: { [ID]: hubLayout([overview(null)]) }, sectionSeeds: {}, knows });
+  expect(put.doc.layouts[ID]!.dashboards[0]).toMatchObject({ sections: null, phoneSizes: { 'd1:light': 'wide' } });
+});
+
+test('a page that does not know the width on a phone keeps it, also of a tile it moved; a size it changed is the width on a phone too', () => {
+  const lamp = (id: string, partial = {}) => tileLayout({ kind: 'light', id, deviceId: 'd-' + id, size: 'wide', onoffCapabilityId: null, dimCapabilityId: 'dim' }, partial);
+  const stored = { [ID]: hubLayout([
+    board('overview', null, { phoneSizes: { 'd1:light': 'wide' } }),
+    board('d-1', [ownSection('own:a', [lamp('t-1', { phoneSize: 'wide' }), sensorTile('t-2', 'device-13', 'measure_power', { size: 'wide', phoneSize: 'wide' }), lamp('t-3')]), ownSection('own:b', [])]),
+  ]) };
+  const s = setup();
+  s.shared.put(0, { layouts: stored, sectionSeeds: {}, knows: ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size'] });
+  // an old wall tablet: no phone widths at all; it moved t-1, made t-2 single and t-3 single, and left the rest
+  const old = { [ID]: hubLayout([
+    overview(null),
+    board('d-1', [ownSection('own:a', [sensorTile('t-2', 'device-13', 'measure_power', { size: 'single' }), lamp('t-3', { size: 'single' })]), ownSection('own:b', [lamp('t-1')])]),
+  ]) };
+  const put = s.shared.put(1, { layouts: old, sectionSeeds: {}, knows: ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity'] });
+  const tiles = put.doc.layouts[ID]!.dashboards[1]!.sections!.flatMap((section) => section.tiles);
+  expect(tiles.map((tile) => [tile.id, tile.phoneSize])).toEqual([['t-2', 'single'], ['t-3', 'single'], ['t-1', 'wide']]);
+  expect(put.doc.layouts[ID]!.dashboards[0]!.phoneSizes).toEqual({ 'd1:light': 'wide' });
+  // a page of now may take them away
+  const now = s.shared.put(2, { layouts: old, sectionSeeds: {}, knows: ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size'] });
+  expect(now.doc.layouts[ID]!.dashboards[1]!.sections!.flatMap((section) => section.tiles).some((tile) => tile.phoneSize !== undefined)).toBe(false);
+  expect(now.doc.layouts[ID]!.dashboards[0]).not.toHaveProperty('phoneSizes');
 });

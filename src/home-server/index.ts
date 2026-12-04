@@ -21,7 +21,9 @@ import { looksFromStore, looksToStore } from '../theme/full-themes';
 import { createDocuments } from './documents';
 import { createDoor } from './door';
 import { createSharedWidgets } from './shared-widgets';
-import { createAppWidgets } from './app-widgets';
+import { apiPath, createAppWidgets } from './app-widgets';
+import { createCalendars } from './calendars';
+import type { SharedDocument } from './shared-layouts';
 import { createHubLive, listedFrom, placedAppWidgets, type LiveSession, type LiveState } from './app-live';
 import type { ModePreference } from '../theme/types';
 import type { HomeySnapshot } from '../homey/types';
@@ -60,7 +62,7 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon',
 };
-const KEYS = { recording: 'recordedHistory', record: 'recordHistory', devices: 'pairedDevices', layouts: 'sharedLayouts', looks: 'sharedLooks', looksFull: 'sharedLooksFull', looksCss: 'sharedLooksCss', looksTakenIn: 'sharedLooksTakenIn', widgets: 'sharedWidgets', homeyId: 'homeyId', night: 'wallNight', flowKey: 'flowKey', address: 'homeAddress', buttons: 'dashboardButtons' } as const;
+const KEYS = { calendars: 'calendars', recording: 'recordedHistory', record: 'recordHistory', devices: 'pairedDevices', layouts: 'sharedLayouts', looks: 'sharedLooks', looksFull: 'sharedLooksFull', looksCss: 'sharedLooksCss', looksTakenIn: 'sharedLooksTakenIn', widgets: 'sharedWidgets', homeyId: 'homeyId', night: 'wallNight', flowKey: 'flowKey', address: 'homeAddress', buttons: 'dashboardButtons' } as const;
 const HUB_MS = 10_000;
 /** The settings do not wait longer than this for the address of the hub. */
 export const ADDRESS_MS = 3000;
@@ -198,6 +200,11 @@ function addressOf(homey: HomeySdk, ms: number): () => Promise<string | null> {
   };
 }
 
+/** Whether a calendar widget stands on any dashboard of the house: only then are calendars read. */
+function placedCalendar(doc: SharedDocument): boolean {
+  return Object.values(doc.layouts).some((layout) => layout.dashboards.some((board) => (board.sections ?? []).some((section) => section.tiles.some((tile) => tile.spec.kind === 'widget' && tile.spec.widget === 'calendar'))));
+}
+
 /** The flow card of the buttons; null when the app does not have it. */
 function buttonCard(homey: HomeySdk): ButtonCard | null {
   try {
@@ -307,15 +314,28 @@ export async function startHomeServer(options: StartOptions) {
     placed: () => placedAppWidgets(layouts.get()),
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), now: () => Date.now(), log,
   });
-  const http = createHomeServer({
-    timeZone: () => {
-      try {
-        return homey.clock?.getTimezone() || 'UTC';
-      } catch {
-        return 'UTC';
-      }
+  const timeZone = (): string => {
+    try {
+      return homey.clock?.getTimezone() || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  };
+  const calendars = createCalendars({
+    load: () => homey.settings.get(KEYS.calendars), save: (value) => homey.settings.set(KEYS.calendars, value),
+    placed: () => placedCalendar(layouts.get()), timeZone, now: () => Date.now(),
+    setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    // the hub says whether an app is there; a device of it says so too
+    appInstalled: async (app) => (await hub.appInstalled(app)) || Object.values(hub.snapshot()?.devices ?? {}).some((d) => d.driverId?.includes(app) === true),
+    appApi: async (app, widget, method, route) => {
+      const where = apiPath(app, widget, method, route);
+      return where && flowKey.state() === 'wide' ? flowKey.wideRequest(method, where) : null;
     },
-    appWidgets, appLive, pairing, layouts, looks, widgets, night, flowKey, buttons, build: () => build, hub, file: filesOf(options.folder), homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null,
+    log,
+  });
+  const http = createHomeServer({
+    timeZone,
+    appWidgets, appLive, calendars, pairing, layouts, looks, widgets, night, flowKey, buttons, build: () => build, hub, file: filesOf(options.folder), homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null,
     setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>), log,
   });
   await new Promise<void>((done, fail) => {
@@ -341,10 +361,18 @@ export async function startHomeServer(options: StartOptions) {
     if (event.type === 'capability') recorder.observe(event.deviceId, event.capabilityId, event.value);
     if (event.type === 'reset') void recorder.refresh();
   });
-  const stopLayouts = layouts.subscribe(() => { void recorder.refresh(); });
+  // a calendar widget that is placed: its calendars are fetched now, not at the next round
+  let calendarPlaced = placedCalendar(layouts.get());
+  const stopLayouts = layouts.subscribe(() => {
+    void recorder.refresh();
+    const placed = placedCalendar(layouts.get());
+    if (placed && !calendarPlaced) void calendars.refresh();
+    calendarPlaced = placed;
+  });
   hub.start();
   void buttons.refresh();
   void recorder.start();
+  calendars.start();
 
   const address = async (): Promise<string | null> => {
     const own = await ownAddress();
@@ -407,10 +435,15 @@ export async function startHomeServer(options: StartOptions) {
     resetLooks: (): void => { looks.reset(); },
     night: (): NightWord | null => night.get(),
     build: (): string => build,
+    /** The calendars for the settings of the app: names, colours and how they are doing; never a link. */
+    calendars: () => calendars.list(),
+    addCalendar: (link: unknown, name: unknown) => calendars.add(String(link ?? ''), String(name ?? '')),
+    removeCalendar: (id: string) => calendars.remove(id),
     /** An answer of the door for a device away from home; never throws. */
     door: (body: unknown): Record<string, unknown> => door.handle(body),
     async close(): Promise<void> {
       recorder.stop();
+      calendars.stop();
       stopObserving();
       stopLayouts();
       hub.stop();

@@ -1,6 +1,6 @@
 import type { HubLayout } from '../layout/types';
 import { normalizeLayouts } from '../storage/layout-normalize';
-import { keepWidgets, knowsOf, mayMissWidgets } from '../layout/keep-widgets';
+import { keepPhoneSizes, keepWidgets, knowsOf, knowsPhoneSizes, mayMissWidgets } from '../layout/keep-widgets';
 import { normalizeSectionSeeds } from '../storage/local-store';
 
 /** What every paired device shares: the dashboards and the colours per section, with the number of this version. */
@@ -33,8 +33,9 @@ export function createSharedLayouts(deps: { load(): unknown; save(doc: SharedDoc
     put(base: number, raw: unknown): PutResult {
       if (base !== doc.revision) return { ok: false, doc };
       const read = contents(raw);
-      // a page of a version without widgets never drops them
-      const next = mayMissWidgets(raw) ? { ...read, layouts: keepWidgets(read.layouts, doc.layouts, knowsOf(raw)) } : read;
+      // a page of a version without widgets never drops them, nor one without the width on a phone those widths
+      const kept = mayMissWidgets(raw) ? { ...read, layouts: keepWidgets(read.layouts, doc.layouts, knowsOf(raw)) } : read;
+      const next = knowsPhoneSizes(raw) ? kept : { ...kept, layouts: keepPhoneSizes(kept.layouts, doc.layouts) };
       if (JSON.stringify([next.layouts, next.sectionSeeds]) === JSON.stringify([doc.layouts, doc.sectionSeeds])) return { ok: true, doc };
       doc = { revision: doc.revision + 1, ...next };
       deps.save(doc);

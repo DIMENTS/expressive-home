@@ -1,9 +1,9 @@
 import { netSources, pickHero } from '../dashboard/hero';
-import { isKnownKind, roomTitleKey, type CapRef, type Dashboard, type HeroSpec, type HeroStat, type Section, type TileSpec } from '../dashboard/types';
+import { isKnownKind, roomTitleKey, type CapRef, type Dashboard, type HeroSpec, type HeroStat, type Section, type TileSize, type TileSpec } from '../dashboard/types';
 import type { HomeySnapshot } from '../homey/types';
 import { splitColumns } from '../ui/model/layout';
 import { isNet } from './refs';
-import { currentSpec, waitsForValue } from './tiles';
+import { currentSpec, phoneSizeOf, waitsForValue } from './tiles';
 import { heroSectionId, type DashboardLayout, type HeroChoice, type SectionLayout, type TileLayout } from './types';
 
 /** What stands in a column: a hero (null when there is nothing to show) or a section with its tiles. */
@@ -14,9 +14,20 @@ export interface BoardView { id: string; left: Block[]; right: Block[] }
 
 const sectionBlock = (section: Section): Block => ({ type: 'section', section });
 
-/** The automatic dashboard in columns, by the rules of 1B, 6.1; the hero is first on the left. */
-export function boardFromDashboard(dashboard: Dashboard, boardId: string): BoardView {
-  const { left, right } = splitColumns(dashboard.sections, dashboard.hero !== null);
+/**
+ * A tile the app made, with its width on a phone: the one chosen there for this id, or by the rule for a tile nobody
+ * chose for; one that already says its width (in a room) keeps it.
+ */
+const withPhoneSize = (spec: TileSpec, phoneSizes: Readonly<Record<string, TileSize>>): TileSpec =>
+  (spec.phoneSize !== undefined ? spec : { ...spec, phoneSize: phoneSizeOf(spec.kind, spec.size, Object.hasOwn(phoneSizes, spec.id) ? phoneSizes[spec.id] : undefined) });
+
+/**
+ * The automatic dashboard in columns, by the rules of 1B, 6.1; the hero is first on the left. `phoneSizes` are the
+ * widths chosen on a phone for the Overzicht that fills itself.
+ */
+export function boardFromDashboard(dashboard: Dashboard, boardId: string, phoneSizes: Readonly<Record<string, TileSize>> = {}): BoardView {
+  const sections = dashboard.sections.map((section) => ({ ...section, tiles: section.tiles.map((spec) => withPhoneSize(spec, phoneSizes)) }));
+  const { left, right } = splitColumns(sections, dashboard.hero !== null);
   const hero: Block[] = dashboard.hero === null ? [] : [{ type: 'hero', id: heroSectionId(boardId), hero: dashboard.hero }];
   return { id: boardId, left: [...hero, ...left.map(sectionBlock)], right: right.map(sectionBlock) };
 }
@@ -26,10 +37,10 @@ export function drawnTile(tile: TileLayout, snapshot: HomeySnapshot): TileSpec |
   const { spec } = tile;
   if (!isKnownKind(spec.kind)) return null;
   if (spec.kind === 'flow') {
-    return snapshot.flows.some((flow) => flow.id === spec.flowId) ? { ...spec, id: tile.id, size: 'single', label: tile.label, icon: tile.icon } : null;
+    return snapshot.flows.some((flow) => flow.id === spec.flowId) ? { ...spec, id: tile.id, size: 'single', phoneSize: 'single', label: tile.label, icon: tile.icon } : null;
   }
   // a widget decides itself whether it has something to show
-  if (spec.kind === 'widget') return { ...spec, id: tile.id, size: tile.size, label: tile.label, icon: tile.icon };
+  if (spec.kind === 'widget') return { ...spec, id: tile.id, size: tile.size, phoneSize: phoneSizeOf(spec.kind, tile.size, tile.phoneSize), label: tile.label, icon: tile.icon };
   return currentSpec(tile, snapshot.devices[spec.deviceId]);
 }
 

@@ -53,6 +53,10 @@ export class MhFlowTile extends TileElement<FlowTileSpec> {
     :host([density="phone"]) .name { white-space: normal; overflow-wrap: anywhere; hyphens: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   `];
 
+  protected shownName(): string {
+    return this.flowName;
+  }
+
   protected deviceIds(): string[] {
     return [];
   }
@@ -100,7 +104,7 @@ export class MhFlowTile extends TileElement<FlowTileSpec> {
   override render() {
     const icon = this.feedback === 'done' ? 'check_circle' : this.feedback === 'failed' ? 'error' : 'play_arrow';
     if (this.editing) {
-      return html`<button aria-label=${this.ctx.t('edit.tile.open', { name: this.flowName })} @click=${() => this.openMenu()}>
+      return html`<button aria-label=${this.editLabel(this.flowName)} @click=${() => this.openMenu()}>
         <mh-icon name="play_arrow"></mh-icon><span class="name">${this.flowName}</span>
       </button>`;
     }

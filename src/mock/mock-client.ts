@@ -20,6 +20,8 @@ export interface MockClientOptions {
   life?: Life;
   /** The history a test wants; without it the mock makes up believable history. */
   history?: (source: HistorySource, period: HistoryPeriod, now: number) => HistorySeries | null;
+  /** The calendars of this hub, as the app on it would answer; without it there are none to read. */
+  calendar?: (now: number) => unknown;
 }
 
 const STEP_MS = 300_000;
@@ -172,6 +174,7 @@ export function createMockClient(raw: RawHomey, options: MockClientOptions = {})
     async readWeather() {
       return mockWeather(Date.now());
     },
+    ...(options.calendar ? { readCalendar: async () => options.calendar!(Date.now()) } : {}),
     async readEnergy(period) {
       return mockEnergy(period, Date.now(), state.devices);
     },

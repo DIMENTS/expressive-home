@@ -1,11 +1,16 @@
+import type { TileSize } from '../dashboard/types';
 import { capRefs, cleanName, isNet, tileRefs } from './refs';
+import { fitSize } from './tiles';
 import { LIMITS, OVERVIEW_ID, type Column, type DashboardLayout, type HeroChart, type HeroChoice, type HubLayout, type SectionLayout, type TileLayout } from './types';
 
 export type LayoutEdit =
   | { type: 'move-tile'; dashboardId: string; tileId: string; toSectionId: string; index: number }
   | { type: 'remove-tile'; dashboardId: string; tileId: string }
   | { type: 'add-tiles'; dashboardId: string; sectionId: string; tiles: TileLayout[] }
-  | { type: 'set-tile'; dashboardId: string; tileId: string; patch: Partial<Pick<TileLayout, 'spec' | 'size' | 'label' | 'icon'>> }
+  /** Another `size` is the width on a phone too, unless the patch has its own `phoneSize`. */
+  | { type: 'set-tile'; dashboardId: string; tileId: string; patch: Partial<Pick<TileLayout, 'spec' | 'size' | 'label' | 'icon' | 'phoneSize'>> }
+  /** The width on a phone alone; on the automatic Overzicht it is kept beside it, which stays automatic. */
+  | { type: 'set-phone-size'; dashboardId: string; tileId: string; size: TileSize }
   /** `index` counts within the section's column, here and in move-section. */
   | { type: 'add-section'; dashboardId: string; section: SectionLayout; index: number }
   | { type: 'move-section'; dashboardId: string; sectionId: string; column: Column; index: number }
@@ -112,9 +117,21 @@ function apply(layout: HubLayout, edit: LayoutEdit): HubLayout {
     case 'remove-tile': return withSections(layout, edit.dashboardId, (sections) => sections.map((s) => ({ ...s, tiles: s.tiles.filter((t) => t.id !== edit.tileId) })));
     case 'add-tiles': return addTiles(layout, edit.dashboardId, edit.sectionId, edit.tiles);
     case 'set-tile': {
+      const { size } = edit.patch;
       const patch = { ...edit.patch, ...(edit.patch.label === undefined ? {} : { label: cleanName(edit.patch.label) }) };
+      // another size is the width on a phone too; the size a tile already has, chosen again, changes nothing
+      const follows = (tile: TileLayout): boolean => size !== undefined && edit.patch.phoneSize === undefined && size !== tile.size;
       return withSections(layout, edit.dashboardId, (sections) =>
-        sections.map((s) => ({ ...s, tiles: s.tiles.map((t) => (t.id === edit.tileId ? { ...t, ...patch } : t)) })));
+        sections.map((s) => ({ ...s, tiles: s.tiles.map((t) => (t.id === edit.tileId ? { ...t, ...patch, ...(follows(t) ? { phoneSize: size } : {}) } : t)) })));
+    }
+    case 'set-phone-size': {
+      const dashboard = layout.dashboards.find((d) => d.id === edit.dashboardId);
+      if (dashboard?.sections === null) {
+        const phoneSizes = { ...dashboard.phoneSizes, [edit.tileId]: edit.size };
+        return { ...layout, dashboards: layout.dashboards.map((d) => (d === dashboard ? { ...d, phoneSizes } : d)) };
+      }
+      return withSections(layout, edit.dashboardId, (sections) =>
+        sections.map((s) => ({ ...s, tiles: s.tiles.map((t) => (t.id === edit.tileId ? { ...t, phoneSize: fitSize(t.spec.kind, edit.size) } : t)) })));
     }
     case 'add-section': return addSection(layout, edit.dashboardId, edit.section, edit.index);
     case 'move-section': return withSections(layout, edit.dashboardId, (sections) => {

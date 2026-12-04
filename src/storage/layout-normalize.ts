@@ -1,4 +1,4 @@
-import { HOUSE_KINDS, SECTION_ORDER, type CapRef, type HouseKind, type SectionLayoutKind, type TileSpec } from '../dashboard/types';
+import { HOUSE_KINDS, SECTION_ORDER, type CapRef, type HouseKind, type SectionLayoutKind, type TileSize, type TileSpec } from '../dashboard/types';
 import { isHomeyId } from '../homey/routes';
 import { cleanName, valueCapability } from '../layout/refs';
 import { fitSize } from '../layout/tiles';
@@ -72,14 +72,27 @@ function specOf(raw: unknown, id: string): TileSpec | null {
   }
 }
 
+const sizeOf = (value: unknown): TileSize | null => (value === 'single' || value === 'wide' ? value : null);
+
+/** The widths chosen on a phone beside the automatic Overzicht; null when there are none. */
+function phoneSizesOf(raw: unknown): Record<string, TileSize> | null {
+  if (!isRecord(raw)) return null;
+  const entries = Object.entries(raw).flatMap(([id, value]): [string, TileSize][] => {
+    const size = sizeOf(value);
+    return idOf(id) !== null && size !== null ? [[id, size]] : [];
+  }).slice(0, LIMITS.tilesPerDashboard);
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
+}
+
 function tileOf(raw: unknown): TileLayout | null {
   if (!isRecord(raw)) return null;
   const id = idOf(raw['id']);
   const spec = id === null ? null : specOf(raw['spec'], id);
   if (id === null || spec === null) return null;
   const size = fitSize(spec.kind, raw['size'] === 'wide' ? 'wide' : 'single');
+  const phone = sizeOf(raw['phoneSize']);
   const tile: TileLayout = { id, spec: { ...spec, size } as TileSpec, size, label: nameOf(raw['label']), icon: iconOf(raw['icon']), source: 'value' };
-  return { ...tile, source: raw['source'] === 'value' && valueCapability(tile) !== null ? 'value' : 'device' };
+  return { ...tile, source: raw['source'] === 'value' && valueCapability(tile) !== null ? 'value' : 'device', ...(phone === null ? {} : { phoneSize: fitSize(spec.kind, phone) }) };
 }
 
 function heroOf(raw: unknown): HeroChoice | null {
@@ -131,7 +144,8 @@ function dashboardOf(raw: unknown, ids: Set<string>, seen: Seen): DashboardLayou
   if (id === null || !DASHBOARD_ID.test(id) || !firstTime(ids, id)) return null;
   const sections = Array.isArray(raw['sections']) ? sectionsOf(raw['sections'], seen) : id === OVERVIEW_ID ? null : [];
   const chart = HERO_CHARTS.find((one) => one === raw['chart']);
-  return { id, name: nameOf(raw['name']), icon: iconOf(raw['icon']), sections, ...(chart ? { chart } : {}) };
+  const phoneSizes = sections === null ? phoneSizesOf(raw['phoneSizes']) : null;
+  return { id, name: nameOf(raw['name']), icon: iconOf(raw['icon']), sections, ...(chart ? { chart } : {}), ...(phoneSizes ? { phoneSizes } : {}) };
 }
 
 /** The dashboards of a stored layout or a file: what is wrong falls away, the Overzicht always exists. Null when it is no list. */

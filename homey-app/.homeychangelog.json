@@ -1,4 +1,8 @@
 {
+  "1.6.0": {
+    "en": "Wide tiles are now wide on a phone too, with their buttons. A tile alone in its section fills the width, and no gaps are left. On a phone, More → Wider or narrower tiles makes a tile wider or narrower. A widget of an app that cannot load away from home says it is only shown at home.",
+    "nl": "Brede tegels zijn nu ook breed op de telefoon, met hun knoppen. Een tegel die alleen in een sectie staat, vult de breedte, en er blijven geen gaten. Op de telefoon maak je een tegel breder of smaller via Meer → Tegels breder of smaller. Een widget van een app die onderweg niet kan laden, zegt dat hij alleen thuis te zien is."
+  },
   "1.5.0": {
     "en": "Dashboards that are the same at home and away: pair a phone with a code of eight digits in the settings of the app, and the dashboard with a key keeps the arrangement, themes and widgets of your Homey, through the Homey cloud. Own widgets are only changed at home. A first start for a new Homey: after pairing the first device you choose the style, colour, light or dark and what goes on top, with a little dashboard that changes as you choose, and you practise with tiles that do nothing in your home.",
     "nl": "Dezelfde dashboards thuis en onderweg: koppel een telefoon met een code van acht cijfers in de instellingen van de app, en het dashboard met een sleutel houdt de indeling, thema’s en widgets van je Homey, via de Homey-cloud. Eigen widgets verander je alleen thuis. Een eerste start voor een nieuwe Homey: na het koppelen van het eerste apparaat kies je stijl, kleur, licht of donker en wat bovenaan staat, met een klein dashboard dat meteen meeverandert, en oefen je met tegels die in huis niets doen."

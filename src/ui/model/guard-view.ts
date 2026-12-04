@@ -1,3 +1,5 @@
+import { HEATS_FOOD } from '../../controls/cooking';
+import { mowerOf } from '../../controls/mower';
 import { isDangerous } from '../../controls/danger';
 import { applianceOf, KEEP_ON_CLASSES } from '../../controls/appliance';
 import { carOf } from '../../controls/car';
@@ -62,6 +64,9 @@ export function dangerQuestion(device: Device, capabilityId: string, value: Capa
   const guard = guardOf(device) ?? carLock(device);
   const baseId = device.capabilities[capabilityId]?.baseId;
   const switchedOff = value === false && (baseId === 'onoff' || baseId === 'evcharger_charging');
+  const switchedOn = value === true && baseId === 'onoff';
+  if (switchedOn && HEATS_FOOD.includes(device.deviceClass)) return { heading: t('cooking.ask.on', { name: device.name }), text: t('cooking.ask.onText'), ok: t('cooking.on') };
+  if (mowerOf(device) && ((switchedOn) || (baseId === 'mower_state' && value === 'mowing'))) return { heading: t('mower.ask.go', { name: device.name }), text: t('mower.ask.goText'), ok: t('mower.go') };
   if (switchedOff && chargerOf(device)) return { heading: t('charger.ask.stop', { name: device.name }), text: t('charger.ask.stopText'), ok: t('charger.stop') };
   if (switchedOff && baseId === 'onoff' && (KEEP_ON_CLASSES.includes(device.deviceClass) || applianceOf(device) !== null)) return { heading: t('appliance.ask.off', { name: device.name }), text: t('appliance.ask.offText'), ok: t('appliance.off') };
   const states: readonly GuardState[] = guard?.kind === 'alarm' ? ALARM : guard?.kind === 'lock' ? ['unlocked', 'locked'] : ['open', 'closed'];

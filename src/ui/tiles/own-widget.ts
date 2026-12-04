@@ -61,6 +61,7 @@ export class MhOwnWidget extends LitElement {
     ctx: { attribute: false },
     widget: { attribute: false },
     editing: { type: Boolean },
+    coverLabel: { attribute: false },
     state: { state: true },
     attempt: { state: true },
   };
@@ -69,6 +70,8 @@ export class MhOwnWidget extends LitElement {
   declare ctx: UiContext;
   declare widget: WidgetFile;
   declare editing: boolean;
+  /** What the cover says while editing, when the tile says it: while sizing, what a tap does. */
+  declare coverLabel: string | null;
   declare state: HostState | 'crashed' | 'safe';
   /** A new frame each time the button to try again is tapped. */
   declare attempt: number;
@@ -80,6 +83,7 @@ export class MhOwnWidget extends LitElement {
   constructor() {
     super();
     this.editing = false;
+    this.coverLabel = null;
     this.state = 'loading';
     this.attempt = 0;
   }
@@ -219,7 +223,7 @@ export class MhOwnWidget extends LitElement {
 
   override render() {
     const { t } = this.ctx;
-    const cover = this.editing ? html`<button class="cover" aria-label=${t('edit.tile.open', { name: this.name })}
+    const cover = this.editing ? html`<button class="cover" aria-label=${this.coverLabel ?? t('edit.tile.open', { name: this.name })}
       @click=${() => this.dispatchEvent(new CustomEvent('cover-tap', { bubbles: true, composed: true }))}></button>` : nothing;
     if (this.state === 'safe') return html`${this.renderStopped('shield', t('widget.safe'))}${cover}`;
     if (this.state === 'crashed') return html`${this.renderStopped('error', t('widget.crashed'))}${cover}`;

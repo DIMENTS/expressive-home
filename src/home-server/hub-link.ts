@@ -159,6 +159,11 @@ export function createHubLink(deps: HubLinkDeps) {
       if (!client.readWeather) throw Object.assign(new Error('No weather'), { statusCode: 404 });
       return client.readWeather();
     },
+    /** Whether an app is on the hub; false while there is no connection. */
+    async appInstalled(app: string): Promise<boolean> {
+      const open = client && route !== null ? client : null;
+      return open?.appInstalled ? open.appInstalled(app).catch(() => false) : false;
+    },
     /** A report of Homey Energy for the period that holds now, in the time zone of the hub. */
     async readEnergy(period: EnergyPeriod, timeZone: string): Promise<unknown> {
       const client = connected();

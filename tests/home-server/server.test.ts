@@ -1,3 +1,4 @@
+import type { CalendarsRead } from '../../src/home-server/calendars';
 import { createHash, randomBytes } from 'node:crypto';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -870,4 +871,36 @@ test('one report is kept per period, the one of now: what was read of yesterday 
   at = Date.UTC(2026, 10, 25, 23, 58);
   await as('GET', '/api/energy?period=day');
   expect(s.hub.readEnergy).toHaveBeenCalledTimes(3);
+});
+
+test('the calendars come to every paired device, as the page reads them, and never with a link', async () => {
+  const read = vi.fn((): CalendarsRead => ({
+    timeZone: 'Europe/Amsterdam',
+    calendars: [
+      { id: 'c-1', name: 'Gezin', colour: 1, source: 'link', updatedAt: 5, problem: null, events: [{ title: 'Tandarts', location: 'Dorpsstraat 12', start: 10, end: 20 }, { title: 'Oud papier', startDate: '2026-11-30', endDate: '2026-12-01' }] },
+      { id: 'app:no.runely.calendar:Sport', name: 'Sport', colour: 3, source: 'app', updatedAt: null, problem: 'unreachable', events: [] },
+    ],
+  }));
+  const s = await setup({ calendars: { read } });
+  expect((await s.call('GET', '/api/calendar')).status).toBe(401);
+  const { as } = await s.paired('use');
+  const answer = await as('GET', '/api/calendar');
+  expect(answer.status).toBe(200);
+  expect(answer.body).toEqual({
+    calendar: {
+      timeZone: 'Europe/Amsterdam',
+      calendars: [
+        { id: 'c-1', name: 'Gezin', colour: 1, source: 'link', updatedAt: 5, problem: null },
+        { id: 'app:no.runely.calendar:Sport', name: 'Sport', colour: 3, source: 'app', updatedAt: null, problem: 'unreachable' },
+      ],
+      events: [
+        { calendar: 'c-1', title: 'Tandarts', location: 'Dorpsstraat 12', start: 10, end: 20 },
+        { calendar: 'c-1', title: 'Oud papier', location: null, startDate: '2026-11-30', endDate: '2026-12-01' },
+      ],
+    },
+  });
+  // without the calendars of the app: there are none on this hub
+  const without = await setup();
+  const away = await without.paired('use');
+  expect((await away.as('GET', '/api/calendar')).status).toBe(404);
 });

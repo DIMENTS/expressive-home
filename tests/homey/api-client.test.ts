@@ -22,6 +22,7 @@ function fakeLib(options: { sessionError?: Error; controlError?: Error; flowsErr
     system = { getInfo: async () => { if (options.systemError) throw options.systemError; return options.systemInfo ?? {}; } };
     flow = { getFlows: async () => { if (options.flowsGate) await options.flowsGate; if (state.flowsGateFor) await state.flowsGateFor(this.index); if (options.flowsError) throw options.flowsError; return { f1: { id: 'f1', name: 'Alles uit' } }; }, getAdvancedFlows: async () => ({}), triggerFlow: async (a: unknown) => { calls.push(['flow', a]); }, triggerAdvancedFlow: async (a: unknown) => { calls.push(['advanced', a]); } };
     weather = { getWeather: async () => { calls.push(['weather', 'getWeather']); return { temperature: 12 }; } };
+    apps = { getApp: async ({ id }: { id: string }) => { calls.push(['app', id]); if (id !== 'no.runely.calendar') throw Object.assign(new Error('Not found'), { statusCode: 404 }); return { id, enabled: true }; } };
     energy = { getReportDay: async (args: unknown) => { calls.push(['energy', args]); return { items: [] }; }, getReportWeek: async (args: unknown) => { calls.push(['energy', args]); return { week: true }; }, getReportMonth: async (args: unknown) => { calls.push(['energy', args]); return { month: true }; }, deleteReports: async () => { calls.push(['energy', 'delete']); } };
     async subscribe(uri: string, handlers: { onEvent(event: string, data: unknown): void }) { calls.push(['subscribe', uri]); handlers.onEvent('report.update', {}); return { unsubscribe: () => { calls.push(['unsubscribe', uri]); } }; }
     insights = {
@@ -921,4 +922,14 @@ test('the weather and a report of Homey Energy are read as the hub gives them, f
   expect((calls as [string, unknown][]).filter(([name]) => name === 'energy').map(([, args]) => args)).toEqual([{ date: '2026-11-26' }, { isoWeek: '2026-W48' }, { yearMonth: '2026-11' }]);
   client.disconnect();
   await expect(client.readWeather!()).rejects.toThrow();
+});
+
+test('whether an app is on the hub is asked of the hub itself: one that is not there is no error', async () => {
+  const { lib, calls } = fakeLib();
+  const client = createHomeyApiClient(lib, settings, deps(localOk));
+  await client.connect();
+  expect([await client.appInstalled!('no.runely.calendar'), await client.appInstalled!('com.example.none')]).toEqual([true, false]);
+  expect((calls as [string, unknown][]).filter(([name]) => name === 'app')).toEqual([['app', 'no.runely.calendar'], ['app', 'com.example.none']]);
+  client.disconnect();
+  expect(await client.appInstalled!('no.runely.calendar')).toBe(false);
 });

@@ -63,6 +63,22 @@ test('a device that may only use: what the house shows, its own roominess and hi
   expect(looks).toEqual([{ helder: true }]);
 });
 
+const helderSwitch = (panel: MhThemePanel) => ([...panel.shadowRoot!.querySelectorAll('mh-switch')] as (HTMLElement & { label: string; checked: boolean })[]).find((s) => s.label === 'Helder: hoog contrast');
+
+test('high contrast can be switched on and off on every device: also when it was switched on while the device could only use', async () => {
+  for (const role of ['edit', 'own', 'use'] as const) {
+    for (const on of [true, false]) {
+      const panel = await open(look(role, { helder: on }));
+      const toggle = helderSwitch(panel);
+      expect(toggle?.checked, `${role}, ${on ? 'on' : 'off'}`).toBe(on);
+      const looks = record(panel, 'device-look');
+      change(toggle!, { checked: !on });
+      expect(looks, `${role}, ${on ? 'on' : 'off'}`).toEqual([{ helder: !on }]);
+      panel.remove();
+    }
+  }
+});
+
 test('a device that may only use, with its own choice from before the update: it says so, and offers to follow the house', async () => {
   const panel = await open(look('use', { fromBefore: true, followStyle: false, followMode: false, seed: '#a6422a', mode: 'dark' }));
   expect(panel.shadowRoot!.textContent).toContain('Eigen keuze van vóór de update: Rustig, donker.');

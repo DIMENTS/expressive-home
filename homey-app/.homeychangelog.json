@@ -1,4 +1,8 @@
 {
+  "1.7.1": {
+    "en": "Clear (high contrast) can now be switched on and off on every device: the switch is in Theme on every device. A device that switched it on and was then allowed to edit could not switch it off again.",
+    "nl": "Helder (hoog contrast) zet je nu op elk apparaat aan en uit: de schakelaar staat in Thema op elk apparaat. Een apparaat dat Helder aanzette en daarna mocht bewerken, kreeg het niet meer uit."
+  },
   "1.7.0": {
     "en": "Widgets of other apps and the calendar now also work on a phone paired for away from home: the widgets through the Homey cloud, the calendar with only the titles and times of appointments. A device away from home can no longer put a widget of an app on a dashboard. On a phone, the times in the calendar no longer stand over the titles.",
     "nl": "Widgets van andere apps en de Agenda werken nu ook op een telefoon die voor onderweg gekoppeld is: de widgets via de Homey-cloud, de Agenda met alleen de titels en tijden van afspraken. Een apparaat van buiten zet geen widget van een app meer op een dashboard. Op de telefoon staan de tijden in de Agenda niet meer over de titels."

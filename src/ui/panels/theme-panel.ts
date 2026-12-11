@@ -63,8 +63,9 @@ const fileNameOf = (name: string): string => `${name.normalize('NFKD').replace(/
 /**
  * The theme panel. On a device that may edit: the style, base colour, light or dark and roominess, for this device or
  * for the whole house, the simple editor, sharing and themes of others. On a device that may only use: what the house
- * shows, its own roominess and high contrast. In a browser with its own key and in the example house: all of it, for
- * this browser. It decides nothing itself: every choice is reported, and what is chosen comes back through `look`.
+ * shows and its own roominess. In a browser with its own key and in the example house: all of it, for this browser.
+ * High contrast is on every device, for that device only. It decides nothing itself: every choice is reported, and
+ * what is chosen comes back through `look`.
  */
 export class MhThemePanel extends LitElement {
   static override properties = {
@@ -262,6 +263,7 @@ export class MhThemePanel extends LitElement {
             @change=${(e: CustomEvent<{ value: string }>) => { e.stopPropagation(); if (e.detail.value === 'auto' || e.detail.value === 'sun') this.choose({ mode: e.detail.value }); }}></mh-choice-group></div>` : nothing}
         ${choice.mode === 'sun' && this.sunDark === null ? html`<p class="help">${t('theme.mode.sunUnknown')}</p>` : nothing}</section>
       ${this.renderDensity()}
+      ${this.renderHelder()}
       ${role === 'edit' ? this.renderForWho() : nothing}
       <div class="actions">
         <mh-button variant="tonal" block @click=${() => this.startAdjust()}><mh-icon name="tune"></mh-icon>${t('theme.adjust')}</mh-button>
@@ -281,6 +283,13 @@ export class MhThemePanel extends LitElement {
     return html`<section><h3>${t('theme.density')}</h3>
       <mh-choice-group label=${t('theme.density')} .options=${densities(t)} .value=${this.density}
         @change=${(e: CustomEvent<{ value: string }>) => { e.stopPropagation(); this.emit('density', { density: e.detail.value as Density }); }}></mh-choice-group></section>`;
+  }
+
+  /** High contrast, on this device only: every device may switch it on and off, whatever it may do with the house. */
+  private renderHelder() {
+    const t = this.t;
+    return html`<div class="rows"><div class="row"><mh-icon name="contrast"></mh-icon><span class="label">${t('theme.helder')}<small>${t('theme.helderHelp')}</small></span>
+      <mh-switch label=${t('theme.helder')} ?checked=${this.look.device.helder} @change=${(e: CustomEvent<{ checked: boolean }>) => { e.stopPropagation(); this.emit('device-look', { helder: e.detail.checked }); }}></mh-switch></div></div>`;
   }
 
   private renderForWho() {
@@ -326,8 +335,7 @@ export class MhThemePanel extends LitElement {
         <mh-look-picker disabled label=${t('theme.style')} .options=${[this.option(file)]} .value=${file.id}></mh-look-picker>
         ${house && !device.fromBefore ? html`<p class="line">${lookWords(house.theme, house.mode, themes, t)}</p>` : nothing}</section>
       ${this.renderDensity()}
-      <div class="rows"><div class="row"><mh-icon name="contrast"></mh-icon><span class="label">${t('theme.helder')}<small>${t('theme.helderHelp')}</small></span>
-        <mh-switch label=${t('theme.helder')} ?checked=${device.helder} @change=${(e: CustomEvent<{ checked: boolean }>) => { e.stopPropagation(); this.emit('device-look', { helder: e.detail.checked }); }}></mh-switch></div></div>
+      ${this.renderHelder()}
     </div>`;
   }
 

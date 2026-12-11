@@ -158,6 +158,26 @@ test('the right of a device changes while its page is open', async ({ browser })
   await d.context.close();
 });
 
+test('high contrast switched on while the device could only use can be switched off after it may edit', async ({ browser }) => {
+  const d = await device(browser);
+  await pair(d.page, 'use', 'Tablet');
+  const look = () => d.page.evaluate(() => document.documentElement.dataset['look']);
+  const helder = d.page.getByRole('switch', { name: 'Helder: hoog contrast' });
+  await d.page.getByRole('button', { name: 'Thema', exact: true }).click();
+  await helder.click();
+  await expect.poll(look).toBe('helder');
+  await d.page.keyboard.press('Escape');
+  await hand('role', { name: 'Tablet', role: 'edit' });
+  await expect(d.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' })).toBeVisible();
+  await d.page.getByRole('button', { name: 'Thema', exact: true }).click();
+  await expect(helder).toHaveAttribute('aria-checked', 'true');
+  await helder.click();
+  await expect.poll(look).toBe('rustig');
+  expect(d.problems).toEqual([]);
+  expect(await d.violations()).toEqual([]);
+  await d.context.close();
+});
+
 test('the dashboards are the same on every device, at once', async ({ browser }) => {
   const laptop = await device(browser);
   const tablet = await device(browser);

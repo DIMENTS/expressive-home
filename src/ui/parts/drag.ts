@@ -5,12 +5,17 @@ import { themePixels } from '../theme-pixels';
 
 export type DropResult =
   | { kind: 'tile'; tileId: string; toSectionId: string; index: number }
-  | { kind: 'section'; sectionId: string; column: Column; index: number };
+  | { kind: 'section'; sectionId: string; column: Column; index: number }
+  | { kind: 'section-flow'; sectionId: string; index: number };
 
 /** What is being dragged on: the dashboard. Places are in page coordinates. */
 export interface DragHost {
-  /** The sections with their place and their tiles (in a grid unless they say otherwise), and the columns with their sections. */
-  measure(): { sections: { id: string; rect: Slot; tiles: Slot[]; layout?: 'grid' | 'column' }[]; columns: { column: Column; rect: Slot; sections: Slot[] }[] };
+  /** The sections with their place and their tiles (in a grid unless they say otherwise), and the columns or flowing grid with their sections. */
+  measure(): {
+    sections: { id: string; rect: Slot; tiles: Slot[]; layout?: 'grid' | 'column' }[];
+    columns: { column: Column; rect: Slot; sections: Slot[] }[];
+    flowGrid?: { rect: Slot; sections: Slot[] };
+  };
   /** Shows the empty place where it would land; null: nowhere any more. */
   preview(target: DropResult | null): void;
   /** The floating copy, at the place of what was picked up; it is moved through --_dx and --_dy and removed at the end. */
@@ -36,6 +41,7 @@ function itemAt(event: PointerEvent): { item: Item; grip: boolean } | null {
   let grip = false;
   for (const node of event.composedPath()) {
     if (!(node instanceof HTMLElement)) continue;
+    if (node.hasAttribute('data-resize')) return null;
     if (node.hasAttribute('data-grip')) grip = true;
     if (node.dataset['tileId'] !== undefined) return { item: { kind: 'tile', id: node.dataset['tileId'] }, grip };
     if (node.dataset['sectionId'] !== undefined) return grip ? { item: { kind: 'section', id: node.dataset['sectionId'] }, grip } : null;
@@ -57,12 +63,16 @@ export function attachDrag(root: HTMLElement, host: DragHost, onDrop: (result: D
 
   /** Where the item would land; undefined when it is not there any more. Between two sections the last place stays. */
   function targetAt(item: Item, point: Point): DropResult | null | undefined {
-    const { sections, columns } = host.measure();
+    const { sections, columns, flowGrid } = host.measure();
     if (item.kind === 'tile') {
       if (!sections.some((s) => s.tiles.some((tile) => tile.id === item.id))) return undefined;
       const section = sectionAt(sections, point);
       if (!section) return target;
       return { kind: 'tile', tileId: item.id, toSectionId: section.id, index: dropIndex(section.tiles.filter((tile) => tile.id !== item.id), point, section.layout ?? 'grid') };
+    }
+    if (flowGrid) {
+      if (!flowGrid.sections.some((s) => s.id === item.id)) return undefined;
+      return { kind: 'section-flow', sectionId: item.id, index: dropIndex(flowGrid.sections.filter((s) => s.id !== item.id), point, 'grid') };
     }
     if (!columns.some((c) => c.sections.some((s) => s.id === item.id))) return undefined;
     const column = columnAt(columns, point);

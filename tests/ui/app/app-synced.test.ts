@@ -24,9 +24,10 @@ async function start(role: 'use' | 'edit') {
     configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'de-sleutel' }), mayArrange: () => role === 'edit', knownRole: () => role, widgets, sendLooks,
     onLooks: () => {}, onLooksRefused: () => {}, onLooksTooBig: () => {}, onConflict: (l: () => void) => { conflict = l; }, onUnsaved: (l: () => void) => { unsaved = l; }, onUnpaired: (l: typeof unpaired) => { unpaired = l; }, onRefused: () => {},
     mismatch: () => null, up: () => true, unpair: async () => {}, flush: () => {}, link: { on: () => () => {}, rest: () => {} },
-    can: () => ['app-widgets', 'calendar'], onCan: vi.fn(() => () => {}), appPage: vi.fn(() => 'https://hub.example/app/a/widgets/w/index.html'),
+    can: () => ['app-widgets', 'calendar', 'people'], onCan: vi.fn(() => () => {}), appPage: vi.fn(() => 'https://hub.example/app/a/widgets/w/index.html'),
     appRow: vi.fn(async () => undefined), appApi: vi.fn(async () => ({ status: 200, body: 1 })), live: vi.fn(() => ({ changed: () => {}, stop: () => {} })),
     readCalendar: vi.fn(async () => ({ timeZone: 'UTC', calendars: [], events: [] })),
+    readPeople: vi.fn(async () => [{ id: 'away:1', name: 'Sanne', state: 'away' }]),
   } as unknown as Synced;
   const reload = vi.fn();
   vi.stubGlobal('location', { ...window.location, reload, hash: '', href: 'http://localhost/' });
@@ -37,7 +38,7 @@ async function start(role: 'use' | 'edit') {
   };
   document.body.append(app);
   await settle(app);
-  return { app, conflict: () => conflict(), unsaved: () => unsaved(), unpaired: () => unpaired('hub'), reload, widgets, synced };
+  return { app, conflict: () => conflict(), unsaved: () => unsaved(), unpaired: () => unpaired('hub'), reload, widgets, synced, hub };
 }
 
 const snackbar = (app: MhApp): string => app.shadowRoot!.querySelector('mh-snackbar')?.shadowRoot?.textContent ?? '';
@@ -129,7 +130,7 @@ test('unpairing from the settings takes the page off the hub, then it starts ane
 test('what the hub will never take is said for what it is; breaking the pairing here starts the page anew without a word', async () => {
   const { fakeHub, memoryConfig, HOMEY_ID } = await import('../../helpers/fake-hub');
   const hub = fakeHub();
-  let refused: (why: 'too-big' | 'format' | 'bad') => void = () => {};
+  let refused: (why: 'too-big' | 'format' | 'bad' | 'at-home') => void = () => {};
   let unpaired: (by: 'hub' | 'here') => void = () => {};
   const synced = {
     configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'de-sleutel' }), mayArrange: () => true, knownRole: () => 'edit', widgets: { list: () => [], change: async () => 'ok', subscribe: () => () => {} }, sendLooks: () => {},
@@ -151,6 +152,9 @@ test('what the hub will never take is said for what it is; breaking the pairing 
   refused('too-big');
   await settle(app);
   expect(snackbar(app)).toContain('Te groot om via de cloud te bewaren.');
+  refused('at-home');
+  await settle(app);
+  expect(snackbar(app)).toContain('Wie is thuis, Logic die variabelen aanpast en widgets van apps zet je thuis neer.');
   unpaired('here');
   expect(reload).toHaveBeenCalledOnce();
   expect(window.sessionStorage.getItem('dashboard.away.gone')).toBeNull();
@@ -178,4 +182,18 @@ test('the widgets of apps and the calendar of a paired page come through the doo
   stopCalendar();
   expect(s.synced.readCalendar).toHaveBeenCalled();
   expect(widgets.calendar.get().value).toEqual({ timeZone: 'UTC', calendars: [], events: [] });
+});
+
+test('who is home on a paired page comes with the key when it may, else through the door; moods, Logic and the timeline only at home', async () => {
+  const s = await start('use');
+  const widgets = (s.app as unknown as { ctx: { widgets: Required<import('../../../src/ui/app/context').WidgetContext> } }).ctx.widgets;
+  const refused = () => Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  for (const read of [s.hub.readPeople, s.hub.readMoods, s.hub.readVariables, s.hub.readTimeline]) read.mockRejectedValue(refused());
+  const stops = [widgets.people, widgets.moods, widgets.variables, widgets.timeline].map((source) => source.listen(() => {}));
+  await settle(s.app);
+  for (const stop of stops) stop();
+  expect(s.hub.readPeople).toHaveBeenCalled();
+  expect(s.synced.readPeople).toHaveBeenCalledOnce();
+  expect(widgets.people.get()).toMatchObject({ value: [{ id: 'away:1', name: 'Sanne', present: false }], error: null });
+  expect([widgets.moods.get().error, widgets.variables.get().error, widgets.timeline.get().error]).toEqual(['home-only', 'home-only', 'home-only']);
 });

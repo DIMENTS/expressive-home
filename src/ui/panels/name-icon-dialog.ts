@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { t as dutch, type Translate } from '../../i18n';
-import { LIMITS } from '../../layout/types';
+import { LIMITS, type BoardArrangement } from '../../layout/types';
 import type { IconName } from '../icons/icons';
 import { sharedStyles } from '../parts/shared-styles';
 import '../parts/button';
@@ -10,14 +10,26 @@ import '../parts/dialog';
 import '../parts/icon-picker';
 import '../parts/text-field';
 
+type ArrangementChoice = 'standard' | 'grid' | 'panel';
+
 /** What the dialog shows besides the fields themselves. */
-interface Shown { heading: string; text: string; confirmLabel: string; namePlaceholder: string; autoIcon: IconName | null; kindChoice: 'none' | 'section'; heroTaken: boolean }
+interface Shown {
+  heading: string;
+  text: string;
+  confirmLabel: string;
+  namePlaceholder: string;
+  autoIcon: IconName | null;
+  kindChoice: 'none' | 'section';
+  heroTaken: boolean;
+  chooseArrangement: boolean;
+}
 
 /**
  * A dialog that asks for a name and an icon: to add or rename a section, and
- * for a dashboard. With `kindChoice` "section" it first asks for an own section or the hero. Reports `confirm`
- * { kind, name, icon } (an empty name or the automatic icon is null) or `cancel`. While it fades out it keeps what it
- * showed, whatever its properties become.
+ * for a dashboard. With `kindChoice` "section" it first asks for an own section or the hero.
+ * With `chooseArrangement` it also lets a new dashboard pick Standard, Grid or Panel.
+ * Reports `confirm` { kind, name, icon, arrangement? } (an empty name or the automatic icon is null) or `cancel`.
+ * While it fades out it keeps what it showed, whatever its properties become.
  */
 export class MhNameIconDialog extends LitElement {
   static override properties = {
@@ -31,6 +43,7 @@ export class MhNameIconDialog extends LitElement {
     autoIcon: { attribute: false },
     kindChoice: { type: String },
     heroTaken: { type: Boolean },
+    chooseArrangement: { type: Boolean },
     t: { attribute: false },
     draft: { state: true },
   };
@@ -48,9 +61,11 @@ export class MhNameIconDialog extends LitElement {
   declare kindChoice: 'none' | 'section';
   /** There is already a hero on this dashboard. */
   declare heroTaken: boolean;
+  /** True when creating a new dashboard: offers Standard, Grid or Panel layout choice. */
+  declare chooseArrangement: boolean;
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
-  declare draft: { kind: 'own' | 'hero'; name: string; icon: string | null };
+  declare draft: { kind: 'own' | 'hero'; name: string; icon: string | null; arrangement: ArrangementChoice };
   /** As it was when it was last open. */
   private shown!: Shown;
   /** How often it opened: every time begins with a fresh library of icons. */
@@ -68,8 +83,9 @@ export class MhNameIconDialog extends LitElement {
     this.autoIcon = null;
     this.kindChoice = 'none';
     this.heroTaken = false;
+    this.chooseArrangement = false;
     this.t = dutch;
-    this.draft = { kind: 'own', name: '', icon: null };
+    this.draft = { kind: 'own', name: '', icon: null, arrangement: 'standard' };
   }
 
   static override styles = [sharedStyles, css`
@@ -84,16 +100,23 @@ export class MhNameIconDialog extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (!this.open && this.opened > 0) return;
-    const { heading, text, confirmLabel, namePlaceholder, autoIcon, kindChoice, heroTaken } = this;
-    this.shown = { heading, text, confirmLabel, namePlaceholder, autoIcon, kindChoice, heroTaken };
+    const { heading, text, confirmLabel, namePlaceholder, autoIcon, kindChoice, heroTaken, chooseArrangement } = this;
+    this.shown = { heading, text, confirmLabel, namePlaceholder, autoIcon, kindChoice, heroTaken, chooseArrangement };
     if (!this.open || !changed.has('open')) return;
-    this.draft = { kind: 'own', name: this.name, icon: this.icon };
+    this.draft = { kind: 'own', name: this.name, icon: this.icon, arrangement: 'standard' };
     this.opened += 1;
+  }
+
+  private chosenArrangement(): BoardArrangement | null {
+    if (this.draft.arrangement === 'grid') return { kind: 'grid', columns: 3 };
+    if (this.draft.arrangement === 'panel') return { kind: 'panel' };
+    return null;
   }
 
   private confirm(): void {
     const { kind, name, icon } = this.draft;
-    const detail = kind === 'hero' ? { kind, name: null, icon: null } : { kind, name: name.trim() === '' ? null : name.trim(), icon };
+    const base = kind === 'hero' ? { kind, name: null, icon: null } : { kind, name: name.trim() === '' ? null : name.trim(), icon };
+    const detail = this.shown.chooseArrangement ? { ...base, arrangement: this.chosenArrangement() } : base;
     this.dispatchEvent(new CustomEvent('confirm', { detail, bubbles: true, composed: true }));
   }
 
@@ -111,6 +134,17 @@ export class MhNameIconDialog extends LitElement {
       ${shown.heroTaken ? html`<p class="note">${t('section.dialog.heroTaken')}</p>` : nothing}`;
   }
 
+  private renderArrangement(shown: Shown) {
+    const { t } = this;
+    if (!shown.chooseArrangement) return nothing;
+    return html`<div class="icons"><h3>${t('boardLayout.kind')}</h3>
+      <mh-choice-group label=${t('boardLayout.kind')} .value=${this.draft.arrangement} .options=${[
+        { id: 'standard', label: t('boardLayout.standard'), icon: 'dashboard' as const },
+        { id: 'grid', label: t('boardLayout.grid'), icon: 'grid_view' as const },
+        { id: 'panel', label: t('boardLayout.panel'), icon: 'fit_width' as const },
+      ]} @change=${(e: CustomEvent<{ value: ArrangementChoice }>) => { e.stopPropagation(); this.draft = { ...this.draft, arrangement: e.detail.value }; }}></mh-choice-group></div>`;
+  }
+
   private renderForm(shown: Shown) {
     const { t, draft } = this;
     const own = draft.kind === 'own';
@@ -121,6 +155,7 @@ export class MhNameIconDialog extends LitElement {
         @submit=${(e: Event) => { e.stopPropagation(); this.confirm(); }}></mh-text-field>
       ${own && this.opened > 0 ? html`<div class="icons"><h3>${t('section.dialog.icon')}</h3><div class="scroll">${keyed(this.opened, html`<mh-icon-picker .t=${t} .value=${draft.icon} .auto=${shown.autoIcon}
         @change=${(e: CustomEvent<{ icon: string | null }>) => { e.stopPropagation(); this.draft = { ...this.draft, icon: e.detail.icon }; }}></mh-icon-picker>`)}</div></div>` : nothing}
+      ${this.renderArrangement(shown)}
       ${shown.text ? html`<p>${shown.text}</p>` : nothing}
     </div>`;
   }

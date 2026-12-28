@@ -25,7 +25,8 @@ export const KEY_SAVE_EVERY_MS = 2000;
 /** A page with a key: the revision of the hub that the copy here is of, and whether something of it is not on the hub yet. */
 export const AWAY_STATE_KEY = 'dashboard.away.state';
 /** Why the hub will never take a change as it is: too big to keep, another shape of the documents, or not a change it can read. */
-export type Refusal = 'too-big' | 'format' | 'bad';
+/** Why the hub will not take a change: too big, of another shape, not readable, or something only placed at home. */
+export type Refusal = 'too-big' | 'format' | 'bad' | 'at-home';
 /** Who ended the pairing of a page with a key: the owner on the hub, or this page itself. */
 export type Unpaired = 'hub' | 'here';
 /** Saving or reading did not work: how long until it is tried again, when the live stream does not come back earlier. */
@@ -92,6 +93,14 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
   const saveEvery = keyed ? KEY_SAVE_EVERY_MS : SAVE_EVERY_MS;
   /** A page with a key: the app on the hub knows this device. */
   let linked = false;
+  /** Camera access starts fail-closed until the hub confirms it in session, hello or access. */
+  let cameras = false;
+  const cameraListeners = new Set<(allowed: boolean) => void>();
+  const setCameras = (next: boolean): void => {
+    if (next === cameras) return;
+    cameras = next;
+    for (const listener of [...cameraListeners]) listener(next);
+  };
   /** The last version of the hub that what is shown here was made from. */
   let base = nothing();
   /** What is shown here. */
@@ -221,11 +230,13 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     }
     const device = isRecord(session['device']) ? session['device'] : null;
     if (session['paired'] !== true || !device) {
+      setCameras(false);
       remember(null);
       return none;
     }
     role = device['role'] === 'edit' ? 'edit' : 'use';
     roleKnown = true;
+    setCameras(device['cameras'] === true);
     const homeyId = typeof session['homeyId'] === 'string' ? session['homeyId'] : null;
     remember(homeyId ?? '');
     return { homeyId, localAddress: null, apiKey: PAIRED };
@@ -323,6 +334,12 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
         mayOnlyUse();
         return true;
       }
+      // something that is only placed at home: what the hub has comes back, and this device may still arrange
+      if (status === 403 && error instanceof RequestError && isRecord(error.body) && error.body['error'] === 'at-home') {
+        takeOver(base);
+        refusedWhy('at-home');
+        return true;
+      }
       // a page with a key: what the hub will never take is said for what it is, not promised for later
       const why: Refusal | null = keyed ? (status === 413 ? 'too-big' : status === 412 ? 'format' : status === 400 ? 'bad' : null) : null;
       if (why !== null) {
@@ -417,17 +434,20 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     news = Math.max(news, revision);
     void work();
   });
-  link.on('open', ({ revision, role: now }) => {
+  link.on('open', ({ revision, role: now, cameras: allowed }) => {
     if (!paired()) return;
     heard = revision;
     anew = true;
     if (now !== null) become(now);
+    if (typeof allowed === 'boolean') setCameras(allowed);
     stopWaiting();
     void work();
   });
   link.on('role', (now) => { if (paired()) become(now); });
+  link.on('access', ({ cameras: allowed }) => { if (paired()) setCameras(allowed); });
   // a page with a key taken away on the hub: the copy here stays, as its own
   link.on('unpaired', () => {
+    setCameras(false);
     if (!keyed || !linked) return;
     linked = false;
     options.key?.forgetPairing();
@@ -577,6 +597,13 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     onChanged(listener: () => void): () => void {
       changed = listener;
       return () => { changed = () => {}; };
+    },
+    /** Whether this paired device may currently view cameras through the hub. */
+    canViewCameras: (): boolean => cameras,
+    /** Listens to live camera access changes from the hub. */
+    onCameras(listener: (allowed: boolean) => void): () => void {
+      cameraListeners.add(listener);
+      return () => { cameraListeners.delete(listener); };
     },
     /** What this device saved last was refused, because another device saved something else first. */
     onConflict(listener: () => void): void { conflict = listener; },

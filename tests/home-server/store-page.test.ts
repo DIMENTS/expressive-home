@@ -71,7 +71,7 @@ test('the text ends with what it runs on', () => {
   expect(readme.nl.trim().endsWith('Voor Homey Pro.')).toBe(true);
 });
 
-test('the text says what goes through the cloud for a device away from home: the dashboards, what the widgets of apps show and titles and times', () => {
-  expect(readme.en).toContain('your dashboards (their arrangement, themes and widgets), what the widgets of your apps show and the titles and times of your appointments go through the Homey cloud');
-  expect(readme.nl).toContain("je dashboards (indeling, thema's en widgets), wat de widgets van je apps tonen en de titels en tijden van je afspraken via de Homey-cloud");
+test('the text says what goes through the cloud for a device away from home: the dashboards, what the widgets of apps show, titles and times, and who’s home by name', () => {
+  expect(readme.en).toContain('your dashboards (their arrangement, themes and widgets), what the widgets of your apps show, the titles and times of your appointments and who’s home (names only) go through the Homey cloud');
+  expect(readme.nl).toContain("je dashboards (indeling, thema's en widgets), wat de widgets van je apps tonen, de titels en tijden van je afspraken en wie er thuis is (alleen namen) via de Homey-cloud");
 });

@@ -3,13 +3,13 @@ import { contentSecurityPolicy } from '../../tools/csp.mjs';
 
 test('the build policy allows only our own origin and the two hub addresses', () => {
   const p = contentSecurityPolicy('build');
-  for (const part of ["default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+  for (const part of ["default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:;", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
     'https://*.homey.homeylocal.com', 'wss://*.homey.homeylocal.com', 'https://*.connect.athom.com', 'wss://*.connect.athom.com']) expect(p).toContain(part);
   expect(p).not.toMatch(/unsafe-eval|unsafe-inline|\*\s|http:/);
 });
 test('the dev policy only adds what the dev server needs', () => {
   const d = contentSecurityPolicy('dev');
-  expect(d).toContain('ws://localhost:5273'); expect(d).toContain("style-src 'self' 'unsafe-inline'"); expect(d).not.toContain('unsafe-eval');
+  expect(d).toContain('ws://localhost:5273'); expect(d).toContain("style-src 'self' 'unsafe-inline'"); expect(d).toContain("img-src 'self' data: blob:;"); expect(d).not.toContain('unsafe-eval');
 });
 test('connections are limited to our own origin and the hub, in both policies', () => {
   const connect = (policy: string) => policy.split(';').map((d) => d.trim()).find((d) => d.startsWith('connect-src '));
@@ -26,6 +26,8 @@ test('the page that the app on the hub serves may only talk to that app', () => 
   const policy = contentSecurityPolicy('homey');
   expect(policy).toContain("connect-src 'self';");
   expect(policy).toContain("script-src 'self';");
+  expect(policy).toContain("img-src 'self' data:;");
+  expect(policy).not.toContain('blob:');
   expect(policy).not.toContain('homeylocal');
   expect(policy).not.toContain('athom');
 });

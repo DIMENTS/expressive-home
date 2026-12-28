@@ -18,6 +18,7 @@ import type { MhRooms } from '../../../src/ui/screens/rooms-screen';
 import { deep, deepAll } from '../../helpers/deep';
 import { key, mount, record, settle } from '../../helpers/mount';
 import { fakeContext } from '../../helpers/ui-context';
+import { HOLD_MS } from '../../../src/smart/clock';
 
 // The screen with the rooms, its cards, and a room.
 
@@ -181,4 +182,18 @@ test('the bar shows where one is, also in the menu', async () => {
   const bar = await mount<MhNavBar>('mh-nav-bar', { boards: [boards[1]], activeBoard: ROOMS_ID });
   await settle(bar);
   expect(bar.shadowRoot!.querySelector('.boards .active .name')!.textContent).toBe('Kamers');
+});
+
+test('an alarm of a limit of a tile is told on the card of its room, and goes a minute after the value came back', async () => {
+  vi.useFakeTimers();
+  const s = await screen();
+  s.smart.watch({ tiles: [{ spec: { kind: 'sensor', id: 't-limit', deviceId: 'bedroom-climate', size: 'single', capabilityId: 'measure_temperature', showCapabilityTitle: false, limits: { measure_temperature: { alarm: { below: 16 } } } }, sectionId: 'own:a' }], sections: [] });
+  await s.set('bedroom-climate', 'measure_temperature', 15);
+  expect(s.card('Slaapkamer').shadowRoot!.querySelector('.fact.danger')?.textContent!.trim()).toBe('Temperatuur onder 16 °C');
+  expect(s.card('Woonkamer').shadowRoot!.querySelector('.fact.danger')).toBeNull();
+  await s.set('bedroom-climate', 'measure_temperature', 17);
+  expect(s.card('Slaapkamer').shadowRoot!.querySelector('.fact.danger')).not.toBeNull();
+  vi.advanceTimersByTime(HOLD_MS);
+  for (const el of s.cards()) await settle(el as never);
+  expect(s.card('Slaapkamer').shadowRoot!.querySelector('.fact.danger')).toBeNull();
 });

@@ -1,6 +1,6 @@
 import { buttonsIn } from './buttons';
 import type {
-  Capability, CapabilityType, CapabilityValue, Device, Flow, HomeySnapshot, RawHomey, Zone,
+  Capability, CapabilityType, CapabilityValue, Device, DeviceImage, Flow, HomeySnapshot, RawHomey, Zone,
 } from './types';
 
 type Obj = Record<string, unknown>;
@@ -43,6 +43,25 @@ function toCapability(id: string, raw: Obj): Capability {
   };
 }
 
+/** Maps raw device image entries without leaking raw URLs or owner URIs. */
+export function toDeviceImages(raw: unknown): DeviceImage[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const images: DeviceImage[] = [];
+  for (const entry of raw) {
+    const item = obj(entry);
+    const nested = obj(item['imageObj']);
+    const id = str(item['id']) ?? str(nested['id']);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const title = str(item['title']) ?? id;
+    const type = str(item['type']);
+    const lastUpdated = str(nested['lastUpdated']) ?? str(item['lastUpdated']);
+    images.push({ id, title, ...(type ? { type } : {}), lastUpdated });
+  }
+  return images;
+}
+
 export function toDevice(raw: unknown): Device {
   const r = obj(raw);
   const caps = obj(r['capabilitiesObj']);
@@ -56,6 +75,7 @@ export function toDevice(raw: unknown): Device {
     capabilities[id] = toCapability(id, obj(meta));
   }
   const energy = obj(r['energyObj']);
+  const images = toDeviceImages(r['images']);
   return {
     id: str(r['id']) ?? '',
     name: str(r['name']) ?? '',
@@ -71,6 +91,7 @@ export function toDevice(raw: unknown): Device {
       // only when set, so a device without them is the same as before
       ...(energy['evCharger'] === true ? { evCharger: true } : {}), ...(energy['electricCar'] === true ? { electricCar: true } : {}),
     },
+    ...(images.length > 0 ? { images } : {}),
   };
 }
 

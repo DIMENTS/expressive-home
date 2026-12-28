@@ -59,16 +59,25 @@ function midnights(start: number, end: number, zone: string | undefined, keep: (
   return found;
 }
 
+/** Every whole quarter of an hour of the zone between two moments. */
+function quarters(start: number, end: number, zone: string | undefined): number[] {
+  const found: number[] = [];
+  for (let at = Math.ceil(start / 60_000) * 60_000; at <= end; at += 60_000) if (partsIn(at, zone).minute % 15 === 0) found.push(at);
+  return found;
+}
+
 /**
- * The times under a chart of a period: Dag every whole six hours, Week the days, Maand the Mondays, Jaar the quarters;
- * and "nu" at the end. A time too close to "nu" goes.
+ * The times under a chart of a period: Uur every whole quarter, Dag every whole six hours, Week the days, Maand the
+ * Mondays, Jaar the quarters; and "nu" at the end. A time too close to "nu" goes.
  */
 export function timesFor(period: HistoryPeriod, start: number, end: number, zone: string | undefined, t: Translate): Tick[] {
   const span = end - start;
   const format = (at: number, options: Intl.DateTimeFormatOptions): string =>
     new Intl.DateTimeFormat(t.locale, { timeZone: zone, ...options }).format(at).replace(/\.$/, '');
   let ticks: Tick[];
-  if (period === 'today' || period === 'last24Hours') {
+  if (period === 'lastHour') {
+    ticks = quarters(start, end, zone).map((at) => ({ at, label: format(at, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }));
+  } else if (period === 'today' || period === 'last24Hours') {
     ticks = wholeHours(start, end, zone, (parts) => parts.hour % 6 === 0).map((at) => ({ at, label: format(at, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }));
   } else if (period === 'last7Days') {
     ticks = midnights(start, end, zone, () => true).map((at) => ({ at, label: format(at, { weekday: 'short' }) }));
@@ -85,4 +94,19 @@ export function readAt(series: HistorySeries, at: number): HistorySeries['points
   let best: HistorySeries['points'][number] | null = null;
   for (const point of series.points) if (!best || Math.abs(point.at - at) < Math.abs(best.at - at)) best = point;
   return best;
+}
+
+/**
+ * At most `most` of the times, where there is little room: the last, and going back each one at least a `most`th of the
+ * width from the one kept after it, so none run into each other, whatever the hour.
+ */
+export function fewerTimes(ticks: readonly Tick[], most: number, start: number, end: number): Tick[] {
+  if (ticks.length === 0 || most < 1) return [];
+  if (end <= start) return ticks.slice(-1);
+  const gap = (end - start) / most;
+  const kept: Tick[] = [ticks.at(-1)!];
+  for (let i = ticks.length - 2; i >= 0 && kept.length < most; i -= 1) {
+    if (kept[0]!.at - ticks[i]!.at >= gap) kept.unshift(ticks[i]!);
+  }
+  return kept;
 }

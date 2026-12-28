@@ -1,7 +1,8 @@
-import { NIGHT_SCREENS, REST_BRIGHTNESS } from '../../wall/screen';
+import { NIGHT_SCREENS, REST_BRIGHTNESS, offAtNight } from '../../wall/screen';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import type { CapRef } from '../../dashboard/types';
 import { t as dutch, type Translate } from '../../i18n';
+import { dateText } from '../../i18n/format';
 import { REST_AFTER, defaultWall, emptyWallHub, type RestAfter, type TankWatch, type WallHub, type WallSettings } from '../../wall/settings';
 import type { IconName } from '../icons/icons';
 import type { TemperatureSource } from '../model/rest-view';
@@ -19,9 +20,10 @@ const NONE = 'none';
 const idOf = (ref: CapRef): string => `${ref.deviceId}/${ref.capabilityId}`;
 
 /**
- * The panel of the wall tablet: whether a rest screen comes and after how long, the night, the two
- * temperatures, and what needs attention. Every choice is reported at once (`change`, with { wall } for what belongs to
- * this device or { hub } for what belongs to its hub); `preview` with { look } asks to have a look.
+ * The panel of the wall tablet: whether a rest screen comes and after how long, the night, the screen, kiosk mode, the
+ * name in the flows, the two temperatures, and what needs attention. Every choice is reported at once (`change`, with
+ * { wall } for what belongs to this device or { hub } for what belongs to its hub); `preview` with { look } asks to have
+ * a look; `try-off` asks for a trial of the screen off.
  */
 export class MhWallPanel extends LitElement {
   static override properties = {
@@ -34,6 +36,10 @@ export class MhWallPanel extends LitElement {
     hasBattery: { type: Boolean },
     served: { type: Boolean },
     fully: { type: Boolean },
+    canOff: { type: Boolean },
+    trying: { type: Boolean },
+    tabletName: { attribute: false },
+    cameras: { type: Boolean },
     canPreview: { attribute: false },
     choosing: { state: true },
   };
@@ -51,6 +57,14 @@ export class MhWallPanel extends LitElement {
   declare served: boolean;
   /** Fully Kiosk lets the page reach the light of the screen. */
   declare fully: boolean;
+  /** A page of the app where Fully Kiosk can switch the screen off and on: the night can switch it off. */
+  declare canOff: boolean;
+  /** A trial of the screen off is under way. */
+  declare trying: boolean;
+  /** What this device is called in the flow cards; null while the app on the hub has not said. */
+  declare tabletName: string | null;
+  /** The house has cameras: the flow cards include the one that shows a camera. */
+  declare cameras: boolean;
   /** Whether there is something to look at: not while the dashboard is being arranged. */
   declare canPreview: boolean;
   /** The temperature whose list is open. */
@@ -67,6 +81,10 @@ export class MhWallPanel extends LitElement {
     this.hasBattery = false;
     this.served = false;
     this.fully = false;
+    this.canOff = false;
+    this.trying = false;
+    this.tabletName = null;
+    this.cameras = false;
     this.canPreview = true;
     this.choosing = null;
   }
@@ -82,7 +100,7 @@ export class MhWallPanel extends LitElement {
     if (changed.has('open') && !this.open) this.choosing = null;
   }
 
-  private emit(type: 'change' | 'preview' | 'close', detail?: unknown): void {
+  private emit(type: 'change' | 'preview' | 'close' | 'try-off', detail?: unknown): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
@@ -131,29 +149,68 @@ export class MhWallPanel extends LitElement {
     </div>${night.on && this.served ? html`<p class="help">${t('wall.flow')}</p>` : nothing}</section>`;
   }
 
-  /** Only where Fully Kiosk lets the page reach the screen. */
+  /** Only where Fully Kiosk lets the page reach the screen; Off only where it can also switch the screen, after a trial. */
   private renderScreen() {
     if (!this.fully) return nothing;
-    const { t, wall } = this;
+    const { t, wall, canOff } = this;
     const { screen } = wall;
+    const worked = screen.offTried?.ok === true;
     const rest = REST_BRIGHTNESS.map((id) => ({ id: String(id), label: id === 'none' ? t('wall.screenNone') : `${id}%` }));
-    const night = NIGHT_SCREENS.map((id) => ({ id, label: t(id === 'dim' ? 'wall.screenDim' : 'wall.screenNone') }));
+    const night = [
+      { id: 'none', label: t('wall.screenNone') }, { id: 'dim', label: t('wall.screenDim') },
+      ...(canOff ? [{ id: 'off', label: t('wall.screenOff'), disabled: !worked }] : []),
+    ];
+    const chosen = canOff && offAtNight(screen) ? 'off' : screen.night;
+    let help = t('wall.screenHelp');
+    if (chosen === 'off') help = t('wall.offHelp');
+    else if (canOff && !worked) help = [help, screen.offTried ? t('wall.tryFailed') : '', t('wall.tryHelp')].filter(Boolean).join(' ');
     return html`<section><h3>${t('wall.screen')}</h3><div class="rows">
       <div class="row stack"><span class="label">${t('wall.screenRest')}</span>
         <mh-choice-group label=${t('wall.screenRest')} .options=${rest} .value=${String(screen.rest)}
           @change=${(e: CustomEvent<{ value: string }>) => {
             e.stopPropagation();
-            const chosen = REST_BRIGHTNESS.find((id) => String(id) === e.detail.value);
-            if (chosen !== undefined) this.setWall({ screen: { ...screen, rest: chosen } });
+            const picked = REST_BRIGHTNESS.find((id) => String(id) === e.detail.value);
+            if (picked !== undefined) this.setWall({ screen: { ...screen, rest: picked } });
           }}></mh-choice-group></div>
       <div class="row stack"><span class="label">${t('wall.screenNight')}</span>
-        <mh-choice-group label=${t('wall.screenNight')} .options=${night} .value=${screen.night}
+        <mh-choice-group label=${t('wall.screenNight')} .options=${night} .value=${chosen}
           @change=${(e: CustomEvent<{ value: string }>) => {
             e.stopPropagation();
-            const chosen = NIGHT_SCREENS.find((id) => id === e.detail.value);
-            if (chosen !== undefined) this.setWall({ screen: { ...screen, night: chosen } });
+            if (e.detail.value === 'off') {
+              if (canOff && worked) this.setWall({ screen: { ...screen, night: 'dim', off: true } });
+              return;
+            }
+            const picked = NIGHT_SCREENS.find((id) => id === e.detail.value);
+            if (picked !== undefined) this.setWall({ screen: { ...screen, night: picked, off: false } });
           }}></mh-choice-group></div>
-    </div><p class="help">${t('wall.screenHelp')}</p></section>`;
+      ${canOff ? this.tryRow() : nothing}
+    </div><p class="help">${help}</p></section>`;
+  }
+
+  /** A trial of the screen off, and how the last one went. */
+  private tryRow() {
+    const { t } = this;
+    const tried = this.wall.screen.offTried;
+    const status = tried?.ok === true ? t('wall.tryWorked', { date: dateText(new Date(tried.at), t) }) : t('wall.tryShort');
+    return html`<div class="row"><mh-icon name="science"></mh-icon><span class="label">${t('wall.try')}<small>${status}</small></span>
+      <mh-button variant="tonal" small label=${t('wall.try')} ?busy=${this.trying} @click=${() => this.emit('try-off')}>${t('wall.tryButton')}</mh-button></div>`;
+  }
+
+  /** Always there, also without a rest screen: what it takes away, how to leave it, and that it is against mistakes. */
+  private renderKiosk() {
+    const { t, wall } = this;
+    return html`<section><h3>${t('wall.kiosk')}</h3><div class="rows">
+      ${this.switchRow('lock', t('wall.kioskMode'), t('wall.kioskHelp'), wall.kiosk, (kiosk) => this.setWall({ kiosk }))}
+    </div><p class="help">${t('wall.kioskOut')} ${t('wall.kioskNote')}</p></section>`;
+  }
+
+  /** On a page of the app with a rest screen: what this tablet is called in the flow cards, once the app on the hub said it. */
+  private renderFlows() {
+    const { t, tabletName } = this;
+    if (!this.served || tabletName === null) return nothing;
+    return html`<section><h3>${t('wall.flows')}</h3><div class="rows">
+      <div class="row"><mh-icon name="tablet"></mh-icon><span class="label">${t('wall.flowsName')} <small>${tabletName}</small></span></div>
+    </div><p class="help">${t(this.cameras ? 'wall.flowsHelpCameras' : 'wall.flowsHelp')}</p></section>`;
   }
 
   private temperatureRow(which: 'inside' | 'outside', icon: IconName) {
@@ -205,7 +262,8 @@ export class MhWallPanel extends LitElement {
     const { t, wall } = this;
     return html`<mh-sheet .t=${t} ?open=${this.open} heading=${t('settings.wall')} subheading=${t('wall.subtitle')} icon="tablet"
       @close=${(e: Event) => { e.stopPropagation(); this.emit('close'); }}>
-      ${this.renderRest()}${wall.on ? html`${this.renderNight()}${this.renderScreen()}${this.renderTemperatures()}${this.renderAttention()}` : nothing}
+      ${this.renderRest()}${wall.on ? html`${this.renderNight()}${this.renderScreen()}` : nothing}${this.renderKiosk()}
+      ${wall.on ? html`${this.renderFlows()}${this.renderTemperatures()}${this.renderAttention()}` : nothing}
     </mh-sheet>`;
   }
 }

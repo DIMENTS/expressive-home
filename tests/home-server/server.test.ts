@@ -14,9 +14,11 @@ import { createSharedLooks } from '../../src/home-server/shared-looks';
 import { createSharedWidgets } from '../../src/home-server/shared-widgets';
 import { createAppWidgets } from '../../src/home-server/app-widgets';
 import type { HomeServerDeps } from '../../src/home-server/server';
-import { hubLayout, overview, ownSection, tileLayout } from '../helpers/layout';
+import { board, hubLayout, overview, ownSection, tileLayout } from '../helpers/layout';
+import { OVERVIEW_ID, roomBoardId, ROOMS_ID } from '../../src/layout/types';
 import { placedAppWidgets } from '../../src/home-server/app-live';
 import { camperSnapshot, fakeHub, HOMEY_ID } from '../helpers/fake-hub';
+import { missingFeatures, missingWidgetRights, WIDGET_SCOPES } from '../../src/homey/permissions';
 
 const open: { close(): Promise<void> }[] = [];
 afterEach(async () => { for (const server of open.splice(0)) await server.close(); });
@@ -124,7 +126,7 @@ test('pairing with a code gives a cookie that a script cannot read and no other 
   expect(result.body).toMatchObject({ device: { name: 'Tablet', role: 'use' } });
   expect(result.headers['set-cookie']![0]).toMatch(/^mh_device=[\w-]{40,}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=\d+$/);
   const cookie = result.headers['set-cookie']![0]!.split(';')[0]!;
-  expect((await s.call('GET', '/api/session', undefined, { cookie })).body).toEqual({ paired: true, device: { name: 'Tablet', role: 'use' }, homeyId: HOMEY_ID });
+  expect((await s.call('GET', '/api/session', undefined, { cookie })).body).toEqual({ paired: true, device: { name: 'Tablet', role: 'use', cameras: true }, homeyId: HOMEY_ID });
 });
 
 test('the first device that may arrange, on a hub nobody arranged or gave a look, hears it is the first; no device after it does', async () => {
@@ -194,8 +196,10 @@ test('live reports go to every paired device that listens, and a ping now and th
   const a = await s.paired('use', 'A');
   const b = await s.paired('edit', 'B');
   const [one, two] = [await s.listen(a.cookie), await s.listen(b.cookie)];
-  expect(one.events).toEqual([['hello', { revision: 0, looks: 0, rescue: 0, widgets: 0, role: 'use', route: 'local', ready: true, night: null, build: 'abc' }]]);
-  expect(two.events).toEqual([['hello', { revision: 0, looks: 0, rescue: 0, widgets: 0, role: 'edit', route: 'local', ready: true, night: null, build: 'abc' }]]);
+  // every stream has a number of its own, also without widgets of apps; the name is the one in the flow cards
+  const stream = expect.stringMatching(/^[0-9a-f]{24}$/);
+  expect(one.events).toEqual([['hello', { revision: 0, looks: 0, rescue: 0, widgets: 0, role: 'use', route: 'local', ready: true, night: null, build: 'abc', stream, name: 'A', cameras: true }]]);
+  expect(two.events).toEqual([['hello', { revision: 0, looks: 0, rescue: 0, widgets: 0, role: 'edit', route: 'local', ready: true, night: null, build: 'abc', stream, name: 'B', cameras: true }]]);
   s.hub.emit({ type: 'capability', deviceId: 'device-1', capabilityId: 'onoff', value: true, at: null });
   s.hub.emit({ type: 'localAddress', address: '192.168.1.2' });
   s.ping();
@@ -457,19 +461,21 @@ test('what a flow says of the night goes to every paired device, and to those th
 // ----- starting flows with a key -----
 
 const APP_SCOPES = ['homey.device', 'homey.zone.readonly', 'homey.flow.readonly'];
+/** The rights of the widgets that the app reads and sets for the pages itself. */
+const GIVEN = Object.values(WIDGET_SCOPES);
 const FLOW_KEY = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:11111111-2222-3333-4444-555555555555:0123456789abcdef';
 
 test('with a key flows start, and the pages hear at once that they can', async () => {
   const s = await setup(APP_SCOPES);
   const { cookie, as } = await s.paired('use');
   const scopes = async () => ((await as('GET', '/api/snapshot')).body['snapshot'] as { scopes: string[] }).scopes;
-  expect(await scopes()).toEqual(APP_SCOPES);
+  expect(await scopes()).toEqual([...APP_SCOPES, ...GIVEN]);
   expect((await as('GET', '/api/snapshot')).body['snapshot']).toMatchObject({ flowAccess: 'none' });
   const stream = await s.listen(cookie);
   await s.flowKey.set(FLOW_KEY);
   await settle();
-  expect(stream.events.at(-1)).toEqual(['hub', { type: 'scopes', scopes: [...APP_SCOPES, 'homey.flow.start'], flowAccess: 'works' }]);
-  expect(await scopes()).toEqual([...APP_SCOPES, 'homey.flow.start']);
+  expect(stream.events.at(-1)).toEqual(['hub', { type: 'scopes', scopes: [...APP_SCOPES, 'homey.flow.start', ...GIVEN], flowAccess: 'works' }]);
+  expect(await scopes()).toEqual([...APP_SCOPES, 'homey.flow.start', ...GIVEN]);
   const flow = camperSnapshot().flows.find((f) => f.startable)!;
   expect((await as('POST', '/api/flow', { id: flow.id })).status).toBe(200);
   expect([s.asked.at(-1), s.hub.startFlow.mock.calls.length]).toEqual([`POST /api/manager/flow/${flow.kind === 'flow' ? 'flow' : 'advancedflow'}/${flow.id}/trigger`, 0]);
@@ -482,7 +488,7 @@ test('with a key flows start, and the pages hear at once that they can', async (
 
   s.flowKey.remove();
   await settle();
-  expect([stream.events.at(-1), await scopes()]).toEqual([['hub', { type: 'scopes', scopes: APP_SCOPES, flowAccess: 'none' }], APP_SCOPES]);
+  expect([stream.events.at(-1), await scopes()]).toEqual([['hub', { type: 'scopes', scopes: [...APP_SCOPES, ...GIVEN], flowAccess: 'none' }], [...APP_SCOPES, ...GIVEN]]);
 });
 
 test('a key the hub no longer takes: the flow does not start, and the pages hear that they cannot', async () => {
@@ -494,7 +500,7 @@ test('a key the hub no longer takes: the flow does not start, and the pages hear
   const flow = camperSnapshot().flows.find((f) => f.startable)!;
   const answer = await as('POST', '/api/flow', { id: flow.id });
   await settle();
-  expect([answer.status, answer.body, stream.events.at(-1)]).toEqual([502, { error: 'hub-refused' }, ['hub', { type: 'scopes', scopes: APP_SCOPES, flowAccess: 'refused' }]]);
+  expect([answer.status, answer.body, stream.events.at(-1)]).toEqual([502, { error: 'hub-refused' }, ['hub', { type: 'scopes', scopes: [...APP_SCOPES, ...GIVEN], flowAccess: 'refused' }]]);
   expect(((await as('GET', '/api/snapshot')).body['snapshot'] as { flowAccess: string }).flowAccess).toBe('refused');
   // the log of the app says why, without the key
   expect(s.said).toEqual(['Not done: The hub answered 401']);
@@ -508,6 +514,22 @@ test('an app that may start flows itself needs no key', async () => {
   expect([s.hub.startFlow.mock.calls.length, s.asked]).toEqual([1, []]);
   await s.flowKey.set(FLOW_KEY);
   expect((await as('GET', '/api/snapshot')).body['snapshot']).toMatchObject({ scopes: ['homey'], flowAccess: 'works' });
+});
+
+test('the page of the app hears the rights of the widgets the app gives itself, and nothing more of the seven', async () => {
+  const s = await setup(APP_SCOPES);
+  const { cookie, as } = await s.paired();
+  const scopes = ((await as('GET', '/api/snapshot')).body['snapshot'] as { scopes: string[] }).scopes;
+  expect([missingWidgetRights(scopes), missingFeatures(scopes)]).toEqual([[], missingFeatures(APP_SCOPES)]);
+  const stream = await s.listen(cookie);
+  await s.flowKey.set(FLOW_KEY);
+  await settle();
+  const heard = (stream.events.at(-1)![1] as { scopes: string[] }).scopes;
+  expect([missingWidgetRights(heard), missingFeatures(heard)]).toEqual([[], missingFeatures([...APP_SCOPES, 'homey.flow.start'])]);
+  // a right the app has already is not said twice
+  const wide = await setup(['homey.device', 'homey.logic', 'homey.mood']);
+  const own = ((await (await wide.paired()).as('GET', '/api/snapshot')).body['snapshot'] as { scopes: string[] }).scopes;
+  expect(own).toEqual(['homey.device', 'homey.logic', 'homey.mood', 'homey.user.readonly', 'homey.notifications.readonly']);
 });
 
 test('the key itself is in nothing that a browser gets', async () => {
@@ -666,7 +688,10 @@ test('history: every paired device reads the logs and their points through the a
   expect(s.hub.readSeries).toHaveBeenCalledWith(power, 'last24Hours');
   expect(await use.as('GET', `/api/history?log=${encodeURIComponent(lamp.log)}&period=switches`)).toMatchObject({ status: 200, body: { switches: { changes: [{ at: 5, on: true }] } } });
   expect((await use.as('GET', '/api/history?log=homey%3Adevice%3Ad9%3Ax&period=today')).status).toBe(404);
-  expect((await use.as('GET', `/api/history?log=${encodeURIComponent(power.log)}&period=lastHour`)).status).toBe(400);
+  expect((await use.as('GET', `/api/history?log=${encodeURIComponent(power.log)}&period=lastMinute`)).status).toBe(400);
+  // the last hour, for the chart widget
+  expect((await use.as('GET', `/api/history?log=${encodeURIComponent(power.log)}&period=lastHour`)).status).toBe(200);
+  expect(s.hub.readSeries).toHaveBeenCalledWith(power, 'lastHour');
   s.hub.readSeries.mockRejectedValue(new Error('slow'));
   expect((await use.as('GET', `/api/history?log=${encodeURIComponent(power.log)}&period=today`)).status).toBe(502);
 });
@@ -775,6 +800,134 @@ test('a page says per stream which widgets of apps listen to what, only for its 
   expect(f.calls.at(-1)).toEqual(['drop', hello.stream]);
 });
 
+/** A paired device at home with an open stream whose page says it is a wall tablet. */
+async function wallTablet(s: Awaited<ReturnType<typeof setup>>, name: string) {
+  const device = await s.paired('use', name);
+  const stream = await s.listen(device.cookie);
+  const { stream: id } = stream.events[0]![1] as { stream: string };
+  expect((await device.as('POST', '/api/wall', { stream: id, rest: true, visible: true, fully: false, cards: 1 })).status).toBe(200);
+  const deviceId = s.pairing.list().find((one) => one.name === name)!.id;
+  /** What came over the stream with `wall`, said to have come. */
+  const took = async () => {
+    await settle();
+    const [event, data] = stream.events.at(-1)!;
+    expect(event).toBe('wall');
+    expect((await device.as('POST', '/api/wall', { ack: (data as { id: string }).id })).status).toBe(200);
+    return data;
+  };
+  return { device, stream, streamId: id, deviceId, took };
+}
+
+test('a page says of its own stream whether it is a wall tablet, and says that what the app sent came', async () => {
+  const s = await setup();
+  const hal = await s.paired('use', 'Hal');
+  const phone = await s.paired('edit', 'Telefoon');
+  const stream = await s.listen(hal.cookie);
+  const { stream: streamId } = stream.events[0]![1] as { stream: string };
+  const halId = s.pairing.list().find((one) => one.name === 'Hal')!.id;
+  const report = { stream: streamId, rest: true, visible: true, fully: false, cards: 1 };
+  // only for a stream of its own, and only what a page can say
+  expect((await phone.as('POST', '/api/wall', report)).status).toBe(404);
+  expect((await hal.as('POST', '/api/wall', { ...report, stream: 'nonsense' })).status).toBe(404);
+  expect((await hal.as('POST', '/api/wall', { ...report, rest: 'yes' })).status).toBe(400);
+  expect((await s.call('POST', '/api/wall', report)).status).toBe(401);
+  expect(s.server.wall.walls()).toEqual([]);
+  expect(s.pairing.list().find((one) => one.id === halId)!.wallSeen).toBeUndefined();
+  expect((await hal.as('POST', '/api/wall', report)).status).toBe(200);
+  expect(s.server.wall.walls()).toEqual([halId]);
+  // remembered for the list in the flow cards
+  expect(s.pairing.list().find((one) => one.id === halId)!.wallSeen).toEqual(expect.any(String));
+  const done = s.server.wall.send(halId, { do: 'wake' });
+  await settle();
+  const [event, sent] = stream.events.at(-1)!;
+  expect(event).toBe('wall');
+  expect(sent).toEqual({ id: expect.stringMatching(/^[0-9a-f]{18}$/), do: 'wake' });
+  const { id } = sent as { id: string };
+  // another device cannot say it came for this one
+  expect((await phone.as('POST', '/api/wall', { ack: id })).status).toBe(404);
+  expect((await hal.as('POST', '/api/wall', { ack: 7 })).status).toBe(400);
+  expect((await hal.as('POST', '/api/wall', { ack: id })).status).toBe(200);
+  await expect(done).resolves.toEqual({ ok: true });
+  expect((await hal.as('POST', '/api/wall', { ack: id })).status).toBe(404);
+  // a stream that goes takes the wall tablet along
+  stream.response.destroy();
+  await settle();
+  expect(s.server.wall.walls()).toEqual([]);
+});
+
+test('a page asks over its own stream to be woken after a trial of switching its screen off', async () => {
+  const s = await setup();
+  const hal = await wallTablet(s, 'Hal');
+  const phone = await s.paired('edit', 'Telefoon');
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  const trials = () => timers.mock.calls.filter(([, ms]) => ms === 90_000);
+  // only for a stream of its own, only a trial as it is, and nothing else beside it
+  expect((await phone.as('POST', '/api/wall', { stream: hal.streamId, try: 90 })).status).toBe(404);
+  expect((await hal.device.as('POST', '/api/wall', { stream: hal.streamId, try: 60 })).status).toBe(400);
+  expect((await hal.device.as('POST', '/api/wall', { stream: hal.streamId, try: 90, rest: true, visible: true, fully: true, cards: 1 })).status).toBe(400);
+  expect(trials()).toEqual([]);
+  expect((await hal.device.as('POST', '/api/wall', { stream: hal.streamId, try: 90 })).status).toBe(200);
+  expect(trials()).toHaveLength(1);
+  // the ninety seconds are over: woken as by a flow, and it says it came
+  (trials()[0]![0] as () => void)();
+  expect(await hal.took()).toEqual({ id: expect.any(String), do: 'wake', try: true });
+});
+
+test('a device that gets another name hears it on its streams; another device does not', async () => {
+  const s = await setup();
+  const hal = await wallTablet(s, 'Tablet');
+  const other = await s.paired('use', 'Keuken');
+  const elsewhere = await s.listen(other.cookie);
+  expect(s.pairing.rename(hal.deviceId, 'Hal')).toBe(true);
+  await settle();
+  expect(hal.stream.events.at(-1)).toEqual(['name', { name: 'Hal' }]);
+  expect(elsewhere.events.map(([event]) => event)).toEqual(['hello']);
+});
+
+test('to a wall tablet: only a device at home that is still paired', async () => {
+  const s = await setup();
+  const { code } = s.pairing.openAwayCode('use');
+  const away = s.pairing.redeemAway(code, 'Weg');
+  if (!away.ok) throw new Error('not paired');
+  // a device paired from outside has no stream, and gets nothing through the door
+  await expect(s.server.wall.send(away.device.id, { do: 'wake' })).resolves.toEqual({ ok: false, why: 'unpaired' });
+  await expect(s.server.wall.send('nobody', { do: 'wake' })).resolves.toEqual({ ok: false, why: 'unpaired' });
+  const hal = await wallTablet(s, 'Hal');
+  const done = s.server.wall.send(hal.deviceId, { do: 'message', text: 'De deur', for: 30 });
+  expect(await hal.took()).toMatchObject({ do: 'message', text: 'De deur', for: 30 });
+  await expect(done).resolves.toEqual({ ok: true });
+  // what a tablet gets is made fit to show; nothing to show is no message, and goes nowhere
+  const long = s.server.wall.send(hal.deviceId, { do: 'message', text: ` \u202E${'x'.repeat(300)}\r\n`, for: 10 });
+  expect(await hal.took()).toMatchObject({ do: 'message', text: `${'x'.repeat(199)}…`, for: 10 });
+  await expect(long).resolves.toEqual({ ok: true });
+  const sentBefore = hal.stream.events.length;
+  await expect(s.server.wall.send(hal.deviceId, { do: 'message', text: ' \u2066\n', for: 10 })).resolves.toEqual({ ok: false, why: 'empty' });
+  await expect(s.server.wall.send('all', { do: 'message', text: '', for: 'ok' })).resolves.toEqual({ ok: false, why: 'empty' });
+  expect(hal.stream.events).toHaveLength(sentBefore);
+  expect(s.pairing.remove(hal.deviceId)).toBe(true);
+  await expect(s.server.wall.send(hal.deviceId, { do: 'wake' })).resolves.toEqual({ ok: false, why: 'unpaired' });
+});
+
+test('a dashboard only when the house has it; the rooms screen and its rooms only when they are shown and the room is there', async () => {
+  const s = await setup();
+  const hal = await wallTablet(s, 'Hal');
+  const room = Object.keys(s.link.snapshot()!.zones)[0]!;
+  const show = (board: string) => s.server.wall.send(hal.deviceId, { do: 'show', board });
+  const shown = async (board: string) => {
+    const done = show(board);
+    expect(await hal.took()).toMatchObject({ do: 'show', board });
+    await expect(done).resolves.toEqual({ ok: true });
+  };
+  const sentBefore = hal.stream.events.length;
+  for (const board of ['nonsense', 'room:nowhere', 'kitchen', '']) await expect(show(board)).resolves.toEqual({ ok: false, why: 'unknown-board' });
+  expect(hal.stream.events).toHaveLength(sentBefore);
+  // nobody arranged anything yet: the Overzicht, the rooms and a room are there
+  for (const board of [OVERVIEW_ID, ROOMS_ID, roomBoardId(room)]) await shown(board);
+  s.layouts.put(s.layouts.get().revision, { knows: [], layouts: { [HOMEY_ID]: hubLayout([overview(null), board('kitchen', [])], { rooms: false }) }, sectionSeeds: {} });
+  await shown('kitchen');
+  for (const board of [ROOMS_ID, roomBoardId(room)]) await expect(show(board)).resolves.toEqual({ ok: false, why: 'unknown-board' });
+});
+
 test('news of apps goes only to the streams it is for, as it came', async () => {
   const f = fakeLive();
   const s = await setup({ appLive: f.live });
@@ -789,11 +942,11 @@ test('news of apps goes only to the streams it is for, as it came', async () => 
   expect(b.events.slice(1)).toEqual([]);
 });
 
-test('without live news there is no number of a stream and nowhere to say what is listened to', async () => {
+test('without live news there is nowhere to say what is listened to; the stream has its number for the wall tablet', async () => {
   const s = await setup();
   const one = await s.paired('use');
   const stream = await s.listen(one.cookie);
-  expect(stream.events[0]![1]).not.toHaveProperty('stream');
+  expect(stream.events[0]![1]).toHaveProperty('stream');
   expect((await one.as('POST', '/api/app-live', { stream: 'x', wants: [] })).status).toBe(404);
 });
 
@@ -903,4 +1056,242 @@ test('the calendars come to every paired device, as the page reads them, and nev
   const without = await setup();
   const away = await without.paired('use');
   expect((await away.as('GET', '/api/calendar')).status).toBe(404);
+});
+
+test('the moods, the variables, who is home and the timeline come to every paired device, only what the widgets use', async () => {
+  const s = await setup();
+  for (const path of ['/api/moods', '/api/logic', '/api/people', '/api/timeline']) expect((await s.call('GET', path)).status).toBe(401);
+  const { as } = await s.paired('use');
+  const moods = (await as('GET', '/api/moods')).body as { moods: unknown[] };
+  expect(moods.moods).toHaveLength(6);
+  // the names of the states a mood sets, never their values
+  expect(moods.moods[0]).toEqual({ id: 'mood-evening', name: 'Avond', zone: 'living', devices: { 'living-ceiling': ['onoff', 'dim'], 'living-reading': ['onoff', 'dim'], 'living-mood': ['onoff', 'dim'] } });
+  expect(JSON.stringify(moods)).not.toMatch(/0\.4|preset|armed/);
+  const logic = (await as('GET', '/api/logic')).body as { variables: unknown[] };
+  expect(logic.variables.slice(0, 2)).toEqual([{ id: 'var-holiday', name: 'Vakantiestand', type: 'boolean', value: false }, { id: 'var-guests', name: 'Gasten', type: 'boolean', value: true }]);
+  // each with a word, and not who is switched off
+  expect((await as('GET', '/api/people')).body).toEqual({ people: [
+    { id: 'user-1', name: 'Sanne', state: 'home' }, { id: 'user-2', name: 'Joris', state: 'away' }, { id: 'user-3', name: 'Mila', state: 'asleep' }, { id: 'user-4', name: 'Oma Wil', state: 'unknown' },
+  ] });
+  const timeline = (await as('GET', '/api/timeline')).body as { notifications: { id: string }[]; owners: unknown[] };
+  expect(timeline.notifications.map((notice) => notice.id)).toEqual(['note-1', 'note-2', 'note-3', 'note-4', 'note-5', 'note-6']);
+  expect(timeline.notifications[0]).toEqual({ id: 'note-1', ownerUri: 'homey:manager:flow', ownerName: 'Flows', dateCreated: '2026-12-07T11:57:00.000Z', excerpt: 'De **wasmachine** is klaar' });
+  expect(timeline.owners).toEqual([{ id: 'homey:manager:flow', name: 'Flows' }, { id: 'homey:app:com.example.weather', name: 'Weerbericht' }, { id: 'homey:manager:energy', name: 'Energie' }]);
+});
+
+test('the timeline gives the newest fifty', async () => {
+  const s = await setup();
+  const { as } = await s.paired('use');
+  s.hub.widgets.notifications = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`n${i}`,
+    { id: `n${i}`, ownerUri: 'homey:manager:flow', ownerName: 'Flows', dateCreated: new Date(Date.UTC(2026, 11, 7, 12) - (59 - i) * 60_000).toISOString(), excerpt: `Melding ${i}` }]));
+  const ids = ((await as('GET', '/api/timeline')).body as { notifications: { id: string }[] }).notifications.map((notice) => notice.id);
+  expect([ids.length, ids[0], ids.at(-1)]).toEqual([50, 'n59', 'n10']);
+});
+
+test('the timeline gives the newest fifty of every sender, so a widget of one sender shows fifty too; the newest are never lost', async () => {
+  let at = 0;
+  const s = await setup({ now: () => at });
+  const { as } = await s.paired('use');
+  const notice = (i: number, owner: string, minutesAgo: number) => [`n${i}`,
+    { id: `n${i}`, ownerUri: owner, ownerName: owner, dateCreated: new Date(Date.UTC(2026, 11, 7, 12) - minutesAgo * 60_000).toISOString(), excerpt: `Melding ${i}` }];
+  // a sender that sends a lot lately, and one that sent before
+  s.hub.widgets.notifications = Object.fromEntries([
+    ...Array.from({ length: 10 }, (_, i) => notice(100 + i, 'homey:app:quiet', 500 + i)),
+    ...Array.from({ length: 60 }, (_, i) => notice(i, 'homey:manager:flow', 60 - i)),
+  ]);
+  const read = async () => ((await as('GET', '/api/timeline')).body as { notifications: { id: string; ownerUri: string }[] }).notifications;
+  const first = await read();
+  expect(first.filter((one) => one.ownerUri === 'homey:app:quiet')).toHaveLength(10);
+  expect(first.filter((one) => one.ownerUri === 'homey:manager:flow')).toHaveLength(50);
+  expect(first[0]!.id).toBe('n59');
+  // a hub with a great many, oldest first: the newest are given
+  s.hub.widgets.notifications = Object.fromEntries(Array.from({ length: 800 }, (_, i) => notice(i, 'homey:manager:flow', 800 - i)));
+  at += 10_001;
+  expect((await read())[0]!.id).toBe('n799');
+});
+
+test('the hub is asked once for every tablet: moods and users kept 30 seconds, variables and the timeline 10', async () => {
+  let at = 0;
+  const s = await setup({ now: () => at });
+  const { as } = await s.paired('use');
+  const all = async () => { for (const path of ['/api/moods', '/api/logic', '/api/people', '/api/timeline']) expect((await as('GET', path)).status).toBe(200); };
+  const asked = () => [s.hub.readMoods, s.hub.readVariables, s.hub.readPeople, s.hub.readTimeline, s.hub.readTimelineOwners].map((read) => read.mock.calls.length);
+  await all();
+  await all();
+  expect(asked()).toEqual([1, 1, 1, 1, 1]);
+  at = 11_000;
+  await all();
+  expect(asked()).toEqual([1, 2, 1, 2, 2]);
+  at = 31_000;
+  await all();
+  expect(asked()).toEqual([2, 3, 2, 3, 3]);
+});
+
+test('a read of the variables that began before a change is not kept after it: the next tablet hears the change', async () => {
+  const s = await setup();
+  const one = await s.paired('use', 'Tablet');
+  const two = await s.paired('use', 'Telefoon');
+  widgetHouse(s);
+  // a read that is slow to come, of the variables as they were
+  const before = s.hub.readVariables.getMockImplementation()!;
+  const old = await before();
+  let come: () => void = () => {};
+  s.hub.readVariables.mockImplementationOnce(async () => { await new Promise<void>((done) => { come = done; }); return old; });
+  const slow = two.as('GET', '/api/logic');
+  await new Promise((done) => { setTimeout(done, 10); });
+  expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(200);
+  come();
+  await slow;
+  const reads = s.hub.readVariables.mock.calls.length;
+  await one.as('GET', '/api/logic');
+  expect(s.hub.readVariables.mock.calls.length).toBe(reads + 1);
+});
+
+test('a hub that may not, or has no such manager, is said as such and not kept', async () => {
+  const s = await setup();
+  const { as } = await s.paired('use');
+  s.hub.widgets.users = Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  expect((await as('GET', '/api/people')).body).toEqual({ error: 'no-right' });
+  s.hub.widgets.moods = Object.assign(new Error('This hub has no such manager'), { statusCode: 404 });
+  expect((await as('GET', '/api/moods')).status).toBe(404);
+  s.hub.widgets.notifications = new Error('away');
+  expect((await as('GET', '/api/timeline')).status).toBe(502);
+  s.hub.widgets.users = {};
+  expect((await as('GET', '/api/people')).body).toEqual({ people: [] });
+});
+
+/** A house with a moods widget for one room and Logic widgets with and without Adjust. */
+function widgetHouse(s: { layouts: { get(): { revision: number }; put(base: number, doc: unknown): unknown } }, moods: Record<string, string | boolean> = { zone: 'living' }) {
+  const tile = (id: string, widget: string, settings: Record<string, string | boolean>) => tileLayout({ kind: 'widget', id, size: 'wide', widget, settings });
+  s.layouts.put(s.layouts.get().revision, { knows: ['widget'], sectionSeeds: {}, layouts: { [HOMEY_ID]: hubLayout([overview([ownSection('own:s1', [
+    tile('m1', 'mood', moods),
+    tile('l1', 'logic', { variables: 'var-holiday,var-target,var-status', adjust: true }),
+    tile('l2', 'logic', { variables: 'var-guests', adjust: false }),
+  ])])]) } });
+}
+
+test('a mood is set by the app only when it can stand in a moods widget of the house, and one that guards asks first', async () => {
+  let at = 0;
+  const s = await setup({ now: () => at });
+  expect((await s.call('POST', '/api/mood', { id: 'mood-calm' })).status).toBe(401);
+  const paired = await s.paired('use');
+  // one question every two seconds: never too many
+  const as: typeof paired.as = (...args) => { at += 2_001; return paired.as(...args); };
+  // a lamp the app knows, and a door it does not
+  s.hub.widgets.moods = {
+    'mood-calm': { id: 'mood-calm', name: 'Rustig', zone: 'living', devices: { 'device-1': { state: { onoff: true, dim: 0.3 } } } },
+    'mood-out': { id: 'mood-out', name: 'Weg', zone: 'living', devices: { 'device-1': { state: { onoff: false } }, 'door-x': { state: { locked: false } } } },
+    'mood-bed': { id: 'mood-bed', name: 'Bed', zone: 'bedroom', devices: { 'device-1': { state: { onoff: false } } } },
+  };
+  // not in a widget: as if it were not there, so the page does not speak of rights
+  expect((await as('POST', '/api/mood', { id: 'mood-calm' })).status).toBe(404);
+  widgetHouse(s);
+  expect((await as('POST', '/api/mood', { id: 'mood-calm' })).status).toBe(200);
+  expect(s.hub.setMood).toHaveBeenCalledWith('mood-calm');
+  // read afresh: what it sets now counts, and the question comes first
+  expect((await as('POST', '/api/mood', { id: 'mood-out' })).body).toEqual({ error: 'confirm' });
+  expect((await as('POST', '/api/mood', { id: 'mood-out', confirmed: 'yes' })).status).toBe(409);
+  expect((await as('POST', '/api/mood', { id: 'mood-out', confirmed: true })).status).toBe(200);
+  // what it sets cannot be read: as if it guards
+  s.hub.widgets.moods = { ...(s.hub.widgets.moods as object), 'mood-calm': { id: 'mood-calm', name: 'Rustig', zone: 'living' } };
+  expect((await as('POST', '/api/mood', { id: 'mood-calm' })).body).toEqual({ error: 'confirm' });
+  // of another room, or not chosen
+  expect((await as('POST', '/api/mood', { id: 'mood-bed' })).body).toEqual({ error: 'not-placed' });
+  widgetHouse(s, { zone: 'living', moods: 'mood-out' });
+  expect((await as('POST', '/api/mood', { id: 'mood-calm' })).status).toBe(404);
+  expect((await as('POST', '/api/mood', { id: 'gone' })).body).toEqual({ error: 'unknown-mood' });
+  expect(s.hub.setMood.mock.calls).toEqual([['mood-calm'], ['mood-out']]);
+  s.hub.widgets.moods = Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  expect((await as('POST', '/api/mood', { id: 'mood-out', confirmed: true })).body).toEqual({ error: 'no-right' });
+  expect(s.said.join('\n')).not.toMatch(/Rustig|Weg|mood-/);
+});
+
+test('a variable is changed by the app only of its own kind, in a Logic widget of the house with Adjust on, never text', async () => {
+  let at = 0;
+  const s = await setup({ now: () => at });
+  expect((await s.call('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(401);
+  const paired = await s.paired('use');
+  // one question every two seconds: never too many
+  const as: typeof paired.as = (...args) => { at += 2_001; return paired.as(...args); };
+  widgetHouse(s);
+  expect((await as('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(200);
+  expect((await as('POST', '/api/logic', { id: 'var-target', value: 21.5 })).status).toBe(200);
+  expect(s.hub.setVariable.mock.calls).toEqual([['var-holiday', true], ['var-target', 21.5]]);
+  expect((await as('POST', '/api/logic', { id: 'var-holiday', value: 1 })).body).toEqual({ error: 'bad-value' });
+  expect((await as('POST', '/api/logic', { id: 'var-target', value: 'warm' })).body).toEqual({ error: 'bad-value' });
+  expect((await as('POST', '/api/logic', { id: 'var-status', value: 'Weg' })).body).toEqual({ error: 'bad-value' });
+  expect(await as('POST', '/api/logic', { id: 'var-guests', value: false })).toMatchObject({ status: 404, body: { error: 'not-placed' } });
+  expect((await as('POST', '/api/logic', { id: 'var-washes', value: 4 })).body).toEqual({ error: 'not-placed' });
+  expect((await as('POST', '/api/logic', { id: 'gone', value: true })).body).toEqual({ error: 'unknown-variable' });
+  expect(s.hub.setVariable).toHaveBeenCalledTimes(2);
+  expect(s.said.join('\n')).not.toMatch(/Vakantiestand|21\.5|var-/);
+});
+
+test('what the hub refuses to set is said as a no of the right; while the app renews its own right that is no answer, to read neither', async () => {
+  const s = await setup();
+  const { as } = await s.paired('use');
+  s.hub.widgets.moods = { 'mood-calm': { id: 'mood-calm', name: 'Rustig', zone: 'living', devices: { 'device-1': { state: { onoff: true } } } } };
+  widgetHouse(s);
+  const refused = Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  const renewing = Object.assign(new Error('Session expired'), { statusCode: 401 });
+  s.hub.setMood.mockRejectedValueOnce(refused);
+  expect(await as('POST', '/api/mood', { id: 'mood-calm' })).toMatchObject({ status: 403, body: { error: 'no-right' } });
+  s.hub.setMood.mockRejectedValueOnce(renewing);
+  expect(await as('POST', '/api/mood', { id: 'mood-calm' })).toMatchObject({ status: 502, body: { error: 'hub-refused' } });
+  s.hub.setVariable.mockRejectedValueOnce(refused);
+  expect(await as('POST', '/api/logic', { id: 'var-holiday', value: true })).toMatchObject({ status: 403, body: { error: 'no-right' } });
+  s.hub.setVariable.mockRejectedValueOnce(renewing);
+  expect(await as('POST', '/api/logic', { id: 'var-holiday', value: true })).toMatchObject({ status: 502, body: { error: 'hub-refused' } });
+  s.hub.widgets.users = renewing;
+  expect(await as('GET', '/api/people')).toMatchObject({ status: 502, body: { error: 'hub-refused' } });
+});
+
+test('a device asks to set at most five moods and five variables in ten seconds, counted before the hub is asked; another device is not held up', async () => {
+  let at = 0;
+  const s = await setup({ now: () => at });
+  const one = await s.paired('use', 'Tablet');
+  const two = await s.paired('use', 'Telefoon');
+  s.hub.widgets.moods = { 'mood-calm': { id: 'mood-calm', name: 'Rustig', zone: 'living', devices: { 'device-1': { state: { onoff: true } } } } };
+  widgetHouse(s);
+  for (let i = 0; i < 5; i += 1) expect((await one.as('POST', '/api/mood', { id: i < 3 ? 'gone' : 'mood-calm' })).status).not.toBe(429);
+  const read = s.hub.readMoods.mock.calls.length;
+  expect(await one.as('POST', '/api/mood', { id: 'mood-calm' })).toMatchObject({ status: 429, body: { error: 'too-many' } });
+  expect(s.hub.readMoods.mock.calls.length).toBe(read);
+  expect((await two.as('POST', '/api/mood', { id: 'mood-calm' })).status).toBe(200);
+  // what is not right counts as well, and asks the hub no more
+  for (let i = 0; i < 5; i += 1) expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: 'no' })).body).toEqual({ error: 'bad-value' });
+  const variables = s.hub.readVariables.mock.calls.length;
+  expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: true })).body).toEqual({ error: 'too-many' });
+  expect(s.hub.readVariables.mock.calls.length).toBe(variables);
+  at = 10_001;
+  expect((await one.as('POST', '/api/mood', { id: 'mood-calm' })).status).toBe(200);
+  expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(200);
+});
+
+test('a device unpaired while the hub was read sets nothing', async () => {
+  const s = await setup();
+  s.hub.widgets.moods = { 'mood-calm': { id: 'mood-calm', name: 'Rustig', zone: 'living', devices: { 'device-1': { state: { onoff: true } } } } };
+  widgetHouse(s);
+  const cases = [[s.hub.readMoods, '/api/mood', { id: 'mood-calm' }], [s.hub.readVariables, '/api/logic', { id: 'var-holiday', value: true }]] as const;
+  for (const [read, path, body] of cases) {
+    const { as } = await s.paired('use');
+    const before = read.getMockImplementation()!;
+    read.mockImplementationOnce(async () => { for (const device of s.pairing.list()) s.pairing.remove(device.id); return before(); });
+    expect((await as('POST', path, body)).status).toBe(401);
+  }
+  expect(s.hub.setMood).not.toHaveBeenCalled();
+  expect(s.hub.setVariable).not.toHaveBeenCalled();
+});
+
+test('a device changes at most five variables in ten seconds; another device is not held up by it', async () => {
+  let at = 0;
+  const s = await setup({ now: () => at });
+  const one = await s.paired('use', 'Tablet');
+  const two = await s.paired('use', 'Telefoon');
+  widgetHouse(s);
+  for (let i = 0; i < 5; i += 1) expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: i % 2 === 0 })).status).toBe(200);
+  expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: true })).body).toEqual({ error: 'too-many' });
+  expect((await two.as('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(200);
+  at = 10_001;
+  expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(200);
 });

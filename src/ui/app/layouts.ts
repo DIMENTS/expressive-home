@@ -216,7 +216,12 @@ export function createLayouts(deps: LayoutsDeps) {
     const specs: TileSpec[] = device ? tilesFor(device) : flow ? [{ kind: 'flow', id: ref, flowId: flow.id, flowKind: flow.kind, size: 'single' }] : [];
     return specs.map((spec) => {
       const id = newLayoutId('t');
-      return { id, spec: { ...spec, id }, size: spec.size, label: null, icon: null, source: 'device' };
+      return {
+        id, spec: { ...spec, id }, size: spec.size,
+        ...(spec.cols === undefined ? {} : { cols: spec.cols }),
+        ...(spec.rows === undefined ? {} : { rows: spec.rows }),
+        label: null, icon: null, source: 'device',
+      };
     });
   }
 
@@ -229,6 +234,7 @@ export function createLayouts(deps: LayoutsDeps) {
 
   /** Puts something new on the Overzicht, in a section or (null) the suggested one. */
   function placeNew(ref: string, target: string | null, group: string | null = null): void {
+    if (find(OVERVIEW_ID)?.arrangement?.kind === 'panel') return;
     const snapshot = deps.snapshot();
     const item = news.find((n) => n.ref === ref);
     if (!snapshot || !item) return;
@@ -315,6 +321,8 @@ export function createLayouts(deps: LayoutsDeps) {
     },
     /** The dashboard is left: the edit mode ends. */
     leave(): void { editing = false; },
+    /** A dashboard, the screen with the rooms, or a room that can be opened now. */
+    canOpen,
     openBoard(id: string): void {
       provisional = false;
       lastGroup = null;
@@ -367,7 +375,8 @@ export function createLayouts(deps: LayoutsDeps) {
       // the widths chosen on a phone stay, beside it
       const automatic = (d: DashboardLayout): DashboardLayout => {
         const phoneSizes = phoneSizesIn(d.sections ?? []);
-        return { ...d, sections: null, ...(phoneSizes ? { phoneSizes } : {}) };
+        const { arrangement: _arrangement, ...rest } = d;
+        return { ...rest, sections: null, ...(phoneSizes ? { phoneSizes } : {}) };
       };
       commit({ ...layout, dashboards: layout.dashboards.map((d) => (d.id === OVERVIEW_ID ? automatic(d) : d)) });
     },

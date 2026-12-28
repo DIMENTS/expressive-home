@@ -230,3 +230,48 @@ test('Tab closes the menu, so the focus does not get lost behind it', async () =
   expect(closes).toHaveLength(1);
   expect(event.defaultPrevented).toBe(true);
 });
+
+// ----- independent checkable items (menuitemcheckbox) -----
+
+const checkGroups = (frame = true, heading = false): MenuGroup[] => [
+  { kind: 'items', id: 'layout', title: 'Indeling', items: [{ id: 'rename', label: 'Naam en icoon…', checked: null, icon: 'edit' }] },
+  {
+    kind: 'checks', id: 'display', title: 'Weergave', items: [
+      { id: 'toggle-frame', label: 'Kader tonen', checked: frame },
+      { id: 'toggle-heading', label: 'Kop tonen', checked: heading },
+    ],
+  },
+];
+
+test('a checks group renders menuitemcheckbox items with independent ticks and reports select', async () => {
+  const menu = await open({ groups: checkGroups(true, false) });
+  const boxes = [...menu.shadowRoot!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+  expect(boxes).toHaveLength(2);
+  expect(boxes.map((b) => [b.textContent!.trim(), b.getAttribute('aria-checked')])).toEqual([
+    ['Kader tonen', 'true'],
+    ['Kop tonen', 'false'],
+  ]);
+  expect(boxes[0]!.querySelector('mh-icon.tick')?.getAttribute('name')).toBe('check');
+  expect(boxes[1]!.querySelector('mh-icon.tick')).toBeNull();
+  const selected = record<{ group: string; id: string }>(menu, 'select');
+  boxes[1]!.click();
+  expect(selected).toEqual([{ group: 'display', id: 'toggle-heading' }]);
+  expect(menu.open).toBe(true);
+});
+
+test('arrow keys move through menuitemcheckbox items and toggling keeps focus in place', async () => {
+  const menu = await open({ groups: checkGroups(true, false) });
+  const all = [...menu.shadowRoot!.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')];
+  expect(all).toHaveLength(3);
+  all[0]!.focus();
+  key(all[0]!, 'ArrowDown');
+  expect(focused()).toBe(all[1]);
+  key(all[1]!, 'ArrowDown');
+  expect(focused()).toBe(all[2]);
+  // toggling checked keeps the same item ids, so focus stays on that checkbox
+  menu.groups = checkGroups(true, true);
+  await settle(menu);
+  expect(focused()).toBe(all[2]);
+  expect(all[2]!.getAttribute('aria-checked')).toBe('true');
+});
+

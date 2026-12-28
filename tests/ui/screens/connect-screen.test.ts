@@ -198,7 +198,9 @@ test('the permission hint also mentions a mistyped address', async () => {
 test('for the weather and the energy two more rights are named, as a choice: the seven stay the seven', async () => {
   const screen = await open();
   expect(screen.shadowRoot!.querySelectorAll('.rights li')).toHaveLength(7);
-  expect(inside(screen, '.rights-more').textContent?.replace(/\s+/g, ' ').trim()).toBe('Voor de widgets Weer en Energie ook Locatie en Energie, als je Homey die rechten aanbiedt.');
+  const more = [...screen.shadowRoot!.querySelectorAll('.rights-more')].map((p) => p.textContent?.replace(/\s+/g, ' ').trim());
+  expect(more).toEqual(['Voor de widgets Weer en Energie ook Locatie en Energie, als je Homey die rechten aanbiedt.',
+    'Voor Moods, Logic, Wie is thuis en de Tijdlijn ook die rechten, als je die widgets wilt.']);
 });
 
 test('it advises a key of its own for every device, and says where the key goes', async () => {

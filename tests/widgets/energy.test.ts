@@ -83,6 +83,17 @@ test('kilowatt hours with one decimal below ten, whole above, in the language of
   expect(energySentence(readEnergyReport({ electricity: { consumedPeriod: 2 } })!, 'month', nl)).toBe('Energie deze maand: 2,0 kilowattuur verbruikt');
 });
 
+test('a house with a smart meter: the grid in and out is said too, after the sun and the battery', () => {
+  const nl = createTranslate('nl');
+  const en = createTranslate('en');
+  const meter = readEnergyReport({ electricity: { consumedPeriod: 23.4, generatedPeriod: 6.2, batteryChargedPeriod: 2.5, batteryDischargedPeriod: 1.3, importedPeriod: 890.2, exportedPeriod: 456.7 } })!;
+  expect(energySentence(meter, 'day', nl)).toBe('Energie vandaag: 23 kilowattuur verbruikt, 6,2 van de zon, accu +1,2, 890 van het net, 457 terug aan het net');
+  expect(energySentence(meter, 'day', en)).toBe('Energy today: 23 kilowatt hours used, 6.2 from the sun, battery +1.2, 890 from the grid, 457 back to the grid');
+  // only the grid, and nothing back: a nought is a real value
+  const gridOnly = readEnergyReport({ electricity: { consumedPeriod: 4.8, importedPeriod: 3.1, exportedPeriod: 0 } })!;
+  expect(energySentence(gridOnly, 'week', nl)).toBe('Energie deze week: 4,8 kilowattuur verbruikt, 3,1 van het net, 0,0 terug aan het net');
+});
+
 test('only what the dashboard uses goes to a page: totals, the devices with their use, the hours or days', async () => {
   const { slimEnergy } = await import('../../src/widgets/energy');
   const slim = slimEnergy(day)!;

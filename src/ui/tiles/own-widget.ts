@@ -61,6 +61,7 @@ export class MhOwnWidget extends LitElement {
     ctx: { attribute: false },
     widget: { attribute: false },
     editing: { type: Boolean },
+    fill: { type: Boolean, reflect: true },
     coverLabel: { attribute: false },
     state: { state: true },
     attempt: { state: true },
@@ -70,6 +71,8 @@ export class MhOwnWidget extends LitElement {
   declare ctx: UiContext;
   declare widget: WidgetFile;
   declare editing: boolean;
+  /** Fills the available height in multi-row tiles and panel view, overriding sized height and max-height. */
+  declare fill: boolean;
   /** What the cover says while editing, when the tile says it: while sizing, what a tap does. */
   declare coverLabel: string | null;
   declare state: HostState | 'crashed' | 'safe';
@@ -83,6 +86,7 @@ export class MhOwnWidget extends LitElement {
   constructor() {
     super();
     this.editing = false;
+    this.fill = false;
     this.coverLabel = null;
     this.state = 'loading';
     this.attempt = 0;
@@ -92,6 +96,8 @@ export class MhOwnWidget extends LitElement {
     :host { display: block; position: relative; height: 100%; min-height: var(--tile-height); }
     iframe { display: block; width: 100%; height: 100%; min-height: var(--tile-height); max-height: var(--widget-max-height); border: 0; background: transparent; color-scheme: light dark; }
     :host([sized]) iframe { height: var(--widget-height); }
+    :host([fill]) .slot { height: 100%; }
+    :host([fill]) iframe, :host([fill][sized]) iframe { max-height: none; height: 100%; }
     .cover {
       all: unset; box-sizing: border-box; position: absolute; inset: 0; cursor: grab; border-radius: var(--tile-radius);
     }

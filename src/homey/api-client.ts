@@ -1,7 +1,8 @@
 import { addressShape, privateIPv4From } from './address';
+import { MAX_CAMERA_BYTES, parseCameraTimestamp, readBoundedImage, resolveSafeCameraUrl } from '../controls/camera-image';
 import { ConnectionError, type ClientEvent, type HistoryPeriod, type HomeyClient } from './client';
 import { seriesFrom, sourcesFrom, switchesFrom, yearFrom } from './history';
-import { toDevice, toSnapshot } from './map';
+import { toDevice, toDeviceImages, toSnapshot } from './map';
 import { candidatesFor, chooseRoute, CLOUD_TIMEOUT_MS, FIRST_LOCAL_TIMEOUT_MS, isHomeyId, isIPv4, LOCAL_TIMEOUT_MS, probe, watchForLocal, type RouteCandidate } from './routes';
 import type { CapabilityValue, Device, HomeySnapshot, Route } from './types';
 import { periodArgs } from '../widgets/energy';
@@ -31,6 +32,10 @@ export interface LibDevice {
   capabilities?: string[];
   makeCapabilityInstance?(capabilityId: string, listener: (value: unknown) => void): unknown;
 }
+/** Asks the hub itself, not what the library keeps of an earlier answer. */
+type Fresh = { $cache: false };
+const FRESH: Fresh = { $cache: false };
+
 export interface LibApi {
   sessions: { getSessionMe(): Promise<{ intersectedScopes?: string[]; scopes?: string[] }> };
   devices: {
@@ -55,6 +60,17 @@ export interface LibApi {
     getReportDay(args: { date: string }): Promise<unknown>;
     getReportWeek(args: { isoWeek: string }): Promise<unknown>;
     getReportMonth(args: { yearMonth: string }): Promise<unknown>;
+  };
+  /** The managers of the widgets for moods, Logic, who is home and the timeline; absent on a library without them. */
+  moods?: { getMoods(args: Fresh): Promise<unknown>; getMood(args: { id: string } & Fresh): Promise<unknown>; setMood(args: { id: string }): Promise<unknown> };
+  logic?: { getVariables(args: Fresh): Promise<unknown>; updateVariable(args: { id: string; variable: { value: boolean | number } }): Promise<unknown> };
+  users?: { getUsers(args: Fresh): Promise<unknown> };
+  notifications?: { getNotifications(args: Fresh): Promise<unknown>; getOwners(args: Fresh): Promise<unknown> };
+  /** Camera and device images manager; optional for libraries without it. */
+  images?: {
+    getImages(): Promise<Record<string, unknown>>;
+    connect?(): Promise<unknown>;
+    on?(event: string, listener: (image: unknown) => void): unknown;
   };
   insights: {
     getLogs(): Promise<Collection>;
@@ -86,10 +102,11 @@ export interface ApiClientDeps {
 type Buffered =
   | { kind: 'value'; deviceId: string; capabilityId: string; value: CapabilityValue; at: string }
   | { kind: 'device'; raw: unknown }
-  | { kind: 'removed'; deviceId: string };
+  | { kind: 'removed'; deviceId: string }
+  | { kind: 'cameraImage'; deviceId: string; imageId: string; lastUpdated: string };
 
 interface Connection {
-  api: LibApi; route: Route; closed: boolean; subscribed: Set<string>;
+  api: LibApi; route: Route; baseUrl: string; closed: boolean; subscribed: Set<string>;
   /** While set, live reports are kept here, in arrival order, instead of being emitted. A value replaces the earlier one for the same capability. */
   buffer: Map<string, Buffered> | null;
 }
@@ -120,6 +137,11 @@ const deviceFrom = (raw: unknown, lookup: (id: string) => Device | undefined): D
   if (deviceClass !== null) next.deviceClass = deviceClass;
   if (typeof r['available'] === 'boolean') next.available = r['available'];
   if ('unavailableMessage' in r) next.unavailableMessage = text('unavailableMessage');
+  if (Array.isArray(r['images'])) {
+    const images = toDeviceImages(r['images']);
+    if (images.length > 0) next.images = images;
+    else delete next.images;
+  }
   return next;
 };
 
@@ -143,6 +165,11 @@ const READ_ONLY: Record<string, readonly string[]> = {
   weather: ['getWeather', 'getWeatherHourly', 'getState'],
   geolocation: ['getOptionLocation', 'getState'],
   energy: ['getState', 'getLiveReport', 'getReportsAvailable', 'getReportDay', 'getReportWeek', 'getReportMonth', 'getReportYear', 'getCurrency'],
+  moods: ['getMoods'],
+  logic: ['getVariables'],
+  users: ['getUsers', 'getUserMe'],
+  presence: ['getPresent', 'getAsleep'],
+  notifications: ['getNotifications', 'getOwners'],
 };
 
 export function createHomeyApiClient(
@@ -173,6 +200,34 @@ export function createHomeyApiClient(
    * and an incomplete device report is laid over the device it is about.
    */
   let remembered = new Map<string, Device>();
+  /** Private camera URL and object-id maps; raw URLs and owner URIs are never placed on Device objects. */
+  const imageUrls = new Map<string, string>();
+  const imageOwners = new Map<string, { deviceId: string; imageId: string }>();
+  const imageKey = (deviceId: string, imageId: string): string => JSON.stringify([deviceId, imageId]);
+  const clearDeviceImages = (deviceId: string): void => {
+    const prefix = `${JSON.stringify([deviceId, '']).slice(0, -3)}`;
+    for (const key of [...imageUrls.keys()]) if (key.startsWith(prefix)) imageUrls.delete(key);
+    for (const [objId, owner] of [...imageOwners.entries()]) if (owner.deviceId === deviceId) imageOwners.delete(objId);
+  };
+  const recordDeviceImages = (raw: unknown): void => {
+    const deviceId = deviceIdOf(raw);
+    if (!deviceId || typeof raw !== 'object' || raw === null) return;
+    const list = (raw as Record<string, unknown>)['images'];
+    if (!Array.isArray(list)) return;
+    clearDeviceImages(deviceId);
+    for (const entry of list) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const item = entry as Record<string, unknown>;
+      const nested = typeof item['imageObj'] === 'object' && item['imageObj'] !== null ? item['imageObj'] as Record<string, unknown> : null;
+      const objId = typeof nested?.['id'] === 'string' && nested['id'] !== '' ? nested['id'] : null;
+      const imageId = typeof item['id'] === 'string' && item['id'] !== '' ? item['id'] : objId;
+      if (!imageId) continue;
+      const rawUrl = typeof nested?.['url'] === 'string' ? nested['url'] : typeof item['url'] === 'string' ? item['url'] : null;
+      if (rawUrl) imageUrls.set(imageKey(deviceId, imageId), rawUrl);
+      if (objId) imageOwners.set(objId, { deviceId, imageId });
+      else imageOwners.set(imageId, { deviceId, imageId });
+    }
+  };
   let bufferSeq = 0;
   let livenessHandle: unknown = null;
   let checking = false;
@@ -201,6 +256,22 @@ export function createHomeyApiClient(
    * Reads from Insights: a missing right (403) or log (404) is nothing, a rejected key (401) goes the way of every
    * rejected key and is an auth failure; anything else is unreachable.
    */
+  /**
+   * Asks a manager of the new widgets: without a connection it cannot, a hub without that manager has none (404), and a
+   * rejected key (401) goes the way of every rejected key. Anything else, such as a missing right (403), is thrown on.
+   */
+  const widgetCall = async (call: (api: LibApi) => (() => Promise<unknown>) | null): Promise<unknown> => {
+    const conn = current;
+    if (!conn) throw new ConnectionError('unreachable');
+    const asked = call(conn.api);
+    if (!asked) throw Object.assign(new Error('This hub has no such manager'), { statusCode: 404 });
+    try {
+      return await asked();
+    } catch (error) {
+      if (statusOf(error) === 401) authFailed();
+      throw error;
+    }
+  };
   const readInsights = async (fn: () => Promise<unknown>): Promise<unknown> => {
     try {
       return await fn();
@@ -263,7 +334,7 @@ export function createHomeyApiClient(
       debug: () => {},
     });
     // Everything this connection reports is kept until its devices have been read and handed over.
-    const conn: Connection = { api, route: candidate.route, closed: false, subscribed: new Set(), buffer: new Map() };
+    const conn: Connection = { api, route: candidate.route, baseUrl: candidate.baseUrl, closed: false, subscribed: new Set(), buffer: new Map() };
     try {
       let session: { intersectedScopes?: string[]; scopes?: string[] };
       try {
@@ -286,8 +357,22 @@ export function createHomeyApiClient(
       api.devices.on('device.create', (device) => { if (!conn.closed) onDevice(conn, device); });
       api.devices.on('device.delete', (device) => { if (!conn.closed) onDeviceRemoved(conn, device); });
 
+      if (api.images) {
+        try {
+          await api.images.connect?.();
+        } catch {
+          // Camera image events are optional; missing permission must never break the connection.
+        }
+        api.images.on?.('image.create', (image) => { if (!conn.closed) onImageEvent(conn, image, false); });
+        api.images.on?.('image.update', (image) => { if (!conn.closed) onImageEvent(conn, image, false); });
+        api.images.on?.('image.delete', (image) => { if (!conn.closed) onImageEvent(conn, image, true); });
+      }
+
       const devices = await read(() => api.devices.getDevices());
-      for (const device of Object.values(devices)) subscribeDevice(conn, device);
+      for (const device of Object.values(devices)) {
+        recordDeviceImages(device);
+        subscribeDevice(conn, device);
+      }
       const zones = await read(() => api.zones.getZones());
       const flows = await read(() => api.flow.getFlows());
       const advancedFlows = await read(() => api.flow.getAdvancedFlows());
@@ -305,8 +390,38 @@ export function createHomeyApiClient(
     }
   };
 
+  const onImageEvent = (conn: Connection, raw: unknown, deleted: boolean): void => {
+    if (typeof raw !== 'object' || raw === null) return;
+    const item = raw as Record<string, unknown>;
+    const objId = typeof item['id'] === 'string' && item['id'] !== '' ? item['id'] : null;
+    if (!objId) return;
+    const owner = imageOwners.get(objId);
+    if (!owner) return;
+    noteReport(conn);
+    if (deleted) {
+      imageUrls.delete(imageKey(owner.deviceId, owner.imageId));
+      imageOwners.delete(objId);
+      return;
+    }
+    if (typeof item['url'] === 'string' && item['url'] !== '') {
+      imageUrls.set(imageKey(owner.deviceId, owner.imageId), item['url']);
+    }
+    const lastUpdated = parseCameraTimestamp(item['lastUpdated']) ?? new Date(deps.now()).toISOString();
+    if (conn.buffer) {
+      conn.buffer.set(`\u0000${++bufferSeq}`, { kind: 'cameraImage', deviceId: owner.deviceId, imageId: owner.imageId, lastUpdated });
+      return;
+    }
+    const known = remembered.get(owner.deviceId);
+    if (known?.images) {
+      const images = known.images.map((image) => (image.id === owner.imageId ? { ...image, lastUpdated } : image));
+      remembered.set(owner.deviceId, { ...known, images });
+    }
+    emit({ type: 'cameraImage', deviceId: owner.deviceId, imageId: owner.imageId, lastUpdated });
+  };
+
   const onDevice = (conn: Connection, raw: unknown): void => {
     noteReport(conn);
+    recordDeviceImages(raw);
     subscribeDevice(conn, raw);
     if (conn.buffer) {
       conn.buffer.set(`\u0000${++bufferSeq}`, { kind: 'device', raw });
@@ -322,6 +437,7 @@ export function createHomeyApiClient(
     const id = deviceIdOf(raw);
     if (id === null) return;
     noteReport(conn);
+    clearDeviceImages(id);
     if (conn.buffer) {
       conn.buffer.set(`\u0000${++bufferSeq}`, { kind: 'removed', deviceId: id });
       return;
@@ -339,10 +455,17 @@ export function createHomeyApiClient(
     delete devices[''];
     for (const entry of buffer?.values() ?? []) {
       if (entry.kind === 'device') {
+        recordDeviceImages(entry.raw);
         const device = deviceFrom(entry.raw, (id) => devices[id]);
         if (device) devices[device.id] = device;
       } else if (entry.kind === 'removed') {
+        clearDeviceImages(entry.deviceId);
         delete devices[entry.deviceId];
+      } else if (entry.kind === 'cameraImage') {
+        const device = devices[entry.deviceId];
+        if (!device?.images) continue;
+        const images = device.images.map((image) => (image.id === entry.imageId ? { ...image, lastUpdated: entry.lastUpdated } : image));
+        devices[entry.deviceId] = { ...device, images };
       } else {
         const device = devices[entry.deviceId];
         const capability = device?.capabilities[entry.capabilityId];
@@ -360,6 +483,7 @@ export function createHomeyApiClient(
     for (const entry of buffer?.values() ?? []) {
       if (entry.kind === 'device') onDevice(conn, entry.raw);
       else if (entry.kind === 'removed') onDeviceRemoved(conn, { id: entry.deviceId });
+      else if (entry.kind === 'cameraImage') emit({ type: 'cameraImage', deviceId: entry.deviceId, imageId: entry.imageId, lastUpdated: entry.lastUpdated });
       else emit({ type: 'capability', deviceId: entry.deviceId, capabilityId: entry.capabilityId, value: entry.value, at: entry.at });
     }
   };
@@ -733,6 +857,14 @@ export function createHomeyApiClient(
       if ('yearMonth' in args) return energy.getReportMonth(args);
       return energy.getReportDay(args);
     },
+    readMoods: () => widgetCall(({ moods }) => (moods ? () => moods.getMoods(FRESH) : null)),
+    readMood: (id) => widgetCall(({ moods }) => (moods ? () => moods.getMood({ id, ...FRESH }) : null)),
+    async setMood(id) { await widgetCall(({ moods }) => (moods ? () => moods.setMood({ id }) : null)); },
+    readVariables: () => widgetCall(({ logic }) => (logic ? () => logic.getVariables(FRESH) : null)),
+    async setVariable(id, value) { await widgetCall(({ logic }) => (logic ? () => logic.updateVariable({ id, variable: { value } }) : null)); },
+    readPeople: () => widgetCall(({ users }) => (users ? () => users.getUsers(FRESH) : null)),
+    readTimeline: () => widgetCall(({ notifications }) => (notifications ? () => notifications.getNotifications(FRESH) : null)),
+    readTimelineOwners: () => widgetCall(({ notifications }) => (notifications ? () => notifications.getOwners(FRESH) : null)),
     rawManagers: {
       async call(manager, operation, args) {
         if (!current) throw new ConnectionError('unreachable');
@@ -746,7 +878,7 @@ export function createHomeyApiClient(
       },
       async listen(uri, onEvent) {
         if (!current) throw new ConnectionError('unreachable');
-        if (!/^homey:manager:(?:energy|weather)$/.test(uri)) throw new Error(`Not for measuring: ${uri}`);
+        if (!/^homey:manager:(?:energy|weather|moods|logic|users|notifications)$/.test(uri)) throw new Error(`Not for measuring: ${uri}`);
         const api = current.api as unknown as { subscribe(uri: string, handlers: { onEvent(event: string, data: unknown): void }): Promise<{ unsubscribe(): void }> };
         const subscription = await api.subscribe(uri, { onEvent: (event) => onEvent(event) });
         return () => subscription.unsubscribe();
@@ -787,6 +919,51 @@ export function createHomeyApiClient(
         listeners.delete(listener);
       };
     },
+    async readCameraImage(deviceId, imageId, options) {
+      const conn = current;
+      if (!conn) throw new ConnectionError('unreachable');
+      const rawUrl = imageUrls.get(imageKey(deviceId, imageId));
+      if (!rawUrl) throw new Error('camera-not-found');
+      const target = resolveSafeCameraUrl(rawUrl, conn.baseUrl);
+      if (!target) throw new Error('bad-url');
+
+      const controller = new AbortController();
+      let timedOut = false;
+      const onOuterAbort = () => controller.abort();
+      if (options?.signal?.aborted) controller.abort();
+      options?.signal?.addEventListener('abort', onOuterAbort, { once: true });
+      const timer = deps.setTimeout(() => { timedOut = true; controller.abort(); }, 8_000);
+      try {
+        const response = await deps.fetch(target.href, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${settings.apiKey}` },
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+        if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) throw new Error('redirect-refused');
+        if (response.status === 401) {
+          authFailed();
+          throw new Error('auth');
+        }
+        if (response.status === 429) throw new Error('camera-budget');
+        if (!response.ok) throw new Error('unreachable');
+        const bounded = await readBoundedImage(response.body, response.headers.get('content-length'), MAX_CAMERA_BYTES, controller.signal);
+        const updatedAt = remembered.get(deviceId)?.images?.find((img) => img.id === imageId)?.lastUpdated ?? null;
+        return { ...bounded, updatedAt, source: 'fresh' };
+      } catch (error) {
+        if (error instanceof Error && (error.message === 'too-large' || error.message === 'bad-image' || error.message === 'auth' || error.message === 'camera-budget' || error.message === 'redirect-refused')) {
+          throw error;
+        }
+        if (controller.signal.aborted) throw new Error(timedOut ? 'timeout' : 'aborted');
+        throw new Error('unreachable');
+      } finally {
+        deps.clearTimeout(timer);
+        options?.signal?.removeEventListener('abort', onOuterAbort);
+      }
+    },
+    cameraImageUrl(deviceId, imageId) {
+      return imageUrls.get(imageKey(deviceId, imageId)) ?? null;
+    },
     disconnect() {
       disconnected = true;
       stopRecovery();
@@ -795,6 +972,8 @@ export function createHomeyApiClient(
       stopWatching = () => {};
       if (current) closeConnection(current);
       current = null;
+      imageUrls.clear();
+      imageOwners.clear();
       listeners = new Set();
     },
     getHomeyId() {

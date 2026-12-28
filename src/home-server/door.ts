@@ -1,13 +1,14 @@
 // The door of the app on the hub for a device away from home: one open question of the app's own web API, reached through
 // the cloud of Athom without a key. It answers only the questions it knows, only to a device paired from outside with a code
 // for away: the shared documents, and of the widgets that stand on a dashboard of the house what a page at home has of them
-// (the widgets of other apps, their news, the calendar without places or names). Never controlling, flows, history or
-// anything else of the hub. It never throws (the hub would pass the text of an error on) and never logs what it is asked.
+// (the widgets of other apps, their news, the calendar without places or names, who is home with only a name and a word).
+// Never controlling, flows, history or anything else of the hub. It never throws (the hub would pass the text of an error on) and never logs what it is asked.
 import { DOOR_CALLS, DOOR_LIMITS, SHARED_FORMAT, type DoorCall, type DoorCan, type DoorError } from '../sync/protocol';
 import { apiPath, parseAppRef, type AppWidgetRow, type AppWidgets } from './app-widgets';
 import { parseWants, placedAppWidgets, type HubLive } from './app-live';
 import { calendarView, chosenCalendars, placedCalendar, type CalendarsRead } from './calendars';
 import { createDoorNews } from './door-news';
+import { awayPeople, placedSettings } from './widget-reads';
 import type { Documents, Refusal } from './documents';
 import type { PairedDevice, Pairing } from './pairing';
 
@@ -22,6 +23,8 @@ const MAX_TOKEN = 100;
 const MAX_NAME = 200;
 /** How long the list of the widgets of apps is kept before the hub is asked again. */
 const LIST_KEPT_MS = 60_000;
+/** How long the users are kept before the hub is asked again, as at home. */
+const PEOPLE_KEPT_MS = 30_000;
 const PAGE = /^[A-Za-z0-9_-]{8,40}$/;
 
 export interface DoorDeps {
@@ -36,6 +39,8 @@ export interface DoorDeps {
   appLive?: Pick<HubLive, 'want' | 'drop' | 'subscribe'>;
   /** The calendars of the calendar widget. */
   calendars?: { read(): CalendarsRead };
+  /** The users of the hub, for who is home; and which hub this is, as the layouts call it. */
+  people?: { homeyId(): string | null; read(): Promise<unknown> };
   setTimeout?(fn: () => void, ms: number): unknown;
   clearTimeout?(handle: unknown): void;
 }
@@ -61,11 +66,12 @@ export function createDoor(deps: DoorDeps) {
   let minute = -1;
   const counts = new Map<string, number>();
   let listed: { at: number; read: Promise<ListState> } | null = null;
+  let users: { at: number; read: Promise<unknown> } | null = null;
   const news = deps.appLive && deps.setTimeout && deps.clearTimeout
     ? createDoorNews({ live: deps.appLive, boot: deps.boot, now: deps.now, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout })
     : null;
   const stopUnpaired = news ? deps.pairing.subscribe((id) => news.dropDevice(id)) : null;
-  const can: DoorCan[] = [...(deps.appWidgets ? ['app-widgets' as const] : []), ...(deps.calendars ? ['calendar' as const] : [])];
+  const can: DoorCan[] = [...(deps.appWidgets ? ['app-widgets' as const] : []), ...(deps.calendars ? ['calendar' as const] : []), ...(deps.people ? ['people' as const] : [])];
 
   /** Whether one more question fits in its bucket this minute. */
   function allowed(bucket: string, limit: number): boolean {
@@ -125,6 +131,35 @@ export function createDoor(deps: DoorDeps) {
     return { calendar: calendarView(deps.calendars.read(), { chosen: chosenCalendars(layouts) }) };
   }
 
+  /** The Who's home widgets on the dashboards of this hub, by their settings; none on those of another hub count. */
+  const placedPeople = (people: NonNullable<DoorDeps['people']>) => placedSettings(deps.documents.layouts(), people.homeyId(), 'people');
+
+  /** The users as the hub gives them, kept a while for every device; what could not be read is not kept. */
+  function readUsers(people: NonNullable<DoorDeps['people']>): Promise<unknown> {
+    // a clock that is put back keeps nothing for longer
+    if (users && Math.abs(deps.now() - users.at) < PEOPLE_KEPT_MS) return users.read;
+    const kept = { at: deps.now(), read: people.read() };
+    users = kept;
+    kept.read.catch(() => { if (users === kept) users = null; });
+    return kept.read;
+  }
+
+  /** Who is home, only for a Who's home that stands; looked at again after the hub answered. */
+  async function people(): Promise<Answer> {
+    const source = deps.people;
+    if (!source || placedPeople(source).length === 0) return no('none');
+    let raw: unknown;
+    try {
+      raw = await readUsers(source);
+    } catch (error) {
+      const { statusCode } = (isRecord(error) ? error : {}) as { statusCode?: unknown };
+      // a hub without users to read is no different for the page from an app that may not read them
+      return no(statusCode === 401 || statusCode === 403 || statusCode === 404 ? 'no-key' : 'refused');
+    }
+    const placed = placedPeople(source);
+    return placed.length === 0 ? no('none') : { people: awayPeople(raw, placed) };
+  }
+
   function appNews(device: PairedDevice, body: Record<string, unknown>): Answer {
     const page = text(body['page'], 40);
     if (!PAGE.test(page)) return no('bad');
@@ -135,14 +170,14 @@ export function createDoor(deps: DoorDeps) {
   }
 
   /** The questions of the widgets of a paired device, in buckets of their own; after waiting on the hub the device is looked up again. */
-  async function widgetCall(call: 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar', device: PairedDevice, token: string, body: Record<string, unknown>): Promise<Answer> {
+  async function widgetCall(call: 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar' | 'people', device: PairedDevice, token: string, body: Record<string, unknown>): Promise<Answer> {
     const [bucket, limit] = call === 'app-widget-api' ? ['api', DOOR_RATE.widgetApi] : call === 'app-news' ? ['news', DOOR_RATE.news] : ['widget', DOOR_RATE.widget];
     // counted first: a question that is too big still costs the hub its measuring
     if (!allowed(`${bucket}:${device.id}`, limit)) return no('busy');
     if (size(body) > DOOR_LIMITS.widgetApi) return no('too-big');
     if (call === 'app-news') return appNews(device, body);
     if (call === 'calendar') return calendar();
-    const answer = call === 'app-widget' ? await appWidget(body) : await appWidgetApi(body);
+    const answer = call === 'people' ? await people() : call === 'app-widget' ? await appWidget(body) : await appWidgetApi(body);
     // unpaired while the hub answered: nothing goes out
     return deps.pairing.findAway(token)?.id === device.id ? answer : no('not-paired');
   }
@@ -190,7 +225,7 @@ export function createDoor(deps: DoorDeps) {
     const token = text(request['token'], MAX_TOKEN);
     const device = deps.pairing.findAway(token);
     if (!device) return allowed('unpaired', DOOR_RATE.unpaired) ? no('not-paired') : no('busy');
-    if (call === 'app-widget' || call === 'app-widget-api' || call === 'app-news' || call === 'calendar') return widgetCall(call, device, token, request);
+    if (call === 'app-widget' || call === 'app-widget-api' || call === 'app-news' || call === 'calendar' || call === 'people') return widgetCall(call, device, token, request);
     if (!allowed(`device:${device.id}`, DOOR_RATE.paired)) return no('busy');
     return paired(call, device, request);
   }

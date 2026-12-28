@@ -111,10 +111,13 @@ test('a widget that asks for more height spans as many rows as it needs, so the 
   tile.style.setProperty('--tile-gap', '10px');
   const ask = (px: number) => tile.shadowRoot!.querySelector('.tile')!.dispatchEvent(new CustomEvent('widget-height', { detail: { px }, bubbles: true, composed: true }));
   ask(300);
+  expect(tile.hasAttribute('data-rows')).toBe(false);
   expect(tile.style.getPropertyValue('grid-row')).toBe('span 3');
   ask(168);
+  expect(tile.hasAttribute('data-rows')).toBe(false);
   expect(tile.style.getPropertyValue('grid-row')).toBe('span 2');
   ask(100);
+  expect(tile.hasAttribute('data-rows')).toBe(false);
   expect(tile.style.getPropertyValue('grid-row')).toBe('');
 });
 

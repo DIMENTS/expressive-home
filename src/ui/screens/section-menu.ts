@@ -37,8 +37,10 @@ export class MhSectionMenu extends LitElement {
 
   static override styles = [sharedStyles, css`
     :host { position: relative; display: inline-flex; flex: none; }
+    /* without weight: the touch area of \`.hit\` keeps its place on the button */
+    :where(.trigger) { all: unset; }
     .trigger {
-      all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center;
+      box-sizing: border-box; cursor: pointer; display: grid; place-items: center;
       width: var(--icon-button-size); height: var(--icon-button-size); margin: calc(var(--space-8) * -1) calc(var(--space-8) * -1) calc(var(--space-8) * -1) 0;
       border-radius: var(--shape-full); color: var(--section-menu-trigger-fg); --icon-size: var(--icon-m);
     }

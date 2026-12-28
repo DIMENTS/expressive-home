@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
-import { AWAY_KEY, awayPairing, createSynced, keepAwayPairing, pairAway } from '../../../src/ui/app/synced';
+import { AWAY_KEY, awayPairing, createSynced, homeOnly, keepAwayPairing, pairAway, peopleAway } from '../../../src/ui/app/synced';
 import { RequestError } from '../../../src/served/link';
 import { AWAY_LIVE } from '../../../src/widgets/away-live';
 import { LIVE_TIMES } from '../../../src/widgets/app-live';
@@ -176,6 +176,74 @@ test('the calendar through the door; an app of before says to update it', async 
   await tick(15_000);
   await expect(synced.readCalendar()).rejects.toBeInstanceOf(RequestError);
   await expect(synced.readCalendar()).rejects.toMatchObject({ status: 400 });
+});
+
+test('who is home through the door; one just placed is asked again a little later; an app of before says to update it', async () => {
+  let can: string[] | undefined = ['people'];
+  let placed = false;
+  const { synced, asked, tick } = paired((body) => {
+    if (body['call'] === 'session') return { ...SESSION, ...(can ? { can } : {}) };
+    return placed ? { people: [{ id: 'away:1', name: 'Sanne', state: 'home' }] } : { error: 'none' };
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await tick(0);
+  const read = synced.readPeople();
+  await settle();
+  placed = true;
+  await tick(2_000);
+  expect(await read).toEqual([{ id: 'away:1', name: 'Sanne', state: 'home' }]);
+  expect(asked.filter((body) => body['call'] === 'people')).toEqual([{ call: 'people', token: TOK }, { call: 'people', token: TOK }]);
+  can = ['calendar'];
+  await tick(15_000);
+  await expect(synced.readPeople()).rejects.toMatchObject({ status: 426 });
+  expect(asked.filter((body) => body['call'] === 'people')).toHaveLength(2);
+});
+
+test('who is home through the door when the app on the hub may not read users: said at once, and not asked again', async () => {
+  const { synced, asked, tick } = paired((body) => (body['call'] === 'session' ? { ...SESSION, can: ['people'] } : { error: 'no-key' }));
+  await tick(0);
+  await expect(synced.readPeople()).rejects.toMatchObject({ status: 404, body: { error: 'no-key' } });
+  expect(asked.filter((body) => body['call'] === 'people')).toHaveLength(1);
+});
+
+test('who is home through the door when none stands on the dashboards of the hub, also a little later: only to be seen at home', async () => {
+  const { synced, tick } = paired((body) => (body['call'] === 'session' ? { ...SESSION, can: ['people'] } : { error: 'none' }));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  await tick(0);
+  const failed = expect(synced.readPeople()).rejects.toMatchObject({ status: 404, body: { error: 'home-only' } });
+  await settle();
+  await tick(2_000);
+  await settle();
+  await tick(5_000);
+  await settle();
+  await failed;
+});
+
+test('who is home on a paired page: with the key of this browser when it may, else through the door', async () => {
+  const door = vi.fn(async () => 'door');
+  const refused = Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  expect(await peopleAway({ may: () => true, read: async () => 'key' }, door)).toBe('key');
+  expect(door).not.toHaveBeenCalled();
+  expect(await peopleAway({ may: () => true, read: async () => { throw refused; } }, door)).toBe('door');
+  // a library of the hub that cannot read users at all
+  expect(await peopleAway({ may: () => true, read: async () => { throw Object.assign(new Error('This hub has no such manager'), { statusCode: 404 }); } }, door)).toBe('door');
+  const read = vi.fn(async () => 'key');
+  expect(await peopleAway({ may: () => false, read }, door)).toBe('door');
+  expect(read).not.toHaveBeenCalled();
+  // the hub out of reach is no reason to go through the door
+  const offline = new Error('offline');
+  await expect(peopleAway({ may: () => true, read: async () => { throw offline; } }, door)).rejects.toBe(offline);
+});
+
+test('moods, Logic and the timeline on a paired page without the right: only to be seen at home', async () => {
+  const refused = Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  expect(await homeOnly({ may: () => true, read: async () => 'key' })).toBe('key');
+  await expect(homeOnly({ may: () => true, read: async () => { throw refused; } })).rejects.toMatchObject({ status: 404, body: { error: 'home-only' } });
+  const read = vi.fn(async () => 'key');
+  await expect(homeOnly({ may: () => false, read })).rejects.toMatchObject({ status: 404, body: { error: 'home-only' } });
+  expect(read).not.toHaveBeenCalled();
+  const offline = new Error('offline');
+  await expect(homeOnly({ may: () => true, read: async () => { throw offline; } })).rejects.toBe(offline);
 });
 
 test('the news of apps is asked for under a name of this tab made with random bytes', async () => {

@@ -1,8 +1,8 @@
 import type { TileSpec } from '../../dashboard/types';
 import type { ShownDensity } from '../../theme/types';
 
-/** The widgets that read something of the hub, and the setting that gives them a second row. */
-export const SECOND_ROW: Readonly<Record<string, string>> = { weather: 'days', energy: 'devices', calendar: 'days' };
+/** The widgets that can be taller, and the setting that gives them a second row. */
+export const SECOND_ROW: Readonly<Record<string, string>> = { weather: 'days', energy: 'devices', calendar: 'days', mood: 'more', timeline: 'more', chart: 'taller' };
 
 /** Whether a widget has a second row by its settings: when wide and asked for; never when every tile is one line. */
 export function secondRow(spec: TileSpec, density: ShownDensity): boolean {

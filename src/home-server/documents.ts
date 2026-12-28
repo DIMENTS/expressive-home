@@ -7,30 +7,44 @@ import { parseWidgetOps } from '../widgets/widget-library';
 import type { WidgetsDoc } from '../widgets/widget-library';
 import type { HubLayout } from '../layout/types';
 import { normalizeLayouts } from '../storage/layout-normalize';
+import { groupIds } from '../widgets/more';
 import type { Role } from './pairing';
 import type { SharedDocument, SharedLayouts } from './shared-layouts';
 import type { SharedLooks } from './shared-looks';
 import type { SharedWidgets } from './shared-widgets';
 
-/** Why a change was not made: no right to arrange, not a change that can be read, or too much in all. */
-export type Refusal = { error: 'role' | 'bad' | 'too-big' };
+/**
+ * Why a change was not made: no right to arrange, something that is only placed at home, not a change that can be read,
+ * or too much in all.
+ */
+export type Refusal = { error: 'role' | 'at-home' | 'bad' | 'too-big' };
 
 export interface Revisions { layouts: number; looks: number; rescue: number; widgets: number }
 
+/** The ids in a setting of a group, as a set: the same people or variables in another order are the same. */
+const sameIds = (value: unknown): string => [...new Set(groupIds(value))].sort().join(',');
+
 /**
- * Every tile of a widget of an app, as what it is: the hub whose screens show it, its id, its widget and its settings. A
- * widget of an app runs at home with the key that may do everything, as its settings say; where it stands on the
- * dashboards of its hub, and how wide, is only arranging.
+ * Every tile that a device away from home may not put on a dashboard itself, as what it is. A widget of an app runs at home
+ * with the key that may do everything, as its settings say: its hub, id, widget and settings. A Who's home gives through
+ * the door whom it shows: its hub, id and those people. A Logic that may change variables lets every tablet at home change
+ * them: its hub, id and those variables. Where such a tile stands, and how wide, is only arranging.
  */
-function appTiles(layouts: Record<string, HubLayout>): Set<string> {
+function guardedTiles(layouts: Record<string, HubLayout>): Set<string> {
   const found = new Set<string>();
   for (const [hub, layout] of Object.entries(layouts)) {
     for (const board of layout.dashboards) {
       for (const section of board.sections ?? []) {
         for (const { spec } of section.tiles) {
-          if (spec.kind !== 'widget' || !spec.widget.startsWith('app:')) continue;
-          const settings = Object.entries(spec.settings).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-          found.add(JSON.stringify([hub, spec.id, spec.widget, settings]));
+          if (spec.kind !== 'widget') continue;
+          if (spec.widget.startsWith('app:')) {
+            const settings = Object.entries(spec.settings).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+            found.add(JSON.stringify([hub, spec.id, spec.widget, settings]));
+          } else if (spec.widget === 'people') {
+            found.add(JSON.stringify([hub, spec.id, spec.widget, sameIds(spec.settings['who'])]));
+          } else if (spec.widget === 'logic' && spec.settings['adjust'] === true) {
+            found.add(JSON.stringify([hub, spec.id, spec.widget, sameIds(spec.settings['variables'])]));
+          }
         }
       }
     }
@@ -49,15 +63,16 @@ export function createDocuments(deps: { layouts: SharedLayouts; looks: SharedLoo
     widgets: (): WidgetsDoc => deps.widgets.get(),
     /**
      * Saves the layouts of a page that knew `base`; when another saved in between, the document of now comes back. A device
-     * away from home arranges, but puts no widget of an app on a dashboard and gives none other settings.
+     * away from home arranges, but puts no widget of an app, Who's home or Logic that changes variables on a dashboard, and
+     * gives none another of what makes it so (`guardedTiles`).
      */
     putLayouts(role: Role, body: Record<string, unknown>, away = false): { ok: boolean; doc: SharedDocument } | Refusal {
       if (role !== 'edit') return { error: 'role' };
       const base = typeof body['base'] === 'number' ? body['base'] : -1;
       const now = deps.layouts.get();
       if (away && base === now.revision) {
-        const before = appTiles(now.layouts);
-        for (const tile of appTiles(normalizeLayouts(body['layouts']))) if (!before.has(tile)) return { error: 'role' };
+        const before = guardedTiles(now.layouts);
+        for (const tile of guardedTiles(normalizeLayouts(body['layouts']))) if (!before.has(tile)) return { error: 'at-home' };
       }
       return deps.layouts.put(base, body);
     },

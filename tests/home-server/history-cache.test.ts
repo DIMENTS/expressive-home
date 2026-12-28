@@ -39,6 +39,20 @@ test('equal requests are joined, and an answer is kept for as long as the hub sa
   expect(s.read).toHaveBeenCalledTimes(2);
 });
 
+test('a kept answer says how long it still holds, so a page does not keep it as long again', async () => {
+  const s = setup(60_000);
+  const first = s.cache.series(source(1), 'last24Hours');
+  await s.release();
+  expect((await first)?.updatesIn).toBe(60_000);
+  s.tick(45_000);
+  expect((await s.cache.series(source(1), 'last24Hours'))?.updatesIn).toBe(15_000);
+  // one that does not say keeps not saying
+  const none = setup(null);
+  const unknown = none.cache.series(source(1), 'last24Hours');
+  await none.release();
+  expect((await unknown)?.updatesIn).toBeNull();
+});
+
 test('never longer than five minutes, and another period is another answer', async () => {
   const s = setup(3_600_000);
   const first = s.cache.series(source(1), 'last7Days');

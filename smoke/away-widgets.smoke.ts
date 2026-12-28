@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { SHARED_FORMAT } from '../src/sync/protocol';
 
 // A phone paired with the app on its hub from outside, as on github.io: the widget of another app that stands on a dashboard
 // at home shows its page straight from the cloud of the hub, asks its back end through the door of the app and hears its
@@ -25,6 +26,9 @@ window.HomeyAPIV3Local = function () {
     zones: { getZones: async () => ({ 'z-1': { id: 'z-1', name: 'Woonkamer', parent: null } }) }, system: { getInfo: async () => ({}) },
     flow: { getFlows: none, getAdvancedFlows: none, triggerFlow: none, triggerAdvancedFlow: none },
     insights: { getLogs: none, getLogEntries: async () => [] },
+    // this key may not see the users, nor the moods
+    users: { getUsers: async () => { throw Object.assign(new Error('Missing Scopes'), { statusCode: 403 }); } },
+    moods: { getMoods: async () => { throw Object.assign(new Error('Missing Scopes'), { statusCode: 403 }); } },
     on: () => {}, destroy: () => {},
   };
 };`;
@@ -60,12 +64,12 @@ function house() {
   const pages = new Map<string, string>();
   const asked: string[] = [];
   const tile = (id: string, widget: string) => ({ id, spec: { kind: 'widget', id, size: 'wide', widget, settings: {} }, size: 'wide', label: null, icon: null, source: 'device' });
-  const layout = { dashboards: [{ id: OVERVIEW, name: null, icon: null, sections: [{ id: 'own:a', kind: 'own', column: 'left', name: 'Thuis', icon: null, tiles: [tile('w-1', REF), tile('cal', 'calendar')], hero: null }] }], known: [], names: {} };
+  const layout = { dashboards: [{ id: OVERVIEW, name: null, icon: null, sections: [{ id: 'own:a', kind: 'own', column: 'left', name: 'Thuis', icon: null, tiles: [tile('w-1', REF), tile('cal', 'calendar'), tile('p-1', 'people'), tile('m-1', 'mood')], hero: null }] }], known: [], names: {} };
   const now = Date.now();
   function answer(body: Record<string, unknown>): unknown {
     if (!paired || body['token'] !== TOKEN) return { error: 'not-paired' };
     switch (body['call']) {
-      case 'session': return { device: { name: 'Telefoon', role: 'use' }, format: 2, boot: 'b-1', revisions: { layouts: 1, looks: 0, rescue: 0, widgets: 0 }, can: ['app-widgets', 'calendar'] };
+      case 'session': return { device: { name: 'Telefoon', role: 'use' }, format: SHARED_FORMAT, boot: 'b-1', revisions: { layouts: 1, looks: 0, rescue: 0, widgets: 0 }, can: ['app-widgets', 'calendar', 'people'] };
       case 'layouts': return { revision: 1, layouts: { [ID]: layout }, sectionSeeds: {} };
       case 'looks': return { revision: 0, house: { theme: 'rustig', seed: null, mode: 'auto' }, themes: [], boards: {}, rescue: 0 };
       case 'widgets': return { revision: 0, widgets: [] };
@@ -78,6 +82,7 @@ function house() {
         return { cursor: String(cursor), news, gaps: [] };
       }
       case 'calendar': return { calendar: { timeZone: 'Europe/Amsterdam', calendars: [{ id: 'c-abcd', colour: 2, updatedAt: now, problem: null }], events: [{ calendar: 'c-abcd', title: 'Tandarts', start: now + 3_600_000, end: now + 5_400_000 }] } };
+      case 'people': return { people: [{ id: 'away:1', name: 'Sanne', state: 'home' }, { id: 'away:2', name: 'Joris', state: 'away' }] };
       default: return { error: 'bad' };
     }
   }
@@ -142,4 +147,14 @@ test('away from home the widget of an app and the calendar work through the door
   const asked = home.asked.length;
   await page.waitForTimeout(12_000);
   expect(home.asked.slice(asked).filter((call) => call === 'app-news')).toEqual([]);
+});
+
+test('away from home who is home comes through the door when the key may not see it; moods are only seen at home', async ({ page }) => {
+  test.setTimeout(60_000);
+  const home = house();
+  const { violations } = await open(page, home);
+  await expect(page.locator('mh-people-face .unseen')).toHaveText('Wie is thuis: Sanne thuis, Joris weg', { timeout: 20_000 });
+  await expect(page.locator('mh-mood-face .say')).toHaveText('Alleen thuis te zien');
+  expect(home.asked.filter((call) => call === 'people').length).toBeGreaterThan(0);
+  expect(await violations()).toEqual([]);
 });

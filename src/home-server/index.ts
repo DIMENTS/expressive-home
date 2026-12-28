@@ -6,6 +6,8 @@ import type { HomeyClient } from '../homey/client';
 import { BUTTON_CARD } from '../homey/buttons';
 import { isHomeyId } from '../homey/routes';
 import { createButtons, type ButtonCard } from './buttons';
+import { anyCamera } from '../controls/camera';
+import { createCameras } from './cameras';
 import { createFlowKey, type FlowKeyResult, type FlowKeyState } from './flow-key';
 import { createHubLink, withoutSecrets } from './hub-link';
 import { createRecorder, type SdkInsights } from './recorder';
@@ -15,6 +17,8 @@ import { createNight, type NightWord } from './night';
 import { createPairing, type CodeState, type OpenCode, type PairedDevice, type Role, type Slot } from './pairing';
 import { qrCode } from './qr';
 import { createHomeServer, isLocalHost } from './server';
+import { boardChoices, cameraChoices, tabletChoices, type FlowChoice } from './wall-choices';
+import type { WallAction, WallResult } from './wall-tablets';
 import { createSharedLayouts } from './shared-layouts';
 import { createSharedLooks, type ThemeChoice } from './shared-looks';
 import { looksFromStore, looksToStore } from '../theme/full-themes';
@@ -325,14 +329,24 @@ export async function startHomeServer(options: StartOptions) {
     },
     log,
   });
-  // the door for a device away from home: the same documents, pairing, widgets of apps and calendars, through the cloud
+  // the door for a device away from home: the same documents, pairing, widgets of apps, calendars and who is home, through the cloud
   const door = createDoor({
     pairing, documents: createDocuments({ layouts, looks, widgets }), now: () => Date.now(), boot: randomBytes(6).toString('hex'), appWidgets, appLive, calendars,
+    people: { homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null, read: () => hub.readPeople() },
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
+  const cameras = createCameras({
+    getLocalUrl: () => homey.api.getLocalUrl(),
+    getToken: () => homey.api.getOwnerApiToken(),
+    resolveUrl: (deviceId, imageId) => hub.cameraImageUrl(deviceId, imageId),
+    now: () => Date.now(),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    log,
   });
   const http = createHomeServer({
     timeZone,
-    appWidgets, appLive, calendars, pairing, layouts, looks, widgets, night, flowKey, buttons, build: () => build, hub, file: filesOf(options.folder), homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null,
+    appWidgets, appLive, calendars, cameras, pairing, layouts, looks, widgets, night, flowKey, buttons, build: () => build, hub, file: filesOf(options.folder), homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null,
     setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>), log,
   });
   await new Promise<void>((done, fail) => {
@@ -384,7 +398,20 @@ export async function startHomeServer(options: StartOptions) {
     /** For the settings of the app. */
     newCode: (role: Role) => pairing.newCode(role),
     devices: (): PairedDevice[] => pairing.list(),
+    /** Whether the hub has a camera, so the settings only ask for the right to view them where there are any. */
+    hasCameras: (): boolean => anyCamera(hub.snapshot()?.devices ?? {}),
     removeDevice: (id: string): boolean => pairing.remove(id),
+    renameDevice: (id: string, name: string): boolean => pairing.rename(id, name),
+    /** For the flow cards of the wall tablets: what can be chosen while typing, and what a card has a tablet do. */
+    wallTablets: (query: string): FlowChoice[] => tabletChoices(pairing.list(), query, createTranslate(hubLanguage(homey)), timeZone()),
+    wallBoards: (query: string): FlowChoice[] => boardChoices(layouts.get().layouts[homeyId ?? ''] ?? null, hub.snapshot(), query, createTranslate(hubLanguage(homey))),
+    wallCameras: (query: string): FlowChoice[] => cameraChoices(hub.snapshot(), query, createTranslate(hubLanguage(homey))),
+    async wallSend(target: string, action: WallAction): Promise<WallResult> {
+      const result = await http.wall.send(target, action);
+      // never what a message says
+      if (!result.ok) log?.(`A card for a wall tablet did not arrive: ${result.why}`);
+      return result;
+    },
     /** What is known of the key for flows; never the key itself. */
     flowKey: (): FlowKeyState => flowKey.state(),
     setFlowKey: (key: unknown): Promise<FlowKeyResult> => flowKey.set(key),
@@ -405,6 +432,7 @@ export async function startHomeServer(options: StartOptions) {
     awayCode: (role: Role | null): OpenCode => pairing.openAwayCode(role),
     awayCodes: () => pairing.awayCodes(),
     setRole: (id: string, role: Role): boolean => pairing.setRole(id, role),
+    setCameras: (id: string, allowed: boolean): boolean => pairing.setCameras(id, allowed),
     /** The names of the buttons, for the settings of the app. */
     buttons: (): string[] => buttons.list().map((button) => button.name),
     connected: (): boolean => hub.route() !== null,
@@ -439,6 +467,7 @@ export async function startHomeServer(options: StartOptions) {
     /** An answer of the door for a device away from home; never throws. */
     door: (body: unknown): Promise<Record<string, unknown>> => door.handle(body),
     async close(): Promise<void> {
+      cameras.clear();
       recorder.stop();
       calendars.stop();
       stopObserving();

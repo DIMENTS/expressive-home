@@ -1,6 +1,6 @@
 import type { CapRef } from '../dashboard/types';
 import { isHomeyId } from '../homey/routes';
-import { defaultScreen, NIGHT_SCREENS, REST_BRIGHTNESS, type NightScreen, type RestBrightness, type ScreenSettings } from './screen';
+import { defaultScreen, NIGHT_SCREENS, REST_BRIGHTNESS, type NightScreen, type OffTried, type RestBrightness, type ScreenSettings } from './screen';
 
 // What is set up for a wall tablet: a rest screen when nobody is there, and the night. It belongs to one device.
 
@@ -27,6 +27,8 @@ export interface WallSettings {
   hubs: Record<string, WallHub>;
   /** The light of the screen, where Fully Kiosk lets the page reach it. */
   screen: ScreenSettings;
+  /** Kiosk mode: everything can be used, nothing of the dashboard itself changed; against mistakes, not against intent. */
+  kiosk: boolean;
 }
 
 const MAX_HUBS = 5;
@@ -34,7 +36,7 @@ const MAX_TANKS = 100;
 const MAX_ID = 200;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
-export const defaultWall = (): WallSettings => ({ on: false, after: 2, night: { on: true, from: '22:30', to: '07:30' }, lowBattery: true, hubs: {}, screen: defaultScreen() });
+export const defaultWall = (): WallSettings => ({ on: false, after: 2, night: { on: true, from: '22:30', to: '07:30' }, lowBattery: true, hubs: {}, screen: defaultScreen(), kiosk: false });
 export const emptyWallHub = (): WallHub => ({ inside: null, outside: null, tanks: {} });
 
 /** Whether a text is a time of day as it is kept. */
@@ -47,6 +49,13 @@ function normalizeRef(raw: unknown): CapRef | null {
   if (!isRecord(raw)) return null;
   const { deviceId, capabilityId } = raw;
   return isId(deviceId) && isId(capabilityId) ? { deviceId, capabilityId } : null;
+}
+
+/** A trial of switching the screen off as it was kept, or none. */
+export function normalizeTried(raw: unknown): OffTried | null {
+  if (!isRecord(raw)) return null;
+  const { at, ok } = raw;
+  return Number.isSafeInteger(at) && (at as number) >= 0 && typeof ok === 'boolean' ? { at: at as number, ok } : null;
 }
 
 function normalizeHub(raw: Record<string, unknown>): WallHub {
@@ -65,6 +74,7 @@ export function normalizeWall(raw: unknown): WallSettings {
   if (typeof raw['on'] === 'boolean') wall.on = raw['on'];
   if (REST_AFTER.includes(raw['after'] as RestAfter)) wall.after = raw['after'] as RestAfter;
   if (typeof raw['lowBattery'] === 'boolean') wall.lowBattery = raw['lowBattery'];
+  if (typeof raw['kiosk'] === 'boolean') wall.kiosk = raw['kiosk'];
   const night = raw['night'];
   if (isRecord(night)) {
     if (typeof night['on'] === 'boolean') wall.night.on = night['on'];
@@ -75,6 +85,10 @@ export function normalizeWall(raw: unknown): WallSettings {
   if (isRecord(screen)) {
     if (REST_BRIGHTNESS.includes(screen['rest'] as RestBrightness)) wall.screen.rest = screen['rest'] as RestBrightness;
     if (NIGHT_SCREENS.includes(screen['night'] as NightScreen)) wall.screen.night = screen['night'] as NightScreen;
+    // off is only ever beside nearly off
+    wall.screen.off = screen['off'] === true && wall.screen.night === 'dim';
+    wall.screen.motion = screen['motion'] === true;
+    wall.screen.offTried = normalizeTried(screen['offTried']);
   }
   if (isRecord(raw['hubs'])) {
     const hubs = Object.entries(raw['hubs']).flatMap(([id, hub]): [string, WallHub][] => (isHomeyId(id) && isRecord(hub) ? [[id.toLowerCase(), normalizeHub(hub)]] : []));

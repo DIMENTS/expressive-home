@@ -27,3 +27,25 @@ export function scaleFor(kind: { baseId: string; units: string | null }, values:
   const height = span > 0 ? span : 1;
   return { min: middle - height / 2, max: middle + height / 2, fromZero: false };
 }
+
+/** The steps of guides, times a power of ten. */
+const STEPS = [1, 2, 5];
+
+/**
+ * The round numbers where a chart draws its guides: within the scale, at most `most`, by the smallest step of 1, 2 or 5
+ * times a power of ten that keeps to that. None on a scale without height.
+ */
+export function guides(scale: Scale, most = 4): number[] {
+  const span = scale.max - scale.min;
+  if (!(span > 0) || !Number.isFinite(span)) return [];
+  for (let power = Math.floor(Math.log10(span / most)) - 1; power < 400; power += 1) {
+    for (const step of STEPS.map((n) => n * 10 ** power)) {
+      const first = Math.ceil(scale.min / step - 1e-9);
+      const last = Math.floor(scale.max / step + 1e-9);
+      if (last - first + 1 > most) continue;
+      const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
+      return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => Number(((first + i) * step).toFixed(decimals)) || 0);
+    }
+  }
+  return [];
+}

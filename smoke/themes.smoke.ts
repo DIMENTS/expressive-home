@@ -275,9 +275,9 @@ test('the gallery: a link to open it among the themes of others, and one to send
   context.on('request', (request) => { if (new URL(request.url()).hostname !== 'localhost') outside.push(request.url()); });
   await openPanel(page);
   await page.getByRole('button', { name: 'Thema van een ander' }).click();
-  await expect(page.getByText('github.com/DIMENTS/expressive-home-themes')).toBeVisible();
+  await expect(page.getByText('diments.github.io/expressive-home-themes')).toBeVisible();
   const open = page.getByRole('link', { name: /^Galerij openen/ });
-  await expect(open).toHaveAttribute('href', 'https://github.com/DIMENTS/expressive-home-themes');
+  await expect(open).toHaveAttribute('href', 'https://diments.github.io/expressive-home-themes/');
   await expect(open).toHaveAttribute('target', '_blank');
   await expect(open).toHaveAttribute('rel', 'noopener noreferrer');
   const size = async (link: typeof open) => { const box = (await link.boundingBox())!; return box.width >= 48 && box.height >= 48; };

@@ -13,6 +13,8 @@ export interface MenuItem { id: string; label: string; checked: boolean | null; 
 export type MenuGroup =
   /** An empty title: no heading. */
   | { kind: 'items'; id: string; title: string; items: MenuItem[] }
+  /** Independent checkboxes with role="menuitemcheckbox". */
+  | { kind: 'checks'; id: string; title: string; items: MenuItem[] }
   | { kind: 'swatches'; id: string; title: string; presets: { id: string; seed: string }[]; value: string | null; customLabel: string };
 
 const SEED = /^#[0-9a-f]{6}$/i;
@@ -137,7 +139,7 @@ export class MhMenu extends LitElement {
 
   /** True when the menu now shows other choices, not the same ones drawn again. */
   private replaced(before: MenuGroup[] | undefined): boolean {
-    const ids = (groups: MenuGroup[] | undefined): string => JSON.stringify(groups?.map((g) => [g.id, g.kind === 'items' ? g.items.map((i) => i.id) : []]));
+    const ids = (groups: MenuGroup[] | undefined): string => JSON.stringify(groups?.map((g) => [g.id, g.kind === 'items' || g.kind === 'checks' ? g.items.map((i) => i.id) : []]));
     return ids(before) !== ids(this.groups);
   }
 
@@ -162,16 +164,16 @@ export class MhMenu extends LitElement {
     menu.style.setProperty('--_dy', pixels(top - rect.top));
   }
 
-  /** The focus goes to the chosen one of a list of choices, otherwise to the first that can be chosen. */
+  /** The focus goes to the chosen one of a list of radio choices, otherwise to the first that can be chosen. */
   private moveToStart(): void {
     const choices = this.choices();
     const checked = choices.findIndex((choice) => choice.getAttribute('aria-checked') === 'true');
-    this.move(choices[0]?.getAttribute('role') === 'menuitem' || checked === -1 ? 0 : checked);
+    this.move(choices[0]?.getAttribute('role') !== 'menuitemradio' || checked === -1 ? 0 : checked);
   }
 
   /** Every choice in the menu that can be chosen, in order. */
   private choices(): HTMLElement[] {
-    return [...(this.shadowRoot?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? [])].filter((choice) => choice.getAttribute('aria-disabled') !== 'true');
+    return [...(this.shadowRoot?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]') ?? [])].filter((choice) => choice.getAttribute('aria-disabled') !== 'true');
   }
 
   /** Moves the tab stop and the focus to a choice. */
@@ -222,13 +224,17 @@ export class MhMenu extends LitElement {
   }
 
   private renderGroup(group: MenuGroup) {
-    if (group.kind === 'items') {
-      return html`<div role="group" aria-label=${group.title || nothing}>${group.title ? html`<p class="title" aria-hidden="true">${group.title}</p>` : nothing}${group.items.map((item) => html`
-        <button class="item" role=${item.checked === null ? 'menuitem' : 'menuitemradio'} aria-checked=${item.checked === null ? nothing : item.checked ? 'true' : 'false'}
+    if (group.kind === 'items' || group.kind === 'checks') {
+      const checks = group.kind === 'checks';
+      return html`<div role="group" aria-label=${group.title || nothing}>${group.title ? html`<p class="title" aria-hidden="true">${group.title}</p>` : nothing}${group.items.map((item) => {
+        const role = checks ? 'menuitemcheckbox' : item.checked === null ? 'menuitem' : 'menuitemradio';
+        const ariaChecked = checks ? (item.checked ? 'true' : 'false') : item.checked === null ? nothing : item.checked ? 'true' : 'false';
+        return html`<button class="item" role=${role} aria-checked=${ariaChecked}
           aria-disabled=${item.disabled ? 'true' : nothing} tabindex="-1" @click=${() => { if (!item.disabled) this.select(group.id, item.id); }}>
           ${item.dot ? html`<span class="dot" data-dot=${item.dot}></span>` : nothing}${item.icon ? html`<mh-icon class="lead" name=${item.icon}></mh-icon>` : nothing}<span class="grow">${item.label}</span>
           ${item.checked ? html`<mh-icon class="tick" name="check"></mh-icon>` : nothing}
-        </button>`)}</div>`;
+        </button>`;
+      })}</div>`;
     }
     const custom = group.value !== null && !group.presets.some((p) => p.seed.toLowerCase() === group.value?.toLowerCase());
     return html`<div role="group" aria-label=${group.title}><p class="title" aria-hidden="true">${group.title}</p>

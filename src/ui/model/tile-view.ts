@@ -1,3 +1,4 @@
+import { cameraOf, cameraState } from '../../controls/camera';
 import { climateOf, climateState } from '../../controls/climate';
 import { coverOf, coverState } from '../../controls/cover';
 import { guardOf, guardState, type GuardState } from '../../controls/guard';
@@ -15,13 +16,15 @@ import { HOUSE_KINDS, type DeviceTileSpec, type FlowTileSpec } from '../../dashb
 import type { Capability, CapabilityValue, Device, Flow } from '../../homey/types';
 import { formatValue, joinValue, type Formatted } from '../../i18n/format';
 import type { MessageKey, Translate } from '../../i18n/index';
+import type { Level } from '../../smart/limits';
 import { alarmKind, dangerAlarms, hasLowBattery, isDangerAlarm, mainValues, tankPercent } from '../../recognition/recognize';
 import type { IconName } from '../icons/icons';
 import { coverText, partly } from './cover-view';
 import { isLibraryIcon } from '../icons/library';
 import { iconFor } from './icon-for';
 
-export type TileState = 'off' | 'on' | 'danger' | 'neutral' | 'unavailable';
+/** `warn`: a value past a limit for attention that was set for the tile; never from the device itself. */
+export type TileState = 'off' | 'on' | 'danger' | 'warn' | 'neutral' | 'unavailable';
 
 /** Everything a tile shows, worked out without a screen. */
 export interface TileView {
@@ -31,7 +34,13 @@ export interface TileView {
   /** Sensor: the capability title; tank: the volume line. */
   subText: string;
   /** Multi-value tile. */
-  cells: { value: Formatted; label: string }[];
+  /** Per cell, how far past a limit its value is: attention colours the cell. */
+  cells: { value: Formatted; label: string; level?: Level | null }[];
+  /**
+   * A value past a limit the owner set, for the state line: why, in a few words ("CO₂ · boven 1.000 ppm"), and only
+   * what it is past ("boven 1.000 ppm") for a line too narrow for the whole.
+   */
+  limit?: { level: Level; text: string; past: string };
   /** 0–100: slider position or tank level. */
   level: number | null;
   tap: 'toggle' | 'press' | 'open';
@@ -383,6 +392,21 @@ export function tileView(spec: DeviceTileSpec, device: Device | undefined, t: Tr
     case 'cooking': cooking(device, view, t); break;
     case 'fridge': fridge(device, view, t); break;
     case 'humidity': humidity(device, view, t); break;
+    case 'camera': {
+      const cam = cameraOf(device);
+      if (cam) {
+        const st = cameraState(cam);
+        if (st.motion) {
+          view.state = 'on';
+          view.stateText = t('camera.motion');
+        } else {
+          view.state = 'off';
+          view.stateText = st.battery !== null ? `${Math.round(st.battery)}%` : '';
+        }
+      }
+      view.tap = 'open';
+      break;
+    }
   }
   alarmed(spec, device, view, t);
   view.warn = hasLowBattery(device);

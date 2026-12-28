@@ -79,6 +79,7 @@ export class MhSheet extends LitElement {
       outline: none;
     }
     :host([open]) .panel { transform: none; visibility: visible; transition: transform var(--motion-spatial), visibility 0s; }
+    :host([open][camera-fullscreen]) .panel { z-index: var(--layer-camera-fullscreen); overflow: visible; }
     .head { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-20) var(--space-16) var(--space-12) var(--space-20); }
     .icon-box {
       flex: none; width: var(--sheet-icon-box); height: var(--sheet-icon-box); display: grid; place-items: center;

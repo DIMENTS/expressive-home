@@ -514,3 +514,42 @@ test('a scroll that wakes does not move the dashboard', async ({ browser }) => {
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await clean();
 });
+
+test('a message on the rest screen: a finger on it closes it and the rest screen stays; one beside it wakes, and the message is over the dashboard then', async ({ browser }) => {
+  const { page, clean } = await tablet(browser);
+  await turnOn(page);
+  await page.clock.fastForward('02:01');
+  await expect(rest(page)).toBeVisible();
+  const show = (text: string, seconds: number | null) => page.evaluate(([text, seconds]) => {
+    const now = Date.now();
+    (document.querySelector('mh-app') as unknown as { wallMessage: unknown }).wallMessage = { text, at: now, until: seconds === null ? null : now + seconds * 1000 };
+  }, [text, seconds] as const);
+  // what reads a message out is there before one comes, so that the one that comes is heard; a camera has one of its own
+  const region = rest(page).locator('mh-wall-message').getByRole('status');
+  await expect(region).toHaveCount(1);
+  await expect(rest(page).getByRole('status')).toHaveCount(2);
+  await region.evaluate((node) => { (node as unknown as { before: boolean }).before = true; });
+  await show('Er staat iemand aan de voordeur.', null);
+  const card = rest(page).locator('mh-wall-message .card');
+  await expect(card).toBeVisible();
+  await expect(region).toContainText('Er staat iemand aan de voordeur.');
+  expect(await region.evaluate((node) => (node as unknown as { before?: boolean }).before)).toBe(true);
+  // what lies there under a finger is the message itself, not the layer that wakes
+  const at = await middle(rest(page).locator('mh-wall-message .text'));
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(card).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(rest(page)).toBeVisible();
+  // OK with a mouse as well
+  await show('De was is klaar.', 60);
+  await rest(page).getByRole('button', { name: 'Oké' }).click();
+  await expect(card).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(rest(page)).toBeVisible();
+  // beside it: awake, and the message stands over the dashboard
+  await show('De was is klaar.', 60);
+  await page.touchscreen.tap(1200, 120);
+  await expect(rest(page)).toHaveCount(0);
+  await expect(page.locator('mh-wall-message .card')).toContainText('De was is klaar.');
+  await clean();
+});

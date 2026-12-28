@@ -1,4 +1,4 @@
-import { EXTRA_ROLES, COLOR_ROLES, colorTokens, isValidSeed, resolveMode, type SchemeName } from './engine';
+import { EXTRA_ROLES, COLOR_ROLES, colorTokens, isValidSeed, resolveMode, warnRoles, type SchemeName } from './engine';
 import { CONTRASTS, SCHEMES, knobComponents, knobSystem } from './knobs';
 import { BASE_COMPONENTS, BASE_KNOBS, DASHBOARD_ROLES } from './bases';
 import { RUSTIG_KNOBS, type Knobs, type ThemeBase, type ThemeFile, type ThemeValues } from './look';
@@ -61,6 +61,7 @@ export function computeLook(style: Style, settings: ShownSettings, systemPrefers
     ...(leeg ? leeg.roles : colorTokens(seed, mode, style.contrast, style.scheme)),
     ...own.roles,
     ...dangerRoles(seed, mode, style.contrast),
+    ...warnRoles(seed, mode, style.contrast),
     ...SHAPE_TOKENS,
     ...withDashes({ ...rustigExpressive.system, ...style.system }),
     ...own.system,

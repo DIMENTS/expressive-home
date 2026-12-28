@@ -94,8 +94,8 @@ test('a multi-value tile takes three values in the order they are ticked', async
 
 test('a plain lamp shows no slider group', async () => {
   const p = await panel(dimLamp);
-  expect(p.titles()).toEqual(['Naam op de tegel', 'Icoon', 'Formaat']);
-  expect((await panel(tank)).titles()).toEqual(['Naam op de tegel', 'Icoon', 'Formaat']);
+  expect(p.titles()).toEqual(['Naam op de tegel', 'Icoon', 'Breedte', 'Hoogte']);
+  expect((await panel(tank)).titles()).toEqual(['Naam op de tegel', 'Icoon', 'Breedte', 'Hoogte']);
 });
 
 test('an own name shows on the tile at once; empty goes back to the Homey name', async () => {
@@ -133,15 +133,39 @@ test('choosing an icon and going back to Automatisch', async () => {
   expect(p.patches.at(-1)).toEqual({ patch: { icon: null } });
 });
 
-test('the size, and removing the tile', async () => {
+test('the width and height, and removing the tile', async () => {
   const p = await panel(dimLamp);
-  const size = p.group('Formaat')!.querySelector('mh-choice-group') as HTMLElement & { value: string; options: { label: string }[] };
-  expect([size.value, size.options.map((o) => o.label)]).toEqual(['wide', ['Enkel, zonder schuif', 'Breed, met schuif']]);
-  p.choose(size, 'single');
-  expect(p.patches).toEqual([{ patch: { size: 'single' } }]);
+  const width = p.group('Breedte')!.querySelector('mh-choice-group') as HTMLElement & { value: string; options: { id: string; label: string; disabled?: boolean }[] };
+  expect([width.value, width.options.map((o) => [o.id, o.disabled ?? false])]).toEqual([
+    '2', [['1', false], ['2', false], ['3', false], ['4', false]],
+  ]);
+  expect(deepText(p.group('Breedte')!)).toContain('Breed, met schuif');
+  p.choose(width, '1');
+  p.choose(width, '3');
+  const height = p.group('Hoogte')!.querySelector('mh-choice-group') as HTMLElement & { value: string; options: { id: string; label: string }[] };
+  expect([height.value, height.options.map((o) => [o.id, o.label])]).toEqual([
+    '1', [['1', '1 rij'], ['2', '2 rijen'], ['3', '3 rijen']],
+  ]);
+  p.choose(height, '2');
+  expect(p.patches).toEqual([{ patch: { cols: 1 } }, { patch: { cols: 3 } }, { patch: { rows: 2 } }]);
   const removes = record(p.element, 'remove');
   deepAll(p.element, 'mh-button').find((b) => b.textContent!.includes('Tegel weghalen'))!.click();
   expect(removes).toHaveLength(1);
+});
+
+test('a multi-value tile disables width 1 and still offers widths 2..4 and heights 1..3', async () => {
+  const p = await panel(dish);
+  const width = p.group('Breedte')!.querySelector('mh-choice-group') as HTMLElement & { value: string; options: { id: string; disabled?: boolean }[] };
+  expect(width.value).toBe('2');
+  expect(width.options.map((o) => [o.id, o.disabled ?? false])).toEqual([['1', true], ['2', false], ['3', false], ['4', false]]);
+  p.choose(width, '4');
+  expect(p.patches).toEqual([{ patch: { cols: 4 } }]);
+});
+
+test('in panel mode the tile panel uses Panel as subheading and hides width and height', async () => {
+  const p = await panel(dimLamp, tileOf(dimLamp), { inPanel: true });
+  expect(sheet(p.element).subheading).toBe('Paneel');
+  expect(p.titles()).toEqual(['Naam op de tegel', 'Icoon']);
 });
 
 test('switching the language keeps the panel open', async () => {
@@ -149,7 +173,7 @@ test('switching the language keeps the panel open', async () => {
   p.element.t = createTranslate('en');
   await settle(p.element);
   expect(p.element.open).toBe(true);
-  expect(p.titles()).toEqual(['Name on the tile', 'Icon', 'The slider controls', 'A tap on the tile', 'Size']);
+  expect(p.titles()).toEqual(['Name on the tile', 'Icon', 'The slider controls', 'A tap on the tile', 'Width', 'Height']);
 });
 
 test('opening the panel again starts at the settings, not at the icons', async () => {
@@ -163,3 +187,81 @@ test('opening the panel again starts at the settings, not at the icons', async (
   expect(sheet(p.element).back).toBe(false);
   expect(p.titles()).toContain('Naam op de tegel');
 });
+
+test('camera tile settings show lens for multi-lens, refresh mode, fit, and up to 3 quick actions', async () => {
+  const { cameras } = await import('../../helpers/cameras');
+  const { guards } = await import('../../helpers/devices');
+  const dual = cameras.doorbellDual();
+  const snapshot = {
+    ...camperSnapshot(),
+    devices: { ...camperSnapshot().devices, [dual.id]: dual, [guards.lock.id]: guards.lock },
+    flows: [{ id: 'flow-porch', name: 'Voordeurlicht', kind: 'flow' as const, startable: true }],
+  };
+  const baseSpec = tilesFor(dual)[0]! as Extract<TileLayout['spec'], { kind: 'camera' }>;
+  const p = await panel(dual, tileLayout(baseSpec, { id: 'cam-1' }), { snapshot, sectionName: 'Camera’s' });
+  expect(p.titles()).toContain('Lens');
+  expect(p.titles()).toContain('Verversen');
+  expect(p.titles()).toContain('Passend beeld');
+  expect(p.titles()).toContain('Gekoppelde snelacties');
+
+  // Choosing another lens emits spec.imageId.
+  p.choose(p.options('Lens'), 'img-package');
+  expect(p.patches.at(-1)).toEqual({ patch: { spec: { ...baseSpec, imageId: 'img-package' } } });
+
+  // Choosing passive refresh mode sets refreshMode; auto omits it.
+  p.choose(p.options('Verversen'), 'passive');
+  expect(p.patches.at(-1)).toEqual({ patch: { spec: { ...baseSpec, refreshMode: 'passive' } } });
+  await p.apply({ spec: { ...baseSpec, refreshMode: 'passive' } });
+  p.choose(p.options('Verversen'), 'auto');
+  expect(p.patches.at(-1)).toEqual({ patch: { spec: { ...baseSpec } } });
+  await p.apply({ spec: { ...baseSpec } });
+
+  // Choosing fit sets spec.fit.
+  p.choose(p.group('Passend beeld')!.querySelector('mh-choice-group')!, 'contain');
+  expect(p.patches.at(-1)).toEqual({ patch: { spec: { ...baseSpec, fit: 'contain' } } });
+
+  // Adding a quick action opens the second stand and appends the chosen item.
+  const addButton = p.group('Gekoppelde snelacties')!.querySelector<HTMLElement>('mh-button')!;
+  addButton.click();
+  await settle(p.element);
+  expect([sheet(p.element).heading, sheet(p.element).back]).toEqual(['Snelactie toevoegen', true]);
+  const lockRow = [...p.element.shadowRoot!.querySelectorAll<HTMLButtonElement>('button.quick-pick')].find((b) => b.textContent?.includes(guards.lock.name));
+  expect(lockRow).not.toBeUndefined();
+  lockRow!.click();
+  expect(p.patches.at(-1)).toEqual({ patch: { spec: { ...baseSpec, quickActions: [{ kind: 'device', deviceId: guards.lock.id }] } } });
+
+  // At 3 quick actions, add button is disabled and remove deletes one item.
+  const fullSpec: Extract<TileLayout['spec'], { kind: 'camera' }> = {
+    ...baseSpec,
+    quickActions: [
+      { kind: 'device', deviceId: guards.lock.id },
+      { kind: 'device', deviceId: 'device-1' },
+      { kind: 'flow', flowId: 'flow-porch', flowKind: 'flow' },
+    ],
+  };
+  await p.apply({ spec: fullSpec });
+  const addWhenFull = p.group('Gekoppelde snelacties')!.querySelector<HTMLElement & { disabled: boolean }>('mh-button.add-quick')!;
+  expect(addWhenFull.disabled).toBe(true);
+  const removeFirst = p.group('Gekoppelde snelacties')!.querySelector<HTMLButtonElement>('button.remove-quick')!;
+  removeFirst.click();
+  expect(p.patches.at(-1)).toEqual({
+    patch: {
+      spec: {
+        ...baseSpec,
+        quickActions: [
+          { kind: 'device', deviceId: 'device-1' },
+          { kind: 'flow', flowId: 'flow-porch', flowKind: 'flow' },
+        ],
+      },
+    },
+  });
+});
+
+test('single-lens camera hides lens selector in tile panel', async () => {
+  const { cameras } = await import('../../helpers/cameras');
+  const cam = cameras.mains();
+  const p = await panel(cam, tileOf(cam), { sectionName: 'Camera’s' });
+  expect(p.titles()).not.toContain('Lens');
+  expect(p.titles()).toContain('Verversen');
+});
+

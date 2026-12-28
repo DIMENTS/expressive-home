@@ -5,7 +5,7 @@ import type { Device } from '../../src/homey/types';
 import { createHomeyApiClient, LIVENESS_INTERVAL_MS, RECOVERY_DELAYS_MS, SILENCE_REOPEN_MS, type ApiClientDeps, type HomeyApiLib } from '../../src/homey/api-client';
 import { CLOUD_TIMEOUT_MS, LOCAL_RECHECK_MS } from '../../src/homey/routes';
 
-function fakeLib(options: { sessionError?: Error; controlError?: Error; flowsError?: Error; flowsGate?: Promise<void>; authErrorFromInstance?: number; /** Makes getDevices() fail from the second call on. */ devicesError?: Error; systemInfo?: { wifiAddress?: unknown }; systemError?: Error; insightsError?: Error } = {}) {
+function fakeLib(options: { sessionError?: Error; controlError?: Error; flowsError?: Error; flowsGate?: Promise<void>; authErrorFromInstance?: number; /** Makes getDevices() fail from the second call on. */ devicesError?: Error; systemInfo?: { wifiAddress?: unknown }; systemError?: Error; insightsError?: Error; widgetError?: Error; noWidgets?: boolean } = {}) {
   let deviceReads = 0;
   const calls: unknown[] = []; const ids: unknown[] = []; const destroyed: number[] = []; const state = { devices: null as Record<string, unknown> | null, devicesGate: null as Promise<void> | null, sessionHook: null as ((index: number) => Promise<void>) | null, flowsGateFor: null as ((index: number) => Promise<void>) | null }; const subscriptions: string[] = []; const instances: { fire(event: string): void }[] = []; const capabilityListeners = new Map<string, (v: unknown) => void>(); const managerListeners = new Map<string, (d: unknown) => void>();
   const rawLamp = { id: 'd1', name: 'Lamp', class: 'light', capabilities: ['onoff'], capabilitiesObj: { onoff: { id: 'onoff', title: 'Aan', type: 'boolean', getable: true, setable: true, value: false } },
@@ -22,6 +22,11 @@ function fakeLib(options: { sessionError?: Error; controlError?: Error; flowsErr
     system = { getInfo: async () => { if (options.systemError) throw options.systemError; return options.systemInfo ?? {}; } };
     flow = { getFlows: async () => { if (options.flowsGate) await options.flowsGate; if (state.flowsGateFor) await state.flowsGateFor(this.index); if (options.flowsError) throw options.flowsError; return { f1: { id: 'f1', name: 'Alles uit' } }; }, getAdvancedFlows: async () => ({}), triggerFlow: async (a: unknown) => { calls.push(['flow', a]); }, triggerAdvancedFlow: async (a: unknown) => { calls.push(['advanced', a]); } };
     weather = { getWeather: async () => { calls.push(['weather', 'getWeather']); return { temperature: 12 }; } };
+    private widget = (name: string, answer: unknown) => async (args: unknown) => { calls.push([name, args]); if (options.widgetError) throw options.widgetError; return answer; };
+    moods = options.noWidgets ? undefined : { getMoods: this.widget('moods.getMoods', { m1: { id: 'm1', name: 'Avond' } }), getMood: this.widget('moods.getMood', { id: 'm1', name: 'Avond' }), setMood: this.widget('moods.setMood', undefined) };
+    logic = options.noWidgets ? undefined : { getVariables: this.widget('logic.getVariables', { v1: { id: 'v1', type: 'boolean', value: true } }), updateVariable: this.widget('logic.updateVariable', undefined) };
+    users = options.noWidgets ? undefined : { getUsers: this.widget('users.getUsers', { u1: { id: 'u1', name: 'Anna', present: true } }) };
+    notifications = options.noWidgets ? undefined : { getNotifications: this.widget('notifications.getNotifications', { n1: { id: 'n1' } }), getOwners: this.widget('notifications.getOwners', { 'homey:manager:flow': { name: 'Flows' } }) };
     apps = { getApp: async ({ id }: { id: string }) => { calls.push(['app', id]); if (id !== 'no.runely.calendar') throw Object.assign(new Error('Not found'), { statusCode: 404 }); return { id, enabled: true }; } };
     energy = { getReportDay: async (args: unknown) => { calls.push(['energy', args]); return { items: [] }; }, getReportWeek: async (args: unknown) => { calls.push(['energy', args]); return { week: true }; }, getReportMonth: async (args: unknown) => { calls.push(['energy', args]); return { month: true }; }, deleteReports: async () => { calls.push(['energy', 'delete']); } };
     async subscribe(uri: string, handlers: { onEvent(event: string, data: unknown): void }) { calls.push(['subscribe', uri]); handlers.onEvent('report.update', {}); return { unsubscribe: () => { calls.push(['unsubscribe', uri]); } }; }
@@ -911,6 +916,21 @@ test('for measuring weather and energy, only reading is passed on, and news of a
   await expect(client.rawManagers!.call('weather', 'getWeather')).rejects.toThrow();
 });
 
+test('for measuring the new widgets, moods, Logic, users, presence and notifications are read only, and their news can be heard', async () => {
+  const { lib, calls } = fakeLib();
+  const client = createHomeyApiClient(lib, settings, deps(localOk));
+  await client.connect();
+  for (const [manager, operation] of [['moods', 'setMood'], ['logic', 'updateVariable'], ['logic', 'deleteVariable'], ['users', 'updateUser'], ['notifications', 'deleteNotification'], ['presence', 'setPresent']] as const) {
+    await expect(client.rawManagers!.call(manager, operation)).rejects.toThrow('Not for measuring');
+  }
+  for (const manager of ['moods', 'logic', 'users', 'notifications']) {
+    const stop = await client.rawManagers!.listen(`homey:manager:${manager}`, () => {});
+    stop();
+  }
+  await expect(client.rawManagers!.listen('homey:manager:devices', () => {})).rejects.toThrow('Not for measuring');
+  expect((calls as [string, unknown][]).filter(([name]) => name === 'subscribe').map(([, uri]) => uri)).toEqual(['homey:manager:moods', 'homey:manager:logic', 'homey:manager:users', 'homey:manager:notifications']);
+});
+
 test('the weather and a report of Homey Energy are read as the hub gives them, for the period that holds now in the zone asked for', async () => {
   const { lib, calls } = fakeLib();
   const client = createHomeyApiClient(lib, settings, { ...deps(localOk), now: () => Date.parse('2026-11-25T23:30:00Z') });
@@ -922,6 +942,59 @@ test('the weather and a report of Homey Energy are read as the hub gives them, f
   expect((calls as [string, unknown][]).filter(([name]) => name === 'energy').map(([, args]) => args)).toEqual([{ date: '2026-11-26' }, { isoWeek: '2026-W48' }, { yearMonth: '2026-11' }]);
   client.disconnect();
   await expect(client.readWeather!()).rejects.toThrow();
+});
+
+test('moods, variables, users and notifications are read fresh, never from what the library keeps', async () => {
+  const { lib, calls } = fakeLib();
+  const client = createHomeyApiClient(lib, settings, deps(localOk));
+  await client.connect();
+  expect(await client.readMoods!()).toEqual({ m1: { id: 'm1', name: 'Avond' } });
+  expect(await client.readMood!('m1')).toEqual({ id: 'm1', name: 'Avond' });
+  expect(await client.readVariables!()).toEqual({ v1: { id: 'v1', type: 'boolean', value: true } });
+  expect(await client.readPeople!()).toEqual({ u1: { id: 'u1', name: 'Anna', present: true } });
+  expect(await client.readTimeline!()).toEqual({ n1: { id: 'n1' } });
+  expect(await client.readTimelineOwners!()).toEqual({ 'homey:manager:flow': { name: 'Flows' } });
+  expect((calls as [string, unknown][]).filter(([name]) => /^(moods|logic|users|notifications)\./.test(name))).toEqual([
+    ['moods.getMoods', { $cache: false }], ['moods.getMood', { id: 'm1', $cache: false }], ['logic.getVariables', { $cache: false }],
+    ['users.getUsers', { $cache: false }], ['notifications.getNotifications', { $cache: false }], ['notifications.getOwners', { $cache: false }],
+  ]);
+});
+
+test('a mood is set by its id alone, and a variable changed with only its value', async () => {
+  const { lib, calls } = fakeLib();
+  const client = createHomeyApiClient(lib, settings, deps(localOk));
+  await client.connect();
+  await client.setMood!('m1');
+  await client.setVariable!('v1', false);
+  await client.setVariable!('v2', 2.5);
+  expect((calls as [string, unknown][]).filter(([name]) => name === 'moods.setMood' || name === 'logic.updateVariable')).toEqual([
+    ['moods.setMood', { id: 'm1' }], ['logic.updateVariable', { id: 'v1', variable: { value: false } }], ['logic.updateVariable', { id: 'v2', variable: { value: 2.5 } }],
+  ]);
+});
+
+test('without the right a read of a widget throws 403, so the widget says so; a rejected key goes the way of every rejected key', async () => {
+  const forbidden = Object.assign(new Error('Missing Scopes'), { statusCode: 403 });
+  const refused = createHomeyApiClient(fakeLib({ widgetError: forbidden }).lib, settings, deps(localOk));
+  const events: ClientEvent[] = []; refused.subscribe((e) => events.push(e));
+  await refused.connect();
+  await expect(refused.readMoods!()).rejects.toMatchObject({ statusCode: 403 });
+  await expect(refused.setVariable!('v1', true)).rejects.toMatchObject({ statusCode: 403 });
+  expect(events).not.toContainEqual({ type: 'authError' });
+  const denied = Object.assign(new Error('denied'), { statusCode: 401 });
+  const revoked = createHomeyApiClient(fakeLib({ widgetError: denied }).lib, settings, deps(localOk));
+  const heard: ClientEvent[] = []; revoked.subscribe((e) => heard.push(e));
+  await revoked.connect();
+  await expect(revoked.readPeople!()).rejects.toBe(denied);
+  expect(heard).toContainEqual({ type: 'authError' });
+});
+
+test('a hub without such a manager answers as having none; without a connection the reads cannot', async () => {
+  const bare = createHomeyApiClient(fakeLib({ noWidgets: true }).lib, settings, deps(localOk));
+  await bare.connect();
+  await expect(bare.readTimeline!()).rejects.toMatchObject({ statusCode: 404 });
+  await expect(bare.setMood!('m1')).rejects.toMatchObject({ statusCode: 404 });
+  bare.disconnect();
+  await expect(bare.readVariables!()).rejects.toMatchObject({ failure: 'unreachable' });
 });
 
 test('whether an app is on the hub is asked of the hub itself: one that is not there is no error', async () => {

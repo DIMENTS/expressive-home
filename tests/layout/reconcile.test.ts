@@ -110,6 +110,20 @@ test('names follow a renamed device and hold the title of a value', () => {
   expect(result.layout.names).toMatchObject({ s1: 'Woonkamer', [flowRef('f1')]: 'Alles uit', [valueRef('s1', 'measure_humidity')]: 'measure_humidity' });
 });
 
+test('names of what a condition looks at are kept and follow the hub, also when the device is gone', () => {
+  const show = [{ value: ref('o1', 'measure_download'), above: 5 }, { value: ref('raam', 'alarm_contact'), is: true }];
+  const base = sample();
+  const layout = deepFreeze({ ...base, names: { ...base.names, raam: 'Raam', [valueRef('raam', 'alarm_contact')]: 'Contact' }, dashboards: [
+    { ...base.dashboards[0]!, sections: [base.dashboards[0]!.sections![0]!, { ...base.dashboards[0]!.sections![1]!, show }] },
+    base.dashboards[1]!,
+  ] });
+  const result = reconcile(layout, hub([{ ...dish, name: 'Router' }, climate], { flows: [flow('f1', 'Uit')] }), 'nl');
+  expect(result.layout.names).toMatchObject({ o1: 'Router', [valueRef('o1', 'measure_download')]: dish.capabilities['measure_download']!.title, raam: 'Raam', [valueRef('raam', 'alarm_contact')]: 'Contact' });
+  // a condition on a gone device is no gone tile: nothing to forget for it here
+  expect(result.gone).toEqual([]);
+  expect(reconcile(result.layout, hub([{ ...dish, name: 'Router' }, climate], { flows: [flow('f1', 'Uit')] }), 'nl').changed).toBe(false);
+});
+
 test('known forgets what is gone and not referenced', () => {
   const layout = applyEdit(sample(), { type: 'know', refs: ['p1', flowRef('f9')] });
   const result = reconcile(layout, hub([dish], { flows: [flow('f1', 'Uit')] }), 'nl');

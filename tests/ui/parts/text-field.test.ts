@@ -78,3 +78,17 @@ test('the whole height of a field can be tapped', () => {
   const css = (customElements.get('mh-text-field') as unknown as { styles: { cssText?: string }[] }).styles.map((part) => part.cssText ?? '').join('\n');
   expect(css).toMatch(/input\s*\{[^}]*align-self:\s*stretch/);
 });
+
+test('for a number with decimals a touch screen shows the keyboard with a comma or point', async () => {
+  const field = await mount<MhTextField>('mh-text-field', { label: 'Of typ een getal', decimals: true });
+  expect(inside<HTMLInputElement>(field, 'input').getAttribute('inputmode')).toBe('decimal');
+});
+
+test('with keys of the page itself the keyboard of the device stays away', async () => {
+  const host = await mount<HTMLElement & { ownKeys: boolean; digits: boolean }>('mh-text-field', { digits: true });
+  const mode = () => host.shadowRoot!.querySelector('input')!.getAttribute('inputmode');
+  expect(mode()).toBe('numeric');
+  host.ownKeys = true;
+  await host.updateComplete;
+  expect(mode()).toBe('none');
+});

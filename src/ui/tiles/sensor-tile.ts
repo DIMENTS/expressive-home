@@ -2,11 +2,12 @@ import { css, html, nothing, type CSSResultGroup, type PropertyValues } from 'li
 import type { DeviceTileSpec } from '../../dashboard/types';
 import type { HistorySeries } from '../../homey/client';
 import { formatValue, joinValue } from '../../i18n/format';
+import { effectiveRows } from '../../layout/tiles';
 import { HISTORY_FRESH_MS } from '../app/history';
 import { heroSourceOf } from '../../charts/hero-charts';
 import { DeviceTileElement } from './tile-base';
 import { valueStyles, valueTemplate } from './value-styles';
-import { CHART_PARTS } from '../part-names';
+import { CHART_PARTS, tileStatePart } from '../part-names';
 
 type SensorSpec = Extract<DeviceTileSpec, { kind: 'sensor' }>;
 
@@ -37,9 +38,9 @@ export class MhSensorTile extends DeviceTileElement<SensorSpec> {
     this.trend = null;
   }
 
-  /** Whether the area belongs here: chosen, a tile and not a row (compact), with history to read. */
+  /** Whether the area belongs here: chosen, a tile (or a multi-row compact tile), with history to read. */
   private wantsTrend(): boolean {
-    return this.spec?.trend === true && this.density !== 'compact' && !!this.ctx?.history;
+    return this.spec?.trend === true && (this.density !== 'compact' || effectiveRows(this.spec.rows) >= 2 || this.panel) && !!this.ctx?.history;
   }
 
   override connectedCallback(): void {
@@ -133,17 +134,20 @@ export class MhSensorTile extends DeviceTileElement<SensorSpec> {
 
   protected override renderHead() {
     const { view } = this;
+    const part = tileStatePart(view.state);
     return html`<div class="head">
-      <span class="icon"><mh-icon name=${view.icon}></mh-icon></span>
-      <span class="text">${valueTemplate(view.value)}<span class="name">${view.name}</span>${this.renderState()}</span>
+      <span class="icon" part=${`tile-icon ${part}`}><mh-icon name=${view.icon} ?filled=${view.state === 'danger' || view.state === 'warn'}></mh-icon></span>
+      <span class="text">${valueTemplate(view.value)}<span class="name" part=${`tile-name ${part}`}>${view.name}</span>${this.renderState()}</span>
     </div>`;
   }
 
   protected override renderState() {
     const { view } = this;
+    if (this.concealed) return this.renderConcealed();
+    if (view.limit) return this.renderLimit(view.limit);
     const text = view.stateText || view.subText;
     if (!text && !view.warn) return nothing;
-    return html`<span class="state">${view.warn ? html`<mh-icon class="warn" name="battery_alert" filled></mh-icon>` : nothing}<span>${text}</span></span>`;
+    return html`<span class="state" part=${`tile-state ${tileStatePart(view.state)}`}>${view.warn ? html`<mh-icon class="warn" name="battery_alert" filled></mh-icon>` : nothing}<span>${text}</span></span>`;
   }
 }
 

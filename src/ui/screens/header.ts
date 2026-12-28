@@ -8,7 +8,7 @@ import '../parts/chip';
 
 /**
  * The header: the date line, the greeting by the time of day, and the labels. An alarm
- * label opens its device; "Alleen bekijken" and "Voorbeeld" open the settings. The clock ticks each minute. On a
+ * label opens its device; "Alleen bekijken" and "Voorbeeld" open the settings, except in kiosk mode. The clock ticks each minute. On a
  * phone a connection that is there is only an icon beside the title; what there is to say is under it.
  */
 export class MhHeader extends LitElement {
@@ -17,12 +17,15 @@ export class MhHeader extends LitElement {
     now: { attribute: false },
     ctx: { attribute: false },
     phone: { type: Boolean },
+    kiosk: { type: Boolean },
   };
 
   declare chips: HeaderChip[];
   declare now: Date;
   declare ctx: UiContext;
   declare phone: boolean;
+  /** Kiosk mode: the settings are not for this tablet. */
+  declare kiosk: boolean;
   private clock: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
@@ -30,6 +33,7 @@ export class MhHeader extends LitElement {
     this.chips = [];
     this.now = new Date();
     this.phone = false;
+    this.kiosk = false;
   }
 
   static override styles = [sharedStyles, css`
@@ -90,9 +94,11 @@ export class MhHeader extends LitElement {
       case 'more':
         return html`<mh-chip part="chip alert" tone="alert">${t('chip.more', { n: chip.count })}</mh-chip>`;
       case 'readonly':
-        return html`<mh-chip part="chip" icon="visibility" interactive @click=${() => this.navigate()}>${t('chip.readonly')}</mh-chip>`;
+        return this.kiosk ? html`<mh-chip part="chip" icon="visibility">${t('chip.readonly')}</mh-chip>`
+          : html`<mh-chip part="chip" icon="visibility" interactive @click=${() => this.navigate()}>${t('chip.readonly')}</mh-chip>`;
       case 'demo':
-        return html`<mh-chip part="chip" icon="science" interactive @click=${() => this.navigate()}>${t('chip.demo')}</mh-chip>`;
+        return this.kiosk ? html`<mh-chip part="chip" icon="science">${t('chip.demo')}</mh-chip>`
+          : html`<mh-chip part="chip" icon="science" interactive @click=${() => this.navigate()}>${t('chip.demo')}</mh-chip>`;
     }
   }
 

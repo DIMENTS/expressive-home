@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { rustigExpressive } from '../../src/theme/rustig-expressive';
-import { COLOR_ROLES, applyTokens, colorTokens, computeTokens, isValidSeed, resolveMode, sectionTokens } from '../../src/theme/engine';
+import { COLOR_ROLES, applyTokens, colorTokens, computeTokens, isValidSeed, resolveMode, sectionTokens, tokensRead } from '../../src/theme/engine';
 import type { ThemeSettings } from '../../src/theme/types';
 
 const luminance = (hex: string) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!; };
@@ -64,6 +64,12 @@ test('applyTokens sets every token', () => {
   const set = vi.fn();
   applyTokens({ style: { setProperty: set } }, { '--a': '1', '--b': '2' });
   expect(set.mock.calls).toEqual([['--a', '1'], ['--b', '2']]);
+});
+
+test('the tokens some styles read: those names, what their values read in turn, and nothing else', () => {
+  const tokens = { '--a': 'var(--b)', '--b': 'color-mix(in srgb, var(--c) 20%, var( --d, red))', '--c': '1px', '--d': 'blue', '--e': 'var(--a)', '--f': '2px' };
+  expect(tokensRead(tokens, '.x { width: var(--a); } .y { height: var(--unknown, var(--f)); }')).toEqual({ '--a': 'var(--b)', '--b': 'color-mix(in srgb, var(--c) 20%, var( --d, red))', '--c': '1px', '--d': 'blue', '--f': '2px' });
+  expect(tokensRead(tokens, '.x { color: red; }')).toEqual({});
 });
 
 test('a section palette has its own primary and keeps the error roles out', () => {

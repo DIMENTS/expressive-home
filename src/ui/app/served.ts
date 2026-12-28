@@ -8,6 +8,7 @@ import { LOOKS_KEY, createLooksStore } from '../../storage/looks-store';
 import { createLooksSync } from '../../served/looks-sync';
 import { createServedWidgets } from '../../widgets/library-source';
 import { createAppLive } from '../../widgets/app-live';
+import { createWallChannel } from '../../served/wall-channel';
 import type { LooksDoc } from '../../theme/looks-doc';
 import type { AppEnvironment } from './app';
 import { safeStorage } from './safe-storage';
@@ -34,17 +35,48 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
     if (other) newBuild();
   });
   const scanned = takeScanned(window.location, window.history);
+  // what this page is for the flows of the hub: a wall tablet is one with a rest screen, in sight; with the screen off by
+  // the dashboard itself it listens on, out of sight or not, so that an alarm comes through and a flow can wake it
+  let page = { rest: false, fully: false, dark: false };
+  const wall = createWallChannel({ link, page: () => ({ rest: page.rest, fully: page.fully, visible: document.visibilityState === 'visible' || page.dark }) });
+  // what this device is called in the flow cards: said in the greeting of the stream, and when the owner renames it
+  let tabletName: string | null = null;
+  let onName: (name: string) => void = () => {};
+  const named = (name: string): void => {
+    if (name === tabletName) return;
+    tabletName = name;
+    onName(name);
+  };
+  link.on('open', (opened) => { if (opened.name !== undefined) named(opened.name); });
+  link.on('name', named);
   let hidden: number | null = null;
-  document.addEventListener('visibilitychange', () => {
+  const restLink = (): void => {
     if (hidden !== null) window.clearTimeout(hidden);
     hidden = null;
-    if (document.visibilityState === 'hidden') {
-      served.flush();
-      hidden = window.setTimeout(() => link.sleep(), HIDDEN_MS);
-    } else {
-      link.wake();
-    }
+    if (document.visibilityState === 'hidden' && !page.dark) hidden = window.setTimeout(() => link.sleep(), HIDDEN_MS);
+  };
+  document.addEventListener('visibilitychange', () => {
+    wall.changed();
+    restLink();
+    if (document.visibilityState === 'hidden') served.flush();
+    else link.wake();
   });
+
+  // what was heard waits for the next drawing; with the screen off nothing is drawn, so it is done at once
+  let waiting: (() => void)[] = [];
+  const runWaiting = (): void => {
+    const now = waiting;
+    waiting = [];
+    for (const flush of now) flush();
+  };
+  const schedule = (flush: () => void): void => {
+    if (page.dark) {
+      window.setTimeout(flush, 0);
+      return;
+    }
+    waiting.push(flush);
+    if (waiting.length === 1) requestAnimationFrame(runWaiting);
+  };
   window.addEventListener('pagehide', () => served.flush(true));
   for (const back of ['pageshow', 'online']) window.addEventListener(back, () => link.wake());
 
@@ -74,7 +106,7 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
     looksStore: createLooksStore(safeStorage(() => window.localStorage)),
     createRealClient: () => createServedClient(link),
     createDemoClient,
-    schedule: (flush) => { requestAnimationFrame(flush); },
+    schedule,
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
     clearTimeout: (handle) => window.clearTimeout(handle as number),
     browserLanguages: navigator.languages?.length ? [...navigator.languages] : [navigator.language],
@@ -92,6 +124,8 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
       pair: (code, name) => served.pair(code, name),
       mayArrange: () => served.mayArrange(),
       knownRole: () => served.knownRole(),
+      canViewCameras: () => served.canViewCameras(),
+      onCameras: (listener) => served.onCameras(listener),
       widgets: createServedWidgets(link),
       appWidgets: () => link.request('GET', 'api/app-widgets'),
       appWidgetApi: (ref, method, route, body) => link.request('POST', 'api/app-widget-api', { ref, method, route, body }),
@@ -115,6 +149,21 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
           const code = takeScanned(window.location, window.history);
           if (code !== null) listener(code);
         });
+      },
+      wall: {
+        set: (next) => {
+          if (next.rest === page.rest && next.fully === page.fully && next.dark === page.dark) return;
+          const darker = next.dark && !page.dark;
+          page = { rest: next.rest, fully: next.fully, dark: next.dark };
+          wall.changed();
+          restLink();
+          // out of sight it may have let go of its stream: with the screen off it listens again
+          if (darker && document.visibilityState === 'hidden') link.wake();
+          if (darker && waiting.length > 0) window.setTimeout(runWaiting, 0);
+        },
+        onAction: (listener) => wall.onAction(listener),
+        tryOff: (seconds) => wall.tryOff(seconds),
+        onName: (listener) => { onName = listener; if (tabletName !== null) listener(tabletName); },
       },
       kind: () => kindOf(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches, Math.min(window.screen.width, window.screen.height)),
     },

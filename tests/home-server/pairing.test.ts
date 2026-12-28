@@ -277,3 +277,45 @@ test('the right of a device can change, it is kept, and whoever listens hears it
   s.pairing.setRole(id, 'use');
   expect(heard).toHaveLength(1);
 });
+
+test('a device gets another name from the settings: kept, cut like a new one, never empty; whoever listens hears it', () => {
+  const s = setup();
+  const token = pair(s, 'Tablet');
+  const { id } = s.pairing.list()[0]!;
+  const heard: unknown[] = [];
+  const stop = s.pairing.onName((device, name) => heard.push([device, name]));
+  expect(s.pairing.rename(id, '  Hal  ')).toBe(true);
+  expect(s.pairing.find(token)).toMatchObject({ name: 'Hal' });
+  expect(s.open().find(token)).toMatchObject({ name: 'Hal' });
+  // the same name again is nothing new
+  const saves = s.saves();
+  expect(s.pairing.rename(id, 'Hal')).toBe(true);
+  expect(s.saves()).toBe(saves);
+  expect(s.pairing.rename(id, 'a'.repeat(200))).toBe(true);
+  expect(s.pairing.list()[0]!.name).toHaveLength(60);
+  for (const name of ['', '   ', 7, null]) expect(s.pairing.rename(id, name)).toBe(false);
+  expect(s.pairing.rename('nothing', 'Keuken')).toBe(false);
+  expect(heard).toEqual([[id, 'Hal'], [id, 'a'.repeat(60)]]);
+  stop();
+});
+
+test('when a device was last a wall tablet is kept after a restart, but not written every time it says so', () => {
+  const s = setup();
+  const token = pair(s);
+  const { id } = s.pairing.list()[0]!;
+  expect(s.pairing.list()[0]!.wallSeen).toBeUndefined();
+  const before = s.saves();
+  s.pairing.seenAsWall(id);
+  s.pairing.seenAsWall(id);
+  s.later(SEEN_MS);
+  s.pairing.seenAsWall(id);
+  expect(s.saves()).toBe(before + 1);
+  s.later(1);
+  s.pairing.seenAsWall(id);
+  s.pairing.seenAsWall('nothing');
+  expect(s.saves()).toBe(before + 2);
+  expect(s.open().find(token)).toMatchObject({ wallSeen: new Date(1_000_000 + SEEN_MS + 1).toISOString() });
+  // what is no time is not kept
+  const odd = setup([{ ...s.kept()[0], wallSeen: 7 }]);
+  expect(odd.pairing.list()[0]!.wallSeen).toBeUndefined();
+});

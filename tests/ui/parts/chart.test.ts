@@ -109,3 +109,94 @@ test('a month and a year draw a plain line, without an area', async () => {
   expect(chart.shadowRoot!.querySelector('path.area')).toBeNull();
   expect(chart.shadowRoot!.querySelector('path.line')).not.toBeNull();
 });
+
+/** The same day as another value: lower by so much, with names. */
+const shifted = (by: number): HistorySeries => {
+  const one = day();
+  return { ...one, points: one.points.map((point) => ({ at: point.at, value: point.value === null ? null : Math.round((point.value - by) * 10) / 10 })) };
+};
+const together = () => ({
+  ...base(), series: null, nowValue: null, area: false, guides: true,
+  lines: [
+    { name: 'Woonkamer', series: day(), nowValue: 21.5 },
+    { name: 'Werkkamer', series: shifted(1.5), nowValue: 20 },
+    { name: 'Zolder', series: shifted(4), nowValue: 17.5 },
+  ],
+});
+
+test('more lines in one chart: one scale, each its own colour and kind of line, the names in a legend', async () => {
+  const chart = await mount<MhChart>('mh-chart', together());
+  expect(chart.hasAttribute('empty')).toBe(false);
+  const lines = [...chart.shadowRoot!.querySelectorAll('svg[part="chart"] path.line')];
+  expect(lines.map((line) => line.getAttribute('class'))).toEqual(['line l1', 'line l2', 'line l3']);
+  expect(lines.every((line) => /^M/.test(line.getAttribute('d')!))).toBe(true);
+  expect(chart.shadowRoot!.querySelector('path.area')).toBeNull();
+  // the legend: a piece of each line beside its name
+  expect([...chart.shadowRoot!.querySelectorAll('.legend li')].map((item) => item.textContent!.trim())).toEqual(['Woonkamer', 'Werkkamer', 'Zolder']);
+  expect([...chart.shadowRoot!.querySelectorAll('.legend li path')].map((path) => path.getAttribute('class'))).toEqual(['line l1', 'line l2', 'line l3']);
+  // the numbers of the scale at its guides, in the format of the value
+  const labels = [...chart.shadowRoot!.querySelectorAll('.guide-label')].map((label) => label.textContent!.trim());
+  expect(labels.length).toBeGreaterThan(1);
+  expect(labels.every((label) => /^-?[\d,]+ °C$/.test(label))).toBe(true);
+  expect(chart.shadowRoot!.querySelectorAll('path.guide').length).toBe(labels.length);
+  // a line that runs through a number does not cross it out: the number stands on the ground of the chart
+  const css = (customElements.get('mh-chart') as unknown as { styles: { cssText: string }[] }).styles.map((part) => part.cssText).join('');
+  expect(css).toMatch(/\.guide-label \{[^}]*background: var\(--sheet-row-bg\)/);
+  // a dot of now for each line
+  expect(chart.shadowRoot!.querySelectorAll('.now').length).toBe(3);
+});
+
+test('a line may bring its value of now for the legend, written after its name', async () => {
+  const shown = together();
+  const chart = await mount<MhChart>('mh-chart', { ...shown, lines: shown.lines.map((line, i) => (i === 1 ? line : { ...line, value: `${String(line.nowValue).replace('.', ',')} °C` })) });
+  expect([...chart.shadowRoot!.querySelectorAll('.legend li')].map((item) => item.textContent!.trim().replace(/\s+/g, ' '))).toEqual(['Woonkamer 21,5 °C', 'Werkkamer', 'Zolder 17,5 °C']);
+  expect([...chart.shadowRoot!.querySelectorAll('.legend li .value')].map((item) => item.textContent)).toEqual(['21,5 °C', '17,5 °C']);
+});
+
+test('more lines read together: the slider says every line at a moment, the sentence each line', async () => {
+  const chart = await mount<MhChart>('mh-chart', together());
+  const slider = inside(chart, '[role="slider"]');
+  expect(slider.getAttribute('aria-valuetext')).toBe('15:20, Woonkamer 21,5 °C, Werkkamer 20 °C, Zolder 17,5 °C');
+  key(slider, 'Home');
+  await settle(chart);
+  expect(slider.getAttribute('aria-valuetext')).toMatch(/^15:20, Woonkamer [\d,]+ °C, Werkkamer [\d,]+ °C, Zolder [\d,]+ °C$/);
+  expect(inside(chart, '.tip').textContent!.trim()).toMatch(/^15:20 · Woonkamer [\d,]+ °C · Werkkamer [\d,]+ °C · Zolder [\d,]+ °C$/);
+  expect(chart.shadowRoot!.querySelectorAll('.mark').length).toBe(3);
+  const sentence = inside(chart, `#${slider.getAttribute('aria-describedby')!}`).textContent!;
+  expect(sentence).toMatch(/^Woonkamer, laatste 24 uur: nu 21,5 °C.*\. Werkkamer, laatste 24 uur: nu 20 °C.*\. Zolder, laatste 24 uur: nu 17,5 °C.*\.$/);
+});
+
+test('steady: a day as narrow as a strip is one line and one area too, not pieces; without it, it draws as it did', async () => {
+  const points = Array.from({ length: 289 }, (_, i) => ({ at: NOW - (288 - i) * 300_000, value: Math.round((18 + 3 * Math.sin(i / 30) + (i % 2) / 10) * 10) / 10 }));
+  const whole: HistorySeries = { start: NOW - 86_400_000, end: NOW, step: 300_000, updatesIn: null, points };
+  const pieces = async (steady: boolean) => {
+    const chart = await mount<MhChart>('mh-chart', { ...base(), series: whole, nowValue: null, steady });
+    (chart as unknown as { width: number }).width = 120;
+    chart.requestUpdate();
+    await settle(chart);
+    const count = (selector: string) => (inside(chart, selector).getAttribute('d')!.match(/M/g) ?? []).length;
+    return [count('path.line'), count('path.area')];
+  };
+  expect(await pieces(true)).toEqual([1, 1]);
+  // what was there keeps its look
+  expect((await pieces(false))[0]).toBeGreaterThan(1);
+});
+
+test('one value the old way draws as it did: no legend, no guides, no classes per line', async () => {
+  const chart = await mount<MhChart>('mh-chart', base());
+  expect(chart.shadowRoot!.querySelector('.legend')).toBeNull();
+  expect(chart.shadowRoot!.querySelector('.guide-label, path.guide')).toBeNull();
+  expect(inside(chart, 'path.line').getAttribute('class')).toBe('line');
+});
+
+test('an hour of points every five seconds is one line on a narrow chart, not pieces', async () => {
+  const points = Array.from({ length: 721 }, (_, i) => ({ at: NOW - (720 - i) * 5_000, value: Math.round((20 + Math.sin(i / 9) + (i % 3) / 10) * 10) / 10 }));
+  const hour: HistorySeries = { start: NOW - 3_600_000, end: NOW, step: 5_000, updatesIn: 5_000, points };
+  const chart = await mount<MhChart>('mh-chart', { ...base(), series: hour, period: 'lastHour' });
+  // as wide as a tile: fewer pixels than there are points twice over
+  (chart as unknown as { width: number }).width = 300;
+  chart.requestUpdate();
+  await settle(chart);
+  expect((inside(chart, 'path.line').getAttribute('d')!.match(/M/g) ?? []).length).toBe(1);
+  expect([...chart.shadowRoot!.querySelectorAll('.times span')].map((span) => span.textContent)).toEqual(['14:30', '14:45', '15:00', '15:15', 'nu']);
+});

@@ -3,10 +3,12 @@ import { live } from 'lit/directives/live.js';
 import { t as dutch, type Translate } from '../../i18n';
 import { LIMITS } from '../../layout/types';
 import type { DeviceKind } from '../../served/pair-link';
+import { PHONE_SIDE_MAX_PX } from '../breakpoints';
 import { richText } from '../parts/rich-text';
 import { sharedStyles } from '../parts/shared-styles';
 import { connectCardStyles } from './connect-card';
 import '../parts/button';
+import '../parts/digit-pad';
 import '../parts/note';
 import '../parts/text-field';
 
@@ -14,11 +16,13 @@ import '../parts/text-field';
 export type PairIssue = 'none' | 'code' | 'locked' | 'full' | 'unreachable';
 
 const CODE = /^\d{6}$/;
+const CODE_LENGTH = 6;
 
 /**
  * The pair screen: what a device sees that opens the dashboard on the hub for the first time. It takes the
  * place of the connect screen and looks like it; there is no key here. A code that was scanned asks for one tap, any
- * other is typed. Reports `pair` { code, name }.
+ * other is typed. A finger on the code field brings digits in the place of the steps: not every touch screen has a
+ * keyboard that comes up. A phone has one, and keeps it. Reports `pair` { code, name }.
  */
 export class MhPairScreen extends LitElement {
   static override properties = {
@@ -33,6 +37,10 @@ export class MhPairScreen extends LitElement {
     code: { state: true },
     incomplete: { state: true },
     dismissed: { state: true },
+    touched: { state: true },
+    onCode: { state: true },
+    pad: { state: true },
+    counting: { state: true },
   };
 
   /** The texts, in the language of the app; Dutch until the app sets it. */
@@ -52,6 +60,14 @@ export class MhPairScreen extends LitElement {
   declare incomplete: boolean;
   /** The code was typed in since the problem was reported. */
   declare dismissed: boolean;
+  /** The last press was of a finger. */
+  declare touched: boolean;
+  /** That finger was on the code field. */
+  declare onCode: boolean;
+  /** The digits stand in the place of the steps. */
+  declare pad: boolean;
+  /** A digit was tapped since they came: how many there are is told now. */
+  declare counting: boolean;
 
   constructor() {
     super();
@@ -66,16 +82,27 @@ export class MhPairScreen extends LitElement {
     this.code = '';
     this.incomplete = false;
     this.dismissed = false;
+    this.touched = false;
+    this.onCode = false;
+    this.pad = false;
+    this.counting = false;
+    // known before the field gets the focus, so the keyboard of the device never comes up first
+    this.addEventListener('pointerdown', (event) => {
+      this.touched = event.pointerType === 'touch';
+      this.onCode = this.ownKeys && event.composedPath().some((one) => one instanceof HTMLElement && one.hasAttribute('data-code'));
+    });
   }
 
   static override styles = [sharedStyles, connectCardStyles, css`
     .text { margin: 0; font-size: var(--type-body-l-size); line-height: var(--type-body-l-line); }
+    mh-digit-pad { position: relative; margin-top: var(--space-20); }
   `];
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('issue') || changed.has('busy')) this.dismissed = false;
     if (changed.has('scanned') && this.scanned !== '') {
       this.typing = false;
+      this.pad = false;
       if (this.name === '') this.name = this.t(`pair.kind.${this.kind}`);
     }
   }
@@ -90,11 +117,55 @@ export class MhPairScreen extends LitElement {
     return this.scanned !== '' && !this.typing;
   }
 
+  /** Whether a finger gets the digits of this page: everywhere but on a phone. */
+  private get ownKeys(): boolean {
+    const phone = this.kind === 'phone' && Math.min(window.screen.width, window.screen.height) < PHONE_SIDE_MAX_PX;
+    return this.touched && !phone;
+  }
+
+  private openPad(): void {
+    if (!this.ownKeys || this.pad) return;
+    this.pad = true;
+    this.counting = false;
+    // where the halves of the card stack, the digits come above the field
+    void this.updateComplete.then(() => this.shadowRoot?.querySelector('mh-digit-pad')?.scrollIntoView({ block: 'nearest' }));
+  }
+
+  private closePad(): void {
+    const inside = this.shadowRoot?.activeElement?.localName === 'mh-digit-pad';
+    this.pad = false;
+    // the field can still have the focus: its keyboard does not come up now
+    this.onCode = this.ownKeys;
+    if (inside) void this.updateComplete.then(() => this.shadowRoot?.querySelector<HTMLElement>('[data-code]')?.focus());
+  }
+
   private async type(): Promise<void> {
     this.typing = true;
+    this.openPad();
     this.dismissed = true;
     await this.updateComplete;
     this.shadowRoot?.querySelector<HTMLElement>('[data-code]')?.focus();
+  }
+
+  /** A digit of this page; after a code that was wrong it begins a new one. */
+  private addDigit(digit: string): void {
+    if (this.busy) return;
+    const wrong = this.issue === 'code' && !this.dismissed;
+    const code = wrong ? '' : this.code.replace(/\s/g, '');
+    if (code.length < CODE_LENGTH) this.setCode(code + digit);
+    this.counting = true;
+  }
+
+  private erase(): void {
+    if (this.busy) return;
+    this.setCode(this.code.replace(/\s/g, '').slice(0, -1));
+    this.counting = true;
+  }
+
+  private setCode(code: string): void {
+    this.code = code;
+    this.incomplete = false;
+    this.dismissed = true;
   }
 
   private submit(): void {
@@ -143,10 +214,33 @@ export class MhPairScreen extends LitElement {
     const code = this.codeField();
     return html`<h2>${t('pair.heading')}</h2>
       ${this.renderName()}
-      <mh-text-field data-code label=${t('pair.code')} icon="key" placeholder=${t('pair.codePlaceholder')} state=${code.state} help=${code.help} maxlength="7" digits
+      <mh-text-field data-code label=${t('pair.code')} icon="key" placeholder=${t('pair.codePlaceholder')} state=${code.state} help=${code.help} maxlength="7" digits ?ownKeys=${this.pad || this.onCode}
         .value=${live(this.code)}
-        @input=${(e: CustomEvent<{ value: string }>) => { this.code = e.detail.value; this.incomplete = false; this.dismissed = true; }} @submit=${() => this.submit()}></mh-text-field>
+        @click=${() => this.openPad()} @input=${(e: CustomEvent<{ value: string }>) => this.setCode(e.detail.value)} @submit=${() => this.submit()}></mh-text-field>
       <div class="actions"><mh-button block ?busy=${this.busy} @click=${() => this.submit()}>${t(this.busy ? 'pair.busy' : 'pair.submit')}</mh-button></div>`;
+  }
+
+  /** What a screen reader hears of the digits: that they came, and then how many there are; never which. */
+  private padNews(): string {
+    if (!this.pad || this.byScan) return '';
+    return this.counting ? this.t('pair.padTyped', { count: this.code.replace(/\s/g, '').length }) : this.t('pair.padLead');
+  }
+
+  private renderPad() {
+    const { t } = this;
+    return html`<p class="lead">${t('pair.padLead')}</p>
+      <mh-digit-pad label=${t('pair.pad')} eraseLabel=${t('pair.padErase')} closeLabel=${t('pair.padClose')}
+        @digit=${(e: CustomEvent<{ digit: string }>) => this.addDigit(e.detail.digit)} @erase=${() => this.erase()} @close=${() => this.closePad()}></mh-digit-pad>`;
+  }
+
+  private renderSteps() {
+    const { t, byScan } = this;
+    return html`<p class="lead">${t(byScan && this.issue !== 'code' ? 'pair.scannedLead' : 'pair.lead')}</p>
+        ${byScan ? nothing : html`<ol class="steps">
+          <li><div>${richText(t('pair.step1'))}</div></li>
+          <li><div>${richText(t('pair.step2'))}</div></li>
+          <li><div>${richText(t('pair.step3'))}</div></li>
+        </ol>`}`;
   }
 
   override render() {
@@ -155,12 +249,8 @@ export class MhPairScreen extends LitElement {
       <div class="intro">
         <div class="art" aria-hidden="true"></div>
         <h1>${t('pair.title')}</h1>
-        <p class="lead">${t(byScan && this.issue !== 'code' ? 'pair.scannedLead' : 'pair.lead')}</p>
-        ${byScan ? nothing : html`<ol class="steps">
-          <li><div>${richText(t('pair.step1'))}</div></li>
-          <li><div>${richText(t('pair.step2'))}</div></li>
-          <li><div>${richText(t('pair.step3'))}</div></li>
-        </ol>`}
+        ${this.pad && !byScan ? this.renderPad() : this.renderSteps()}
+        <p class="unseen" role="status">${this.padNews()}</p>
       </div>
       <div class="form">
         ${this.revoked ? html`<mh-note icon="key_off" tone="error" role="alert">${richText(t('pair.revoked'))}</mh-note>` : nothing}

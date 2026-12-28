@@ -4,7 +4,12 @@ import type { HomeySnapshot } from '../homey/types';
 import { splitColumns } from '../ui/model/layout';
 import { flowRef, heroSectionId, OVERVIEW_ID, type Column, type SectionLayout, type TileLayout } from './types';
 
-const tileOf = (spec: TileSpec): TileLayout => ({ id: spec.id, spec, size: spec.size, label: null, icon: null, source: 'device' });
+const tileOf = (spec: TileSpec): TileLayout => ({
+  id: spec.id, spec, size: spec.size,
+  ...(spec.cols === undefined ? {} : { cols: spec.cols }),
+  ...(spec.rows === undefined ? {} : { rows: spec.rows }),
+  label: null, icon: null, source: 'device',
+});
 
 /** A section of the automatic Overzicht as it is stored, in a column. */
 export const sectionOf = (section: Section, column: Column): SectionLayout =>

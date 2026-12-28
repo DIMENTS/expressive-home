@@ -10,5 +10,5 @@ export function layoutKey(device: Device): string {
     const c = device.capabilities[id];
     return c ? [id, c.type, c.setable, c.getable, c.min, c.max, c.units] : [id];
   });
-  return JSON.stringify([device.deviceClass, capabilities, device.energy.cumulative, device.energy.homeBattery]);
+  return JSON.stringify([device.deviceClass, capabilities, device.energy.cumulative, device.energy.homeBattery, Boolean(device.images?.length)]);
 }

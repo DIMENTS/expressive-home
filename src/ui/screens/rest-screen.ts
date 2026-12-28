@@ -1,3 +1,4 @@
+import { limitNotes } from '../../smart/past';
 import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
 import { heroDeviceIds } from '../../dashboard/hero';
 import type { CapRef, HeroSpec } from '../../dashboard/types';
@@ -12,8 +13,13 @@ import { heroView, isWords } from '../model/hero-view';
 import { attention, shiftAt, temperature, type AttentionItem } from '../model/rest-view';
 import { sharedStyles } from '../parts/shared-styles';
 import '../parts/icon';
+import '../parts/wall-message';
+import '../parts/wall-camera';
+import type { ShownMessage } from '../../wall/message';
+import type { ShownCamera } from '../../wall/camera';
 import type { ReadSource, ReadState } from '../../widgets/live-reads';
 import { formatDegrees, weatherIconName, weatherState, type Weather } from '../../widgets/weather';
+import type { CareOptions } from '../../widgets/care';
 
 /** Weather older than this is not on the rest screen: it would be read as now from across the room. */
 export const REST_WEATHER_MS = 3 * 3_600_000;
@@ -39,7 +45,7 @@ const itemText = (item: AttentionItem) => html`<span class="text">${item.name ? 
 const differs = (a: unknown, b: unknown): boolean => JSON.stringify(a) !== JSON.stringify(b);
 
 /**
- * The rest screen of a wall tablet (wall tablet, 4.1 and 4.4): over everything while nobody touches it. By day the time,
+ * The rest screen of a wall tablet: over everything while nobody touches it. By day the time,
  * two temperatures, what needs attention and the battery; at night only a faint clock, and alarms that matter. It only
  * draws: what wakes it is decided elsewhere. Nothing in it moves by itself.
  */
@@ -53,7 +59,11 @@ export class MhRestScreen extends LitElement {
     battery: { attribute: false, hasChanged: differs },
     wall: { attribute: false },
     hub: { attribute: false, hasChanged: differs },
+    care: { attribute: false, hasChanged: differs },
     now: { attribute: false },
+    message: { attribute: false },
+    camera: { attribute: false },
+    cameraLive: { attribute: false },
     night: { type: Boolean },
     away: { type: Boolean },
     leaving: { type: Boolean, reflect: true },
@@ -69,7 +79,15 @@ export class MhRestScreen extends LitElement {
   declare battery: CapRef | null;
   declare wall: WallSettings;
   declare hub: WallHub;
+  /** What the maintenance widget of the house counts; null: the house has none. */
+  declare care: Required<CareOptions> | null;
   declare now: Date;
+  /** A message from a flow on the hub, that stands here instead of over the dashboard. */
+  declare message: ShownMessage | null;
+  /** A camera from a flow on the hub, that stands here instead of over the dashboard. */
+  declare camera: ShownCamera | null;
+  /** Whether the picture of that camera is live. */
+  declare cameraLive: boolean;
   declare night: boolean;
   /** The hub does not answer. */
   declare away: boolean;
@@ -91,7 +109,11 @@ export class MhRestScreen extends LitElement {
     this.battery = null;
     this.wall = defaultWall();
     this.hub = emptyWallHub();
+    this.care = null;
     this.now = new Date();
+    this.message = null;
+    this.camera = null;
+    this.cameraLive = true;
     this.night = false;
     this.away = false;
     this.leaving = false;
@@ -104,6 +126,9 @@ export class MhRestScreen extends LitElement {
     :host([leaving]) .screen { opacity: 0; }
     @keyframes show { from { opacity: 0; } }
     .wake { all: unset; position: absolute; inset: 0; cursor: none; }
+    /* the picture lies over the button that wakes (it comes later), so that a message on it can be touched itself; every other touch is caught all the same */
+    .screen { cursor: none; }
+    .attention.message { flex-wrap: wrap; }
     .wake:focus-visible { outline: none; }
     .picture {
       position: absolute; display: flex; flex-direction: column; transform: translate(calc(var(--_x) * var(--rest-shift)), calc(var(--_y) * var(--rest-shift)));
@@ -217,6 +242,8 @@ export class MhRestScreen extends LitElement {
         redraw();
       }),
       ...[...ids].map((id) => store.subscribeDevice(id, redraw)),
+      // the values past a limit of a tile, as the clock of the house colours them
+      ...(this.ctx.smart ? [this.ctx.smart.subscribe(redraw)] : []),
     ];
   }
 
@@ -271,7 +298,7 @@ export class MhRestScreen extends LitElement {
     if (!hero) return nothing;
     const view = heroView(hero, (id) => ctx.store.getDevice(id), ctx.t);
     const long = isWords(view.number.text) ? 'long' : '';
-    return html`<div class="hero">
+    return html`<div class="hero" aria-hidden="true">
       ${view.kind === 'battery' ? nothing : html`<div class="title">${view.title}</div>`}
       <div class="values">
         <div class="number ${long}">${view.number.text}${view.number.unit ? html`<span class="unit">${view.number.unit}</span>` : nothing}</div>
@@ -314,20 +341,27 @@ export class MhRestScreen extends LitElement {
   override render() {
     const { ctx, night } = this;
     if (!ctx) return nothing;
+    const devices = ctx.store.getDevices();
+    const limits = ctx.smart ? limitNotes(ctx.smart.pastLimits(), Object.fromEntries(devices.map((device) => [device.id, device])), ctx.t) : [];
     const { items, more, active } = attention({
-      devices: ctx.store.getDevices(), away: this.away, lowBattery: this.wall.lowBattery, battery: this.battery, tanks: this.hub.tanks, night, before: this.told,
+      devices, away: this.away, lowBattery: this.wall.lowBattery, battery: this.battery, tanks: this.hub.tanks, night, before: this.told, limits, care: this.care,
     }, ctx.t);
     this.told = active;
     const time = timeText(this.now, ctx.t);
     const rest = more > 0 ? ctx.t('rest.more', { n: more }) : '';
+    // a message is read out and can be touched; nothing else of the picture is either. It is there before any message
+    // comes, unseen and empty, so that one that comes while this is shown is read out.
+    const { message } = this;
+    const card = html`<mh-wall-message data-rest-through .t=${ctx.t} .message=${message} look=${night ? 'night' : 'rest'}></mh-wall-message>`;
     const picture = night
-      ? html`<div class="clock" part="rest-clock night">${time}</div>
-        ${items.map((item) => html`<div class="faint"><mh-icon name=${item.icon} filled></mh-icon>${itemText(item)}</div>`)}${rest ? html`<div class="faint more">${rest}</div>` : nothing}`
-      : html`<div class="top"><div><div class="clock" part="rest-clock">${time}</div><div class="date" part="rest-date">${dayText(this.now, ctx.t)}</div>${this.renderWeather()}</div>${this.renderTemperatures()}</div>
-        <div class="attention">${items.map((item) => html`<div class="pill ${item.tone}"><mh-icon name=${item.icon} filled></mh-icon>${itemText(item)}</div>`)}${rest ? html`<div class="pill more">${rest}</div>` : nothing}</div>
+      ? html`<div class="clock" part="rest-clock night" aria-hidden="true">${time}</div>${card}
+        ${items.map((item) => html`<div class="faint" aria-hidden="true"><mh-icon name=${item.icon} filled></mh-icon>${itemText(item)}</div>`)}${rest ? html`<div class="faint more" aria-hidden="true">${rest}</div>` : nothing}`
+      : html`<div class="top" aria-hidden="true"><div><div class="clock" part="rest-clock">${time}</div><div class="date" part="rest-date">${dayText(this.now, ctx.t)}</div>${this.renderWeather()}</div>${this.renderTemperatures()}</div>
+        <div class="attention ${message ? 'message' : ''}">${card}${items.map((item) => html`<div class="pill ${item.tone}" aria-hidden="true"><mh-icon name=${item.icon} filled></mh-icon>${itemText(item)}</div>`)}${rest ? html`<div class="pill more" aria-hidden="true">${rest}</div>` : nothing}</div>
         ${this.renderHero()}`;
-    return html`<div class="screen ${night ? 'night' : ''} ${!night && this.away ? 'stale' : ''}" part=${night ? 'rest night' : 'rest'}><div class="picture" aria-hidden="true">${picture}</div></div>
-      <button class="wake" aria-label=${ctx.t('rest.label')}></button>`;
+    return html`<button class="wake" aria-label=${ctx.t('rest.label')}></button>
+      <div class="screen ${night ? 'night' : ''} ${!night && this.away ? 'stale' : ''}" part=${night ? 'rest night' : 'rest'}><div class="picture">${picture}</div></div>
+      <mh-wall-camera data-rest-through .ctx=${ctx} .camera=${this.camera} .live=${this.cameraLive} look=${night ? 'night' : 'rest'}></mh-wall-camera>`;
   }
 }
 

@@ -28,6 +28,7 @@ export class MhHoldButton extends LitElement {
     disabled: { type: Boolean, reflect: true },
     main: { type: Boolean, reflect: true },
     large: { type: Boolean, reflect: true },
+    fit: { type: Boolean, reflect: true },
     pressed: { type: String },
     holding: { type: Boolean, reflect: true },
   };
@@ -46,6 +47,8 @@ export class MhHoldButton extends LitElement {
   /** In the main colour. */
   declare main: boolean;
   declare large: boolean;
+  /** As wide as its text, for a row of pills, instead of as wide as its box. */
+  declare fit: boolean;
   /** 'true' or 'false' for one of a few, of which one is so now. */
   declare pressed: string;
   declare holding: boolean;
@@ -69,6 +72,7 @@ export class MhHoldButton extends LitElement {
     this.disabled = false;
     this.main = false;
     this.large = false;
+    this.fit = false;
     this.pressed = '';
     this.holding = false;
   }
@@ -82,6 +86,8 @@ export class MhHoldButton extends LitElement {
       font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); font-weight: var(--weight-strong); white-space: nowrap;
       transition: background-color var(--motion-effects), opacity var(--motion-effects); --icon-size: var(--icon-m);
     }
+    :host([fit]) { display: inline-block; max-width: 100%; container-type: normal; }
+    :host([fit]) button { width: auto; max-width: 100%; padding: 0 var(--space-16); }
     :host([large]) button { height: var(--control-large-height); border-radius: var(--control-large-radius); font-size: var(--type-label-l-size); --icon-size: var(--icon-l); }
     :host([main]) button { background: var(--control-main-bg); color: var(--control-main-fg); }
     button:hover { background: color-mix(in srgb, currentColor var(--state-hover), var(--_bg, var(--control-bg))); }
@@ -189,6 +195,11 @@ export class MhHoldButton extends LitElement {
   protected override updated(changed: PropertyValues<this>): void {
     // it does something else by now: not with this press
     if (changed.has('label') || changed.has('guarded') || changed.has('busy') || changed.has('disabled')) this.release(false);
+  }
+
+  /** What it stands in goes away, as a window that closes: a press now does nothing. */
+  letGo(): void {
+    this.release(false);
   }
 
   override connectedCallback(): void {

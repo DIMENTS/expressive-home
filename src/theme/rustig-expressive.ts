@@ -61,7 +61,8 @@ export const rustigExpressive: ThemeDefinition = {
     'scrim': 'color-mix(in srgb, var(--c-scrim) 36%, transparent)',
     // stacking layers: what floats above what
     'layer-sheet-scrim': '60', 'layer-sheet': '61', 'layer-snackbar': '80', 'layer-dialog-scrim': '89', 'layer-dialog': '90', 'layer-menu': '30',
-    'layer-edit-bar': '20', 'layer-drag': '70', 'layer-nav-bar': '35', 'layer-dimmer': '71', 'layer-rest': '100', 'layer-pointer': '40',
+    'layer-edit-bar': '20', 'layer-drag': '70', 'layer-nav-bar': '35', 'layer-dimmer': '71', 'layer-rest': '100', 'layer-pointer': '40', 'layer-wall-message': '85', 'layer-wall-camera': '86',
+    'layer-tile-resize': '3', 'layer-camera-fullscreen': '85',
     // the rest screen of a wall tablet: everything in units that follow the size of the screen (a number is so many units)
     'rest-unit': 'min(100vw / 1280, 100dvh / 800)', 'rest-unit-portrait': 'min(100vw / 800, 100dvh / 1280)', 'rest-pad-x': '64', 'rest-pad-top': '56', 'rest-pad-bottom': '48',
     'rest-gap': '16', 'rest-clock': '272', 'rest-clock-portrait': '254', 'rest-clock-line': '.84', 'rest-clock-inset': '-10',
@@ -97,7 +98,7 @@ export const rustigExpressive: ThemeDefinition = {
   },
   components: {
     // page and navigation rail
-    'page-bg': 'var(--c-surface-container)', 'page-fg': 'var(--c-on-surface)', 'page-max-width': '1560px', 'page-pad': 'var(--density-page-pad)',
+    'page-bg': 'var(--c-surface-container)', 'page-fg': 'var(--c-on-surface)', 'page-max-width': '1560px', 'page-wide-max-width': '1800px', 'page-pad': 'var(--density-page-pad)',
     'rail-width': '96px', 'rail-item-fg': 'var(--c-on-surface-variant)', 'rail-item-active-fg': 'var(--c-on-surface)',
     'rail-indicator-width': '56px', 'rail-indicator-height': '32px', 'rail-indicator-radius': 'var(--shape-full)',
     'rail-indicator-bg': 'var(--c-secondary-container)', 'rail-indicator-fg': 'var(--c-on-secondary-container)',
@@ -114,19 +115,24 @@ export const rustigExpressive: ThemeDefinition = {
     'section-title-size': 'var(--density-section-title-size)',
     'section-count-fg': 'var(--c-on-surface-variant)',
     'section-hero-bg': 'var(--c-primary-container)', 'section-hero-fg': 'var(--c-on-primary-container)',
+    'section-frameless-pad': '4px 0',
     // tile
     'tile-bg': 'var(--c-surface-container-high)', 'tile-fg': 'var(--c-on-surface)', 'tile-state-fg': 'var(--c-on-surface-variant)',
     'tile-on-bg': 'var(--c-primary-container)', 'tile-on-fg': 'var(--c-on-primary-container)',
     'tile-alert-bg': 'var(--c-error-container)', 'tile-alert-fg': 'var(--c-on-error-container)',
+    'tile-warn-bg': 'var(--c-warn-container)', 'tile-warn-fg': 'var(--c-on-warn-container)',
     'tile-radius': 'var(--shape-xl)', 'tile-radius-pressed': '14px',
     'tile-height': 'var(--density-tile-height)', 'tile-pad': 'var(--density-tile-pad)', 'tile-gap': 'var(--density-tile-gap)',
     'tile-icon-box': 'var(--density-icon-box)', 'tile-icon-bg': 'var(--c-surface)', 'tile-icon-fg': 'var(--c-on-surface-variant)',
     'tile-icon-on-bg': 'var(--c-primary)', 'tile-icon-on-fg': 'var(--c-on-primary)',
     'tile-icon-alert-bg': 'var(--c-error)', 'tile-icon-alert-fg': 'var(--c-on-error)',
+    'tile-icon-warn-bg': 'var(--c-warn)', 'tile-icon-warn-fg': 'var(--c-on-warn)',
     'tile-cell-bg': 'var(--c-surface)', 'tile-cell-radius': 'var(--shape-md)', 'tile-value-small': '20px',
+    'tile-cell-warn-bg': 'var(--c-warn-container)', 'tile-cell-warn-fg': 'var(--c-on-warn-container)',
     'tile-badge-fg': 'var(--c-error)', 'tile-more-size': '36px',
     'tile-unavailable-bg': 'color-mix(in srgb, var(--c-on-surface) 5%, transparent)', 'tile-unavailable-ring': '2px', 'tile-unavailable-opacity': '.6',
     'tile-wide-face-basis': '52%',
+    'tile-frameless-bg': 'var(--section-bg)', 'tile-frameless-inner-bg': 'var(--page-bg)',
     // a line around sections and tiles (none in Rustig), and the slider on a tile that is on
     'section-outline': 'transparent', 'section-outline-width': '0px', 'tile-outline': 'transparent', 'tile-outline-width': '0px',
     'tile-on-slider-fill': 'var(--slider-fill)', 'tile-on-slider-track': 'var(--slider-track)',
@@ -139,7 +145,7 @@ export const rustigExpressive: ThemeDefinition = {
     // the buttons on a tile and at the top of a window
     'control-height': '40px', 'control-bg': 'color-mix(in srgb, currentColor 10%, transparent)', 'control-hover': '16%', 'control-radius': 'var(--shape-full)', 'control-radius-pressed': 'var(--shape-md)',
     'control-gap': 'var(--space-4)', 'control-main-bg': 'var(--c-primary)', 'control-main-fg': 'var(--c-on-primary)', 'control-fill': 'color-mix(in srgb, currentColor 26%, transparent)',
-    'control-step-width': '56px', 'control-value-size': '24px', 'control-large-height': '60px', 'control-large-radius': 'var(--shape-xl)', 'control-large-value-size': '64px', 'control-unit-size': '.6em', 'hold-step': '200ms',
+    'control-step-width': '56px', 'control-value-size': '24px', 'control-large-height': '60px', 'control-large-radius': 'var(--shape-xl)', 'control-large-value-size': '64px', 'control-unit-size': '.6em', 'hold-step': '200ms', 'kiosk-step': '1000ms', 'kiosk-hold-fill': 'color-mix(in srgb, currentColor 26%, transparent)',
     'control-large-width': '76px', 'control-held-width': '168px', 'top-window-height': '190px', 'top-window-bg': 'linear-gradient(var(--c-tertiary-container), var(--c-surface-container-high))',
     'top-cloth-bg': 'var(--c-secondary-container)', 'top-cloth-line': 'color-mix(in srgb, var(--c-secondary-container), var(--c-secondary) 14%)', 'top-slat': '14px', 'top-roll': '12px', 'top-bunch': '30px', 'top-frame': 'color-mix(in srgb, var(--c-surface) 70%, transparent)',
     'top-art-height': '150px', 'top-art-bg': 'linear-gradient(135deg, var(--c-primary-container), var(--c-tertiary-container))', 'top-art-icon': '64px', 'top-icon-box': '88px', 'top-icon': '44px',
@@ -149,12 +155,15 @@ export const rustigExpressive: ThemeDefinition = {
     'dimmer-height': '236px', 'dimmer-grow': '4px', 'dimmer-radius': 'var(--shape-2xl)', 'dimmer-bg': 'color-mix(in srgb, var(--c-primary) 24%, var(--c-surface-container-low))',
     'dimmer-fg': 'var(--c-on-surface)', 'dimmer-fill': 'var(--c-primary)', 'dimmer-fill-fg': 'var(--c-on-primary)', 'dimmer-scrim': 'color-mix(in srgb, var(--c-scrim) 18%, transparent)',
     // hero
-    'hero-number-size': 'var(--density-hero-size)', 'hero-title-size': 'var(--density-hero-title-size)', 'hero-stat-pad': 'var(--density-stat-pad)',
+    'hero-number-size': 'var(--density-hero-size)', 'hero-narrow-number-size': '56px', 'hero-title-size': 'var(--density-hero-title-size)', 'hero-stat-pad': 'var(--density-stat-pad)',
     'hero-stat-bg': 'color-mix(in srgb, currentColor 8%, transparent)', 'hero-stat-radius': 'var(--shape-lg)', 'hero-stat-hover': '14%', 'hero-stat-word': '100px', 'hero-wave-height': '20px',
     'hero-wave-stroke': '6px', 'hero-wave-fg': 'var(--c-primary)', 'hero-wave-track': 'color-mix(in srgb, var(--c-primary) 24%, transparent)',
     'hero-wave-length': '28px', 'hero-wave-amplitude': '3.2px', 'hero-wave-gap': '12px', 'hero-wave-scale': '1',
     // chart in the hero
     'chart-height': '112px', 'chart-gap': 'var(--space-20)', 'chart-line': 'var(--c-primary)', 'chart-line-2': 'var(--c-tertiary)', 'chart-line-width': '3px',
+    // more lines in one chart: each its own colour and kind of line, so they are told apart without colour too
+    'chart-line-3': 'var(--c-on-surface-variant)', 'chart-line-4': 'var(--c-secondary)',
+    'chart-line-dash-2': '8 5', 'chart-line-dash-3': '2 4', 'chart-line-dash-4': '12 4 2 4',
     'chart-area': 'color-mix(in srgb, var(--c-primary) 20%, transparent)', 'chart-baseline': 'color-mix(in srgb, currentColor 18%, transparent)',
     'chart-label-fg': 'color-mix(in srgb, currentColor 72%, transparent)', 'chart-now-size': '12px', 'chart-now-ring': '3px',
     // charts in the device window, on a wide tile and in the hero
@@ -170,6 +179,9 @@ export const rustigExpressive: ThemeDefinition = {
     'section-title-icon-fg': 'currentColor', 'section-own-title-icon-fg': 'var(--c-primary)',
     // tank
     'tank-fill': 'var(--c-tertiary)', 'tank-track': 'color-mix(in srgb, var(--c-tertiary) 22%, transparent)',
+    // the bar on an amber or red tank: in the colour of its text, which always reads there
+    'tank-warn-fill': 'var(--tile-warn-fg)', 'tank-warn-track': 'color-mix(in srgb, var(--tile-warn-fg) 22%, transparent)',
+    'tank-alert-fill': 'var(--tile-alert-fg)', 'tank-alert-track': 'color-mix(in srgb, var(--tile-alert-fg) 22%, transparent)',
     'tank-bar-height': '20px', 'tank-compact-fill': 'var(--c-tertiary-container)',
     // flow button
     'flow-height': 'var(--density-flow-height)', 'flow-radius': 'var(--shape-full)', 'flow-radius-pressed': 'var(--shape-lg)',
@@ -209,6 +221,11 @@ export const rustigExpressive: ThemeDefinition = {
     'banner-ok-bg': 'var(--c-primary-container)', 'banner-ok-fg': 'var(--c-on-primary-container)',
     'snackbar-bg': 'var(--c-inverse-surface)', 'snackbar-fg': 'var(--c-inverse-on-surface)', 'snackbar-action': 'var(--c-inverse-primary)',
     'snackbar-radius': 'var(--shape-lg)', 'snackbar-max-width': '560px',
+    'wall-message-bg': 'var(--c-surface-container-high)', 'wall-message-fg': 'var(--c-on-surface)', 'wall-message-muted': 'var(--c-on-surface-variant)',
+    'wall-message-icon-bg': 'var(--c-primary-container)', 'wall-message-icon-fg': 'var(--c-on-primary-container)', 'wall-message-icon-box': '44px',
+    'wall-message-width': '560px', 'wall-message-rest-width': '720px', 'wall-message-radius': 'var(--shape-2xl)', 'wall-message-text-size': '26px', 'wall-message-text-line': '1.25', 'wall-message-lines': '4',
+    'wall-camera-width': '1020px', 'wall-camera-picture-max-height': '62dvh', 'wall-camera-bar-height': '6px', 'wall-camera-bar-bg': 'var(--c-surface-container-highest)',
+    'wall-camera-bar-fg': 'var(--c-primary)', 'wall-camera-night-brightness': '0.55', 'wall-camera-bar-motion': '1s linear',
     'banner-text-min': '260px', 'banner-wave-width': '96px', 'banner-wave-height': '12px', 'banner-wave-length': '24px', 'banner-wave-stroke': '4px', 'banner-wave-amplitude': '3px',
     'note-bg': 'var(--c-surface-container-high)', 'note-fg': 'var(--c-on-surface-variant)', 'note-radius': 'var(--shape-lg)',
     'skeleton-bg': 'var(--c-surface-container-high)', 'skeleton-text-height': '24px', 'skeleton-hero-height': '220px', 'skeleton-pulse-opacity': '.45',
@@ -225,6 +242,7 @@ export const rustigExpressive: ThemeDefinition = {
     'edit-tile-ring': 'var(--c-outline-variant)', 'edit-ring-width': '2px', 'edit-handle-fg': 'var(--c-on-surface-variant)',
     'add-slot-border': 'var(--c-outline)', 'add-slot-fg': 'var(--c-on-surface-variant)', 'add-slot-border-width': '2px',
     'add-slot-height': 'var(--button-height)',
+    'resize-handle-size': '16px', 'resize-handle-inset': '6px', 'resize-handle-stroke': '2px', 'resize-badge-pad': '2px 8px',
     // dragging
     'drag-lift-scale': '1.03', 'drag-shadow': 'var(--shadow-overlay)',
     'drop-bg': 'color-mix(in srgb, var(--c-primary) 12%, transparent)', 'drop-border': 'var(--c-primary)',
@@ -255,9 +273,10 @@ export const rustigExpressive: ThemeDefinition = {
     'rest-bg': 'var(--c-surface)', 'rest-fg': 'var(--c-on-surface)', 'rest-fg-muted': 'var(--c-on-surface-variant)', 'rest-accent': 'var(--c-primary)',
     'rest-wave-track': 'var(--c-secondary-container)', 'rest-stale-wave': 'var(--c-outline)', 'rest-alarm-bg': 'var(--c-error-container)', 'rest-alarm-fg': 'var(--c-on-error-container)',
     'rest-warn-bg': 'var(--c-tertiary-container)', 'rest-warn-fg': 'var(--c-on-tertiary-container)', 'rest-night-bg': '#000000', 'rest-night-fg': '#3a3f38',
-    'rest-night-alarm': '#96423b',
+    'rest-night-alarm': '#96423b', 'rest-night-message-bg': '#0b0c0b', 'rest-night-message-fg': '#8a9086', 'rest-night-message-muted': '#5f655c',
+    'rest-night-message-line': '#1e211d', 'rest-night-message-line-width': '1px', 'rest-night-message-icon-bg': '#1a1d19',
     // widgets: the clock, a note, a link to a dashboard, and a frame of an own widget
-    'widget-clock-size': 'var(--density-greeting-size)', 'widget-clock-wide-size': 'calc(var(--density-greeting-size) * 1.45)', 'widget-note-accent-bg': 'var(--c-inverse-surface)', 'widget-note-accent-fg': 'var(--c-inverse-on-surface)', 'widget-note-accent-icon-bg': 'var(--c-inverse-primary)', 'widget-note-accent-icon-fg': 'var(--c-inverse-surface)', 'widget-note-lines': '6', 'widget-note-wide-lines': '4', 'widget-link-arrow-bg': 'var(--c-primary)', 'widget-link-arrow-fg': 'var(--c-on-primary)', 'widget-max-height': 'calc(var(--tile-height) * 4)', 'widget-missing-border': 'var(--c-outline)',
+    'widget-clock-size': 'var(--density-greeting-size)', 'widget-clock-wide-size': 'calc(var(--density-greeting-size) * 1.45)', 'widget-note-accent-bg': 'var(--c-inverse-surface)', 'widget-note-accent-fg': 'var(--c-inverse-on-surface)', 'widget-note-accent-icon-bg': 'var(--c-inverse-primary)', 'widget-note-accent-icon-fg': 'var(--c-inverse-surface)', 'widget-note-lines': '6', 'widget-note-wide-lines': '4', 'widget-note-tall-lines': '8', 'widget-note-extra-lines': '14', 'widget-link-arrow-bg': 'var(--c-primary)', 'widget-link-arrow-fg': 'var(--c-on-primary)', 'widget-max-height': 'calc(var(--tile-height) * 4)', 'widget-missing-border': 'var(--c-outline)',
     'widget-gauge-width': '150px', 'widget-gauge-stroke': '14', 'widget-gauge-lift': '34px', 'widget-gauge-fill': 'var(--slider-fill)', 'widget-gauge-track': 'var(--slider-track)',
     // the weather
     'widget-weather-icon': 'var(--c-primary)', 'widget-weather-icon-size': '36px', 'widget-weather-small-icon-size': '22px', 'widget-weather-rule': 'var(--c-outline-variant)', 'widget-weather-rule-width': '1px',
@@ -266,6 +285,20 @@ export const rustigExpressive: ThemeDefinition = {
     'calendar-4': 'oklch(from var(--c-primary) l c calc(h + 60))', 'calendar-5': 'oklch(from var(--c-primary) l c calc(h + 180))', 'calendar-6': 'oklch(from var(--c-primary) l c calc(h + 300))',
     'widget-calendar-dot-size': '10px', 'widget-calendar-time-width': '58px', 'widget-calendar-range-width': '120px', 'widget-calendar-rule': 'var(--c-outline-variant)', 'widget-calendar-rule-width': '1px',
     'widget-calendar-now-bg': 'var(--tile-cell-bg)', 'widget-calendar-chip-bg': 'var(--tile-cell-bg)', 'widget-calendar-chip-height': '32px', 'widget-calendar-chip-icon-size': '18px',
-    'widget-energy-icon': 'var(--c-primary)', 'widget-energy-icon-size': '36px', 'widget-energy-sun': 'var(--c-primary)', 'widget-energy-use': 'var(--c-tertiary)', 'widget-energy-axis': 'var(--c-outline-variant)', 'widget-energy-chart-height': '76px', 'widget-energy-device-bar': 'var(--c-tertiary)', 'widget-energy-device-bar-height': '8px', 'widget-energy-name-width': '120px',
+    'widget-energy-icon': 'var(--c-primary)', 'widget-energy-icon-size': '36px', 'widget-energy-sun': 'var(--c-primary)', 'widget-energy-use': 'var(--c-tertiary)', 'widget-energy-axis': 'var(--c-outline-variant)', 'widget-energy-chart-height': '76px', 'widget-energy-device-bar': 'var(--c-tertiary)', 'widget-energy-device-bar-height': '8px', 'widget-energy-name-width': '120px', 'widget-energy-line-max': '60cqi',
+    // moods as pills: like a flow button, in another colour so a mood does not pass for a flow
+    'widget-mood-pill-bg': 'var(--c-tertiary-container)', 'widget-mood-pill-fg': 'var(--c-on-tertiary-container)', 'widget-mood-done-bg': 'var(--c-tertiary)', 'widget-mood-done-fg': 'var(--c-on-tertiary)',
+    'widget-mood-pill-height': 'var(--target-min)', 'widget-mood-plus-border-width': '1px',
+    // who is home, the timeline and a strip of a chart
+    'widget-person-bg': 'var(--c-primary-container)', 'widget-person-fg': 'var(--c-on-primary-container)', 'widget-person-away-ring': 'var(--c-outline)',
+    'widget-person-size': '32px', 'widget-person-badge-size': 'var(--icon-xs)', 'widget-person-ring-width': '1.5px',
+    'widget-timeline-time-fg': 'var(--tile-state-fg)', 'widget-timeline-rule': 'var(--c-outline-variant)', 'widget-timeline-rule-width': '1px', 'widget-chart-strip-height': '36px',
+    // camera tiles and detail preview
+    'camera-bg': 'var(--c-surface-container-highest)', 'camera-fg': 'var(--c-on-surface)',
+    'camera-scrim': 'linear-gradient(to top, color-mix(in srgb, var(--c-scrim) 82%, transparent), color-mix(in srgb, var(--c-scrim) 32%, transparent) 55%, transparent)',
+    'camera-scrim-fg': '#ffffff', 'camera-radius': 'var(--tile-radius)',
+    'camera-badge-bg': 'color-mix(in srgb, var(--c-scrim) 72%, transparent)', 'camera-badge-fg': '#ffffff',
+    'camera-motion-outline': 'var(--c-primary)', 'camera-ratio': '16 / 9',
+    'camera-outline-width': '2px', 'camera-badge-pad': '4px 10px', 'camera-min-height': '160px', 'camera-view-max-height': '60dvh',
   },
 };

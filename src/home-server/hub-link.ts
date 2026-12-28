@@ -115,6 +115,13 @@ export function createHubLink(deps: HubLinkDeps) {
     if (!client || route === null) throw new ConnectionError('unreachable');
     return client;
   };
+  /** A read of the widgets of the hub; 404 where its library has no such manager. */
+  const widgetRead = (kind: 'readMoods' | 'readVariables' | 'readPeople' | 'readTimeline' | 'readTimelineOwners'): Promise<unknown> => {
+    const open = connected();
+    const read = open[kind];
+    if (!read) return Promise.reject(Object.assign(new Error('This hub has no such manager'), { statusCode: 404 }));
+    return read.call(open);
+  };
 
   return {
     start(): void {
@@ -159,6 +166,23 @@ export function createHubLink(deps: HubLinkDeps) {
       if (!client.readWeather) throw Object.assign(new Error('No weather'), { statusCode: 404 });
       return client.readWeather();
     },
+    /** The moods, variables, users, notifications and senders of the hub; each throws with a status when it cannot be had (404: none). */
+    readMoods: (): Promise<unknown> => widgetRead('readMoods'),
+    readVariables: (): Promise<unknown> => widgetRead('readVariables'),
+    readPeople: (): Promise<unknown> => widgetRead('readPeople'),
+    readTimeline: (): Promise<unknown> => widgetRead('readTimeline'),
+    readTimelineOwners: (): Promise<unknown> => widgetRead('readTimelineOwners'),
+    /** Sets a mood, or changes a variable; 404 where the library of the hub cannot. */
+    async setMood(id: string): Promise<void> {
+      const open = connected();
+      if (!open.setMood) throw Object.assign(new Error('This hub has no such manager'), { statusCode: 404 });
+      await open.setMood(id);
+    },
+    async setVariable(id: string, value: boolean | number): Promise<void> {
+      const open = connected();
+      if (!open.setVariable) throw Object.assign(new Error('This hub has no such manager'), { statusCode: 404 });
+      await open.setVariable(id, value);
+    },
     /** Whether an app is on the hub; false while there is no connection. */
     async appInstalled(app: string): Promise<boolean> {
       const open = client && route !== null ? client : null;
@@ -170,6 +194,8 @@ export function createHubLink(deps: HubLinkDeps) {
       if (!client.readEnergy) throw Object.assign(new Error('No Homey Energy'), { statusCode: 404 });
       return client.readEnergy(period, timeZone);
     },
+    /** Internal upstream URL lookup for the camera proxy; never sent to browsers. */
+    cameraImageUrl: (deviceId: string, imageId: string): string | null => client?.cameraImageUrl?.(deviceId, imageId) ?? null,
     subscribe(listener: (event: HubEvent) => void): () => void {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

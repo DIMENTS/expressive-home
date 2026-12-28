@@ -1,8 +1,15 @@
 /** What a paired device may do: use the dashboard, or also arrange it. */
 export type Role = 'use' | 'edit';
 
-/** `via: 'cloud'`: paired from outside, with a code for away; it only reaches the shared documents through the door of the app. */
-export interface PairedDevice { id: string; name: string; role: Role; pairedAt: string; lastSeen: string; via?: 'cloud' }
+/**
+ * `via: 'cloud'`: paired from outside, with a code for away; it only reaches the shared documents through the door of the app.
+ * `wallSeen`: when its page last said it is a wall tablet, for the list in the flow cards.
+ */
+export interface PairedDevice { id: string; name: string; role: Role; pairedAt: string; lastSeen: string; via?: 'cloud'; wallSeen?: string; cameras?: boolean }
+
+/** Local devices may view cameras by default unless switched off; cloud pairings never have local camera access. */
+export const canViewCameras = (device: Pick<PairedDevice, 'via' | 'cameras'>): boolean =>
+  device.via !== 'cloud' && device.cameras !== false;
 
 /** Where a code is for: to scan or type over on another device, or to open the dashboard where the settings are open. */
 export type Slot = 'scan' | 'here';
@@ -49,15 +56,21 @@ const MAX_NAME = 60;
 const NO_NAME = 'Apparaat';
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+/** A name as it is kept: without spaces around it, and not too long. */
+const cutName = (name: string): string => [...name.trim()].slice(0, MAX_NAME).join('').trim();
 
 function storedDevices(raw: unknown): StoredDevice[] {
   const ids = new Set<string>();
   return (Array.isArray(raw) ? raw : []).flatMap((entry: unknown): StoredDevice[] => {
     if (typeof entry !== 'object' || entry === null) return [];
-    const { id, name, role, pairedAt, lastSeen, fingerprint, via } = entry as Record<string, unknown>;
+    const { id, name, role, pairedAt, lastSeen, fingerprint, via, wallSeen, cameras } = entry as Record<string, unknown>;
     if (!isText(id) || ids.has(id) || !isText(name) || (role !== 'use' && role !== 'edit') || !isText(fingerprint)) return [];
     ids.add(id);
-    return [{ id, name, role, pairedAt: isText(pairedAt) ? pairedAt : '', lastSeen: isText(lastSeen) ? lastSeen : '', fingerprint, ...(via === 'cloud' ? { via } : {}) }];
+    return [{
+      id, name, role, pairedAt: isText(pairedAt) ? pairedAt : '', lastSeen: isText(lastSeen) ? lastSeen : '', fingerprint,
+      ...(via === 'cloud' ? { via } : {}), ...(isText(wallSeen) ? { wallSeen } : {}),
+      ...(via !== 'cloud' && cameras === false ? { cameras: false } : {}),
+    }];
   });
 }
 
@@ -79,6 +92,8 @@ export function createPairing(deps: PairingDeps) {
   let awayLockedUntil = 0;
   const listeners = new Set<(id: string) => void>();
   const roleListeners = new Set<(id: string, role: Role) => void>();
+  const nameListeners = new Set<(id: string, name: string) => void>();
+  const cameraListeners = new Set<(id: string, cameras: boolean) => void>();
   const plain = ({ fingerprint: _secret, ...device }: StoredDevice): PairedDevice => device;
 
   function keep(next: StoredDevice[]): void {
@@ -144,7 +159,7 @@ export function createPairing(deps: PairingDeps) {
     const token = deps.token();
     const at = new Date(deps.now()).toISOString();
     const fingerprint = deps.fingerprint(token);
-    const device: StoredDevice = { id: fingerprint.slice(0, 16), name: [...name.trim()].slice(0, MAX_NAME).join('').trim() || NO_NAME, role, pairedAt: at, lastSeen: at, fingerprint, ...(via ? { via } : {}) };
+    const device: StoredDevice = { id: fingerprint.slice(0, 16), name: cutName(name) || NO_NAME, role, pairedAt: at, lastSeen: at, fingerprint, ...(via ? { via } : {}) };
     keep([...devices, device]);
     return { token, device };
   }
@@ -262,10 +277,52 @@ export function createPairing(deps: PairingDeps) {
       for (const listener of [...roleListeners]) listener(id, role);
       return true;
     },
+    /** Another name for a device, from the settings; false for no device or no name. */
+    rename(id: string, raw: unknown): boolean {
+      const device = devices.find((d) => d.id === id);
+      const name = typeof raw === 'string' ? cutName(raw) : '';
+      if (!device || name === '') return false;
+      if (device.name === name) return true;
+      keep(devices.map((d) => (d === device ? { ...d, name } : d)));
+      for (const listener of [...nameListeners]) listener(id, name);
+      return true;
+    },
+    /** Hears of a device that is called otherwise from now on. */
+    onName(listener: (id: string, name: string) => void): () => void {
+      nameListeners.add(listener);
+      return () => { nameListeners.delete(listener); };
+    },
+    /** The page of the device said it is a wall tablet; written at most every SEEN_MS. */
+    seenAsWall(id: string): void {
+      const device = devices.find((d) => d.id === id);
+      const now = deps.now();
+      if (device && !(device.wallSeen && Math.abs(now - Date.parse(device.wallSeen)) <= SEEN_MS)) {
+        keep(devices.map((d) => (d === device ? { ...d, wallSeen: new Date(now).toISOString() } : d)));
+      }
+    },
     /** Hears of a device that may do something else from now on. */
     onRole(listener: (id: string, role: Role) => void): () => void {
       roleListeners.add(listener);
       return () => { roleListeners.delete(listener); };
+    },
+    /** Turns camera viewing on or off for a local paired device; cloud pairings are always refused. */
+    setCameras(id: string, cameras: boolean): boolean {
+      const device = devices.find((d) => d.id === id);
+      if (!device || device.via === 'cloud') return false;
+      const before = device.cameras !== false;
+      if (before === cameras) return true;
+      keep(devices.map((d) => {
+        if (d !== device) return d;
+        const { cameras: _old, ...rest } = d;
+        return cameras ? rest : { ...rest, cameras: false };
+      }));
+      for (const listener of [...cameraListeners]) listener(id, cameras);
+      return true;
+    },
+    /** Hears when a local paired device gains or loses camera access. */
+    onCameras(listener: (id: string, cameras: boolean) => void): () => void {
+      cameraListeners.add(listener);
+      return () => { cameraListeners.delete(listener); };
     },
     /** Hears of a device that is taken away. */
     subscribe(listener: (id: string) => void): () => void {

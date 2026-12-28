@@ -20,11 +20,13 @@ export const appWidgetPage = (ref: string): string | null => {
  * answered in the form of Homey's own widgets. It looks as that app made it.
  */
 export class MhAppWidget extends LitElement {
-  static override properties = { spec: { attribute: false }, ctx: { attribute: false }, editing: { type: Boolean }, coverLabel: { attribute: false }, state: { state: true } };
+  static override properties = { spec: { attribute: false }, ctx: { attribute: false }, editing: { type: Boolean }, fill: { type: Boolean, reflect: true }, coverLabel: { attribute: false }, state: { state: true } };
 
   declare spec: WidgetTileSpec;
   declare ctx: UiContext;
   declare editing: boolean;
+  /** Fills the available height in multi-row tiles and panel view, overriding sized height and max-height. */
+  declare fill: boolean;
   /** What the cover says while editing, when the tile says it: while sizing, what a tap does. */
   declare coverLabel: string | null;
   /**
@@ -40,6 +42,7 @@ export class MhAppWidget extends LitElement {
   constructor() {
     super();
     this.editing = false;
+    this.fill = false;
     this.coverLabel = null;
     this.state = 'loading';
   }
@@ -50,6 +53,8 @@ export class MhAppWidget extends LitElement {
     iframe { display: block; width: 100%; height: 100%; min-height: var(--tile-height); max-height: var(--widget-max-height); border: 0; color-scheme: normal; }
     /* the frame fills its tile; the height the widget asks for is the least it gets */
     :host([sized]) iframe { min-height: var(--widget-height); }
+    :host([fill]) .slot { height: 100%; }
+    :host([fill]) iframe, :host([fill][sized]) iframe { max-height: none; min-height: var(--tile-height); height: 100%; }
     .cover { all: unset; box-sizing: border-box; position: absolute; inset: 0; cursor: grab; border-radius: var(--tile-radius); }
     .cover:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
     .stuck { display: flex; align-items: center; gap: var(--space-10); padding: var(--tile-pad); min-height: var(--tile-height);

@@ -3,7 +3,7 @@
 import { cloudUrl, isHomeyId } from '../../homey/routes';
 import { createDoorLink, type DoorLink, type Mismatch } from '../../served/door-link';
 import { createLooksSync } from '../../served/looks-sync';
-import { createServedStore } from '../../served/store';
+import { createServedStore, type Refusal } from '../../served/store';
 import type { LooksDoc } from '../../theme/looks-doc';
 import type { LookOp } from '../../theme/look-ops';
 import { createServedWidgets, type WidgetLibrary } from '../../widgets/library-source';
@@ -81,7 +81,7 @@ export interface Synced {
   /** The pairing was taken away on the hub: the copy here is its own from now on. */
   onUnpaired(listener: (by: 'hub' | 'here') => void): void;
   /** The hub will never take a change as it is: too big, another shape of the documents, or not one it can read. */
-  onRefused(listener: (why: 'too-big' | 'format' | 'bad') => void): void;
+  onRefused(listener: (why: Refusal) => void): void;
   /** Whether the app on the hub keeps the documents in another shape, and which side is older; null when they agree. */
   mismatch(): Mismatch | null;
   /** Whether the hub answered the last look. */
@@ -107,14 +107,50 @@ export interface Synced {
   live(ref: string, listener: LiveListener): LiveHandle;
   /** The calendars, titles and times only; it fails with 426 when the app on the hub cannot give them yet. */
   readCalendar(): Promise<unknown>;
+  /** Who is home, each a name and a word, for the Who's home widgets that stand; 426 when the app on the hub cannot give that yet. */
+  readPeople(): Promise<unknown>;
   link: DoorLink;
 }
 
 const APP_REF = /^app:([a-z0-9][a-z0-9._-]{0,79})\/([a-z0-9][a-z0-9._-]{0,79})$/;
-/** A calendar just placed on this page may not be saved on the hub yet: the door is asked again after these waits. */
+/** A calendar or Who's home just placed on this page may not be saved on the hub yet: the door is asked again after these waits. */
 export const CALENDAR_AGAIN_MS = [2_000, 5_000] as const;
 /** What a page says when the app on its hub is of before what it asks. */
 const UPDATE = (): RequestError => new RequestError(426, { error: 'update' });
+
+const statusOf = (error: unknown): number | null => {
+  const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
+  return typeof statusCode === 'number' ? statusCode : typeof status === 'number' ? status : null;
+};
+
+/** Something the key of this browser reads, and whether it has the right to. */
+interface KeyRead { may(): boolean; read(): Promise<unknown> }
+
+/**
+ * Who is home on a page paired with the app on its hub: with the key of this browser when it has the right and its library
+ * can read users, else through the door. A hub out of reach is no reason to ask the door.
+ */
+export async function peopleAway(key: KeyRead, door: () => Promise<unknown>): Promise<unknown> {
+  if (key.may()) {
+    try {
+      return await key.read();
+    } catch (error) {
+      if (statusOf(error) !== 403 && statusOf(error) !== 404) throw error;
+    }
+  }
+  return door();
+}
+
+/** Moods, Logic and the timeline never go through the door: without the right of the key they are only to be seen at home. */
+export async function homeOnly(key: KeyRead): Promise<unknown> {
+  const none = (): RequestError => new RequestError(404, { error: 'home-only' });
+  if (!key.may()) throw none();
+  try {
+    return await key.read();
+  } catch (error) {
+    throw statusOf(error) === 403 ? none() : error;
+  }
+}
 
 /** What this tab is called at the door: random, and without a secure context, so no randomUUID. */
 function pageName(): string {
@@ -165,6 +201,28 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     },
     setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout, now: deps.now, random: () => Math.random(),
   }));
+  /**
+   * What the door gives of a widget that stands; asked again a little later when it has none yet, as it may just be placed
+   * here. Who is home that the hub does not know of, also then, is only to be seen at home.
+   */
+  async function widgetRead(call: 'calendar' | 'people'): Promise<unknown> {
+    await link.whenUp();
+    for (const again of [...CALENDAR_AGAIN_MS, null]) {
+      const can = link.can();
+      if (can !== null && !can.includes(call)) throw UPDATE();
+      try {
+        return (await link.call(call, {}))[call] ?? null;
+      } catch (error) {
+        // a door that has not said what it can, and does not know the question, is of before
+        if (can === null && error instanceof RequestError && error.status === 400) throw UPDATE();
+        const none = error instanceof RequestError && error.status === 404 && (error.body as { error?: unknown } | null)?.error === 'none';
+        if (!none) throw error;
+        if (again === null) throw call === 'people' ? new RequestError(404, { error: 'home-only' }) : error;
+        await new Promise<void>((done) => { deps.setTimeout(done, again); });
+      }
+    }
+    return null;
+  }
   link.hold();
   // a page that opens out of sight does not look until it is seen
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') link.sleep();
@@ -206,22 +264,8 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     },
     appApi: (ref, method, path, body) => appWidgetCall((asked, how, route, sent) => link.call('app-widget-api', { ref: asked, method: how, route, body: sent }), ref, method, path, body),
     live: (ref, listener) => away().listen(ref, listener),
-    async readCalendar() {
-      await link.whenUp();
-      for (const again of [...CALENDAR_AGAIN_MS, null]) {
-        const can = link.can();
-        if (can !== null && !can.includes('calendar')) throw UPDATE();
-        try {
-          return (await link.call('calendar', {}))['calendar'] ?? null;
-        } catch (error) {
-          // a door that has not said what it can, and does not know the question, is of before
-          if (can === null && error instanceof RequestError && error.status === 400) throw UPDATE();
-          if (again === null || !(error instanceof RequestError) || error.status !== 404) throw error;
-          await new Promise<void>((done) => { deps.setTimeout(done, again); });
-        }
-      }
-      return null;
-    },
+    readCalendar: () => widgetRead('calendar'),
+    readPeople: () => widgetRead('people'),
     flush: (closing = false) => served.flush(closing),
     async unpair() {
       // a hub that cannot be reached now keeps the device in its list; the owner can take it away there

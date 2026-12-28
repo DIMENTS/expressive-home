@@ -6,7 +6,7 @@ import type { ThemeSettings } from '../../src/theme/types';
 import { climate, dish } from '../dashboard/samples';
 import { snapshot } from '../helpers/build';
 import { camper } from '../helpers/camper';
-import { board, flowTile, heroSection, hubLayout, overview, ownSection, sensorTile } from '../helpers/layout';
+import { board, flowTile, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../helpers/layout';
 
 const ID = '64a1b2c3d4e5f60718293a4b';
 const theme: ThemeSettings = { seed: '#a6422a', mode: 'dark', density: 'compact' };
@@ -24,6 +24,21 @@ test('a written file reads back to the same dashboards, theme and colours', () =
     format: LAYOUT_FILE_FORMAT, version: 1, exportedAt: now.toISOString(), homeyId: ID, theme, sectionSeeds, dashboards: layout().dashboards,
   });
   expect(readLayoutFile(write({ layout: defaultHubLayout() }))!.dashboards).toEqual(defaultHubLayout().dashboards);
+});
+
+test('the six widgets after the calendar go into the file and come back with their settings', () => {
+  const settings: Record<string, Record<string, string | number | boolean>> = {
+    mood: { zone: 'z-1', ids: 'm-1,m-2', more: true },
+    logic: { ids: 'v-2,v-1', edit: false },
+    care: { below: 20, offline: true, devices: 'device-3' },
+    people: { ids: 'u-1', sleep: false },
+    timeline: { owners: 'homey:manager:flow', more: false },
+    chart: { values: 'device-3/measure_temperature', period: 'lastHour', shape: 'stacked', taller: true },
+  };
+  const tiles = Object.entries(settings).map(([widget, values], index) => tileLayout({ kind: 'widget', id: `w-${index}`, size: 'wide', widget, settings: values }));
+  const withSix = hubLayout([overview(null), board('d-ab12cd34', [ownSection('own:s-ab12cd34', tiles)])]);
+  const read = readLayoutFile(write({ layout: withSix }))!;
+  expect(read.dashboards[1]!.sections![0]!.tiles).toEqual(tiles);
 });
 
 test('the file holds no key and no connection', () => {

@@ -153,3 +153,47 @@ test('the example house is looked around in, in the language of the app, and the
     expect(deepAll(app, 'mh-guard-tile').length > 0).toBe(which === 'house');
   }
 });
+
+const snackbar = (app: MhApp): string => app.shadowRoot!.querySelector('mh-snackbar')?.shadowRoot?.textContent ?? '';
+const evening = { id: 'f-1', name: 'Avondsfeer', kind: 'flow' as const, startable: true };
+
+async function withFlow(devices: Device[]) {
+  const hub = fakeHub({ ...snapshot(structuredClone(devices), { flows: [evening] }), homeyId: HOMEY_ID, scopes: ['homey'] });
+  const app = document.createElement('mh-app') as MhApp;
+  let time = 1_000_000;
+  vi.spyOn(Date, 'now').mockImplementation(() => time);
+  app.environment = {
+    configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' }), createRealClient: () => hub, createDemoClient: () => hub,
+    schedule: (flush) => { setTimeout(flush, 0); }, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), browserLanguages: ['nl-NL'],
+  };
+  document.body.append(app);
+  await settle(app);
+  const tap = async (guardedBy: string | null, held = false) => {
+    app.shadowRoot!.querySelector('mh-dashboard')!.dispatchEvent(new CustomEvent('tile-flow', { detail: { flowId: 'f-1', flowKind: 'flow', name: 'Avondsfeer', guardedBy, held }, bubbles: true, composed: true }));
+    await settle(app);
+  };
+  return { hub, app, tap, later: (ms: number) => { time += ms; } };
+}
+
+test('a flow of a tile starts with one tap, and says so', async () => {
+  const s = await withFlow([guards.lock]);
+  await s.tap(null);
+  expect(dialog(s.app).open).toBe(false);
+  expect(s.hub.startFlow).toHaveBeenCalledWith({ id: 'f-1', kind: 'flow' });
+  expect(snackbar(s.app)).toContain('Flow ‘Avondsfeer’ is gestart.');
+});
+
+test('on a lock a short tap asks first, naming the lock; holding starts it at once', async () => {
+  const s = await withFlow([guards.lock]);
+  await s.tap('Voordeur');
+  expect([dialog(s.app).open, dialog(s.app).heading, ok(s.app).textContent!.trim()]).toEqual([true, 'Avondsfeer starten?', 'Starten']);
+  expect(dialog(s.app).textContent).toContain('Deze knop zit op Voordeur.');
+  expect(s.hub.startFlow).not.toHaveBeenCalled();
+  s.later(SURE_MS);
+  ok(s.app).click();
+  await settle(s.app);
+  expect(s.hub.startFlow).toHaveBeenCalledTimes(1);
+  await s.tap('Voordeur', true);
+  expect([dialog(s.app).open, s.hub.startFlow.mock.calls.length]).toEqual([false, 2]);
+});
+

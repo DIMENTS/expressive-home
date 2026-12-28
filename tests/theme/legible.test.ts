@@ -62,3 +62,11 @@ test('the charts are measured too: the lines, the tip, on against its track, and
   const [dark] = legibility(tokens, [{ id: 'x', fg: '--tile-fg', stack: ['--area', '--tile-bg'], current: '--tile-fg', min: 4.5 }]);
   expect(dark!.ok).toBe(false);
 });
+
+test('the new widgets are measured too: a mood pill and its tick, a person, the time of a notification, and the third and fourth line of a chart', () => {
+  const ids = TEXT_PAIRS.map((pair) => pair.id);
+  for (const id of ['mood', 'mood-done', 'person', 'timeline-time', 'chart-line-3', 'chart-line-4']) expect(ids).toContain(id);
+  // every line of a chart is measured where its colour is made for: in the window, as the first
+  const window = TEXT_PAIRS.find((pair) => pair.id === 'window-chart')!.stack;
+  for (const id of ['chart-line-3', 'chart-line-4']) expect([id, TEXT_PAIRS.find((pair) => pair.id === id)!.stack]).toEqual([id, window]);
+});

@@ -197,15 +197,29 @@ test('the link gives the number of its stream, how long it was without the hub, 
   s.streams[0]!.send('app-gap', { app: 'com.example' });
   s.streams[0]!.send('app-gap', {});
   expect(news).toEqual([['event', { app: 'com.example', event: 'state', data: { on: true } }], ['gap', { app: 'com.example' }]]);
+  // what a flow sends to a wall tablet: only what can be done
+  const wall: unknown[] = [];
+  s.link.on('wall', (value) => wall.push(value));
+  s.streams[0]!.send('wall', { id: 'm1', do: 'show', board: 'overview' });
+  s.streams[0]!.send('wall', { id: 'm2', do: 'sleep' });
+  s.streams[0]!.send('wall', { id: 'm3', do: 'message', text: 'De deur', for: 'ok' });
+  expect(wall).toEqual([{ id: 'm1', do: 'show', board: 'overview' }, { id: 'm3', do: 'message', text: 'De deur', for: 'ok' }]);
+  // another name for this device, given in the settings of the app
+  const names: string[] = [];
+  s.link.on('name', (name) => names.push(name));
+  s.streams[0]!.send('name', { name: 'Hal' });
+  s.streams[0]!.send('name', { name: 7 });
+  expect(names).toEqual(['Hal']);
   s.streams[0]!.send('error');
   vi.advanceTimersByTime(REOPEN_MS);
-  s.streams[1]!.send('hello', { revision: 1, stream: 'b2' });
-  expect(s.heard.at(-1)).toEqual(['open', { revision: 1, role: null, looks: null, stream: 'b2', gap: REOPEN_MS }]);
+  // the name this device has in the flow cards; only as text
+  s.streams[1]!.send('hello', { revision: 1, stream: 'b2', name: 'Hal' });
+  expect(s.heard.at(-1)).toEqual(['open', { revision: 1, role: null, looks: null, stream: 'b2', name: 'Hal', gap: REOPEN_MS }]);
   // asleep: no word that the stream went, and the time without it counts all the same
   s.link.sleep();
   vi.advanceTimersByTime(120_000);
   s.link.wake();
-  s.streams[2]!.send('hello', { revision: 1, stream: 'c3' });
+  s.streams[2]!.send('hello', { revision: 1, stream: 'c3', name: 7 });
   expect(s.heard.at(-1)).toEqual(['open', { revision: 1, role: null, looks: null, stream: 'c3', gap: 120_000 }]);
 });
 
@@ -286,6 +300,45 @@ test('the weather and the energy come through the app on the hub; what it refuse
   expect(await c.client.readEnergy!('week', 'ignored')).toEqual({ electricity: { consumedPeriod: 2 } });
   c.answers.set('GET api/weather', refuse(403));
   await expect(c.client.readWeather!()).rejects.toMatchObject({ status: 403 });
+});
+
+test('the moods, the variables, who is home and the timeline come through the app on the hub; an older app says to update it', async () => {
+  const c = await clientSetup();
+  await c.client.connect();
+  c.answers.set('GET api/moods', () => ({ moods: [{ id: 'm1', name: 'Avond', zone: 'z1', devices: { d1: ['onoff'] } }] }));
+  c.answers.set('GET api/logic', () => ({ variables: [{ id: 'v1', name: 'Gasten', type: 'boolean', value: true }] }));
+  c.answers.set('GET api/people', () => ({ people: [{ id: 'u1', name: 'Sanne', state: 'home' }] }));
+  c.answers.set('GET api/timeline', () => ({ notifications: [{ id: 'n1', excerpt: 'Klaar' }], owners: [{ id: 'homey:manager:flow', name: 'Flows' }] }));
+  expect(await c.client.readMoods!()).toEqual([{ id: 'm1', name: 'Avond', zone: 'z1', devices: { d1: ['onoff'] } }]);
+  expect(await c.client.readVariables!()).toEqual([{ id: 'v1', name: 'Gasten', type: 'boolean', value: true }]);
+  expect(await c.client.readPeople!()).toEqual([{ id: 'u1', name: 'Sanne', state: 'home' }]);
+  expect(await c.client.readTimeline!()).toEqual([{ id: 'n1', excerpt: 'Klaar' }]);
+  expect(await c.client.readTimelineOwners!()).toEqual([{ id: 'homey:manager:flow', name: 'Flows' }]);
+  // an app of before these widgets does not know the way
+  c.answers.set('GET api/people', refuse(404, { error: 'not-found' }));
+  await expect(c.client.readPeople!()).rejects.toMatchObject({ status: 426 });
+  // a hub without such a manager, or that may not, keeps its status
+  c.answers.set('GET api/moods', refuse(404, { error: 'none' }));
+  await expect(c.client.readMoods!()).rejects.toMatchObject({ status: 404 });
+  c.answers.set('GET api/logic', refuse(403, { error: 'no-right' }));
+  await expect(c.client.readVariables!()).rejects.toMatchObject({ status: 403 });
+});
+
+test('a mood is set and a variable changed through the app on the hub, which asks for the question with 409; it never reads one mood itself', async () => {
+  const c = await clientSetup();
+  await c.client.connect();
+  c.answers.set('POST api/mood', () => ({}));
+  c.answers.set('POST api/logic', () => ({}));
+  await c.client.setMood!('m1', false);
+  await c.client.setMood!('m2', true);
+  await c.client.setVariable!('v1', 21.5);
+  expect(c.sent.slice(1)).toEqual([['POST', 'api/mood', { id: 'm1', confirmed: false }], ['POST', 'api/mood', { id: 'm2', confirmed: true }], ['POST', 'api/logic', { id: 'v1', value: 21.5 }]]);
+  c.answers.set('POST api/mood', refuse(409, { error: 'confirm' }));
+  await expect(c.client.setMood!('m1', false)).rejects.toMatchObject({ status: 409 });
+  c.answers.set('POST api/logic', refuse(404, { error: 'not-found' }));
+  await expect(c.client.setVariable!('v1', true)).rejects.toMatchObject({ status: 426 });
+  // the app reads the mood afresh itself
+  expect(c.client.readMood).toBeUndefined();
 });
 
 test('connecting says why it failed', async () => {
@@ -627,6 +680,21 @@ test('a right that changes is known at once; what was not saved yet is gone with
   expect([s.served.mayArrange(), (await s.served.store.load()).layouts, s.conflict.mock.calls.length]).toEqual([false, layouts('Buiten'), 0]);
 });
 
+test('what may only be placed at home is said so, and the hub’s layouts come back; the right to arrange stays', async () => {
+  const s = storeSetup();
+  const config = await s.served.store.load();
+  const refused = vi.fn();
+  s.served.onRefused(refused);
+  s.answers.set('PUT api/layouts', refuse(403, { error: 'at-home' }));
+  await s.save({ ...config, layouts: layouts('Water') });
+  expect([s.served.mayArrange(), (await s.served.store.load()).layouts, refused.mock.calls]).toEqual([true, layouts('Buiten'), [['at-home']]]);
+  // nothing is left to send that the hub will refuse again
+  const sent = s.sent.length;
+  vi.advanceTimersByTime(60_000);
+  await settle();
+  expect(s.sent.length).toBe(sent);
+});
+
 test('what was not saved yet is gone when the right to arrange is taken', async () => {
   const s = storeSetup();
   const config = await s.served.store.load();
@@ -952,4 +1020,37 @@ test('how flows may be started is told, laid over what is being read, and read a
   c.emit('hub', { type: 'reset' });
   await settle();
   expect(c.events.filter((event) => event.type === 'scopes')).toHaveLength(1);
+});
+
+test('camera access starts fail-closed, updates from session/hello/access, and notifies listeners', async () => {
+  const s = linkSetup();
+  const storage = new Map<string, string>();
+  const store = createServedStore(
+    {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => { storage.set(key, value); },
+      removeItem: (key) => { storage.delete(key); },
+    },
+    s.link,
+  );
+  const seen: boolean[] = [];
+  store.onCameras((allowed) => seen.push(allowed));
+  expect(store.canViewCameras()).toBe(false);
+
+  s.answers.set('api/session', { status: 200, body: { paired: true, homeyId: HOMEY_ID, device: { name: 'Kitchen', role: 'use', cameras: true } } });
+  s.answers.set('api/layouts', { status: 200, body: { revision: 0, layouts: {}, sectionSeeds: {} } });
+  await store.store.load();
+  expect(store.canViewCameras()).toBe(true);
+  expect(seen).toEqual([true]);
+
+  const stop = s.link.hold();
+  s.streams[0]!.send('hello', { revision: 0, role: 'use', cameras: false });
+  await settle();
+  expect(store.canViewCameras()).toBe(false);
+  expect(seen).toEqual([true, false]);
+
+  s.streams[0]!.send('access', { cameras: true });
+  expect(store.canViewCameras()).toBe(true);
+  expect(seen).toEqual([true, false, true]);
+  stop();
 });

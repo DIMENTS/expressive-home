@@ -24,6 +24,8 @@ export class MhTextField extends LitElement {
     hideLabel: { type: Boolean },
     maxlength: { type: Number },
     digits: { type: Boolean },
+    decimals: { type: Boolean },
+    ownKeys: { type: Boolean },
     multiline: { type: Boolean },
   };
 
@@ -45,6 +47,10 @@ export class MhTextField extends LitElement {
   declare maxlength: number;
   /** A touch screen shows the keyboard of digits. */
   declare digits: boolean;
+  /** A touch screen shows the keyboard of digits with a comma or point, for a number with decimals. */
+  declare decimals: boolean;
+  /** The page has keys of its own for this field: the keyboard of the device stays away. */
+  declare ownKeys: boolean;
   /** More lines: a text area that grows with what is typed; Enter makes a new line. */
   declare multiline: boolean;
 
@@ -63,6 +69,8 @@ export class MhTextField extends LitElement {
     this.hideLabel = false;
     this.maxlength = 0;
     this.digits = false;
+    this.decimals = false;
+    this.ownKeys = false;
     this.multiline = false;
   }
 
@@ -116,7 +124,7 @@ export class MhTextField extends LitElement {
         ${this.multiline ? html`<textarea id="input" .value=${live(this.value)} placeholder=${this.placeholder || nothing} spellcheck="true" ?disabled=${this.disabled}
           aria-label=${this.quiet || this.hideLabel ? this.label : nothing} maxlength=${this.maxlength > 0 ? this.maxlength : nothing} aria-describedby=${this.quiet ? nothing : 'help'}
           @input=${(event: Event) => this.onInput(event)}></textarea>` : html`<input id="input" type=${this.type} .value=${live(this.value)} placeholder=${this.placeholder || nothing}
-          inputmode=${this.digits ? 'numeric' : nothing} autocomplete="off" spellcheck="false" autocapitalize="off" ?disabled=${this.disabled}
+          inputmode=${this.ownKeys ? 'none' : this.decimals ? 'decimal' : this.digits ? 'numeric' : nothing} autocomplete="off" spellcheck="false" autocapitalize="off" ?disabled=${this.disabled}
           aria-label=${this.quiet || this.hideLabel ? this.label : nothing} maxlength=${this.maxlength > 0 ? this.maxlength : nothing} aria-describedby=${this.quiet ? nothing : 'help'} aria-invalid=${this.state === 'error' ? 'true' : 'false'}
           @input=${(event: Event) => this.onInput(event)} @keydown=${(event: KeyboardEvent) => this.onKey(event)}>`}
       </div>

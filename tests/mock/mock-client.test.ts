@@ -124,6 +124,11 @@ test('each period has its own step and length; before the hub measured the point
     const live = battery.capabilities['battery_soc']!.value as number;
     expect(Math.abs(day.points.at(-1)!.value! - live)).toBeLessThan(1);
     expect((await client.readSeries(source(battery.id, 'battery_soc'), 'last7Days'))!.points).toHaveLength(168);
+    // the last hour as Insights gives it: a point every five seconds
+    const hour = (await client.readSeries(source(battery.id, 'battery_soc'), 'lastHour'))!;
+    expect([hour.step, hour.updatesIn, hour.end - hour.start]).toEqual([5_000, 5_000, 3_600_000]);
+    // both ends of the hour, when now is on a step
+    expect(hour.points.length).toBe(721);
     expect((await client.readSeries(source(battery.id, 'battery_soc'), 'last31Days'))!.step).toBe(21_600_000);
     const year = (await client.readSeries(source(battery.id, 'battery_soc'), 'year'))!;
     expect(year.points.filter((p) => p.value === null).length).toBeGreaterThan(900);
@@ -198,4 +203,87 @@ test('the example hub has weather and Homey Energy in the shapes a real hub give
   const month = readEnergyReport(await client.readEnergy!('month', 'UTC'))!;
   expect(month.slots.length).toBeGreaterThanOrEqual(28);
   expect(readEnergyReport(await client.readEnergy!('week', 'UTC'))!.slots).toHaveLength(7);
+});
+
+test('the example house has moods (one sets the lock and the alarm), variables, people and notifications, with made-up names in the language of the page', async () => {
+  const { houseRaw } = await import('../../src/mock/house');
+  const { exampleWidgets } = await import('../../src/mock/widgets');
+  const { moodsFrom } = await import('../../src/widgets/moods');
+  const { variablesFrom } = await import('../../src/widgets/logic');
+  const { usersFrom } = await import('../../src/widgets/people');
+  const { notificationsFrom, ownersFrom } = await import('../../src/widgets/timeline');
+  const now = Date.parse('2026-12-07T15:00:00Z');
+  const client = createMockClient(houseRaw('nl'), { widgets: () => exampleWidgets('house', 'nl', now) });
+  const snapshot = await client.connect();
+  const moods = moodsFrom(await client.readMoods!());
+  expect(moods.length).toBeGreaterThanOrEqual(5);
+  expect(moods.every((mood) => mood.devices !== null && Object.keys(mood.devices).every((id) => Object.hasOwn(snapshot.devices, id)))).toBe(true);
+  expect(moods.every((mood) => mood.zone !== null && Object.hasOwn(snapshot.zones, mood.zone))).toBe(true);
+  const night = moods.find((mood) => mood.devices?.['hall-lock'])!;
+  expect(night.devices?.['hall-lock']).toEqual(['locked']);
+  expect(night.devices?.['hall-alarm']).toEqual(['homealarm_state']);
+  expect(moods.filter((mood) => mood.zone === 'living').length).toBeGreaterThanOrEqual(3);
+  const variables = variablesFrom(await client.readVariables!());
+  expect(new Set(variables.map((variable) => variable.type))).toEqual(new Set(['boolean', 'number', 'string']));
+  expect(variables.some((variable) => typeof variable.value === 'number' && !Number.isInteger(variable.value))).toBe(true);
+  const people = usersFrom(await client.readPeople!());
+  expect(people.some((person) => !person.enabled)).toBe(true);
+  expect(people.some((person) => person.present === true && person.asleep === true)).toBe(true);
+  expect(people.some((person) => person.present === false)).toBe(true);
+  expect(people.some((person) => person.enabled && person.present === null)).toBe(true);
+  const notices = notificationsFrom(await client.readTimeline!());
+  expect(notices.length).toBeGreaterThanOrEqual(5);
+  expect(Math.max(...notices.map((notice) => notice.at))).toBeGreaterThan(now - 10 * 60_000);
+  expect(notices.some((notice) => notice.at < now - 24 * 3_600_000)).toBe(true);
+  const owners = ownersFrom(await client.readTimelineOwners!());
+  expect(owners.map((owner) => owner.id)).toContain('homey:manager:flow');
+  expect(notices.every((notice) => owners.some((owner) => owner.id === notice.owner))).toBe(true);
+  const english = createMockClient(houseRaw('en'), { widgets: () => exampleWidgets('house', 'en', now) });
+  const englishMoods = moodsFrom(await english.readMoods!());
+  expect(englishMoods.map((mood) => mood.id)).toEqual(moods.map((mood) => mood.id));
+  expect(englishMoods.map((mood) => mood.name)).not.toEqual(moods.map((mood) => mood.name));
+});
+
+test('setting a mood sets its devices as commands would; a variable keeps what it is set to, of its own kind only', async () => {
+  const { houseRaw } = await import('../../src/mock/house');
+  const { exampleWidgets } = await import('../../src/mock/widgets');
+  const { variablesFrom } = await import('../../src/widgets/logic');
+  const client = createMockClient(houseRaw('nl'), { widgets: (now) => exampleWidgets('house', 'nl', now) });
+  await client.connect();
+  const events: ClientEvent[] = [];
+  client.subscribe((event) => events.push(event));
+  const moods = await client.readMoods!() as Record<string, { id: string; devices: Record<string, unknown> }>;
+  const night = Object.values(moods).find((mood) => mood.devices['hall-lock'])!;
+  expect(await client.readMood!(night.id)).toEqual(night);
+  await client.setMood!(night.id);
+  expect(events).toContainEqual(expect.objectContaining({ type: 'capability', deviceId: 'hall-alarm', capabilityId: 'homealarm_state', value: 'armed' }));
+  await expect(client.readMood!('gone')).rejects.toMatchObject({ statusCode: 404 });
+  await expect(client.setMood!('gone')).rejects.toMatchObject({ statusCode: 404 });
+  const flag = variablesFrom(await client.readVariables!()).find((variable) => variable.type === 'boolean')!;
+  await client.setVariable!(flag.id, !flag.value);
+  expect(variablesFrom(await client.readVariables!()).find((variable) => variable.id === flag.id)!.value).toBe(!flag.value);
+  await expect(client.setVariable!(flag.id, 3)).rejects.toMatchObject({ statusCode: 400 });
+  await expect(client.setVariable!('gone', true)).rejects.toMatchObject({ statusCode: 404 });
+  const text = variablesFrom(await client.readVariables!()).find((variable) => variable.type === 'string')!;
+  await expect(client.setVariable!(text.id, 1)).rejects.toMatchObject({ statusCode: 400 });
+});
+
+test('the example camper has the shapes of the camper: seven variables (three numbers, four yes/no), two people and no moods', async () => {
+  const { demoRaw } = await import('../../src/ui/app/demo');
+  const { exampleWidgets } = await import('../../src/mock/widgets');
+  const { variablesFrom } = await import('../../src/widgets/logic');
+  const { usersFrom } = await import('../../src/widgets/people');
+  const { notificationsFrom } = await import('../../src/widgets/timeline');
+  const client = createMockClient(demoRaw(), { widgets: (now) => exampleWidgets('camper', 'nl', now) });
+  await client.connect();
+  expect(await client.readMoods!()).toEqual({});
+  const variables = variablesFrom(await client.readVariables!());
+  expect(variables.map((variable) => variable.type).sort()).toEqual(['boolean', 'boolean', 'boolean', 'boolean', 'number', 'number', 'number']);
+  expect(usersFrom(await client.readPeople!()).filter((person) => person.enabled)).toHaveLength(2);
+  expect(notificationsFrom(await client.readTimeline!()).length).toBeGreaterThan(0);
+});
+
+test('a hub without example widgets cannot read them', async () => {
+  const client = createMockClient(raw);
+  expect([client.readMoods, client.readVariables, client.readPeople, client.readTimeline, client.setMood, client.setVariable]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
 });

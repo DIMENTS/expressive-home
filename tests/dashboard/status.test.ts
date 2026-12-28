@@ -19,6 +19,21 @@ test('at most three alarms, the rest is counted', () => {
   ]);
 });
 
+test('an alarm of a limit counts as an alarm, after those of devices; attention does not count', () => {
+  const limits = [
+    { id: 'limit:fr/t', deviceId: 'fr', level: 'alarm' as const, name: 'Vriezer', what: 'boven -12 °C', full: 'Temperatuur boven -12 °C' },
+    { id: 'limit:k/t', deviceId: 'k', level: 'warn' as const, name: 'Kelder', what: 'boven 18 °C', full: 'Temperatuur boven 18 °C' },
+  ];
+  expect(statusLabels(['a', 'b', 'c'].map((id) => alarm(id, true)), 'local', 'nl', limits)).toEqual([
+    { kind: 'route', route: 'local' },
+    { kind: 'alarm', deviceId: 'a', capabilityId: 'alarm_generic' },
+    { kind: 'alarm', deviceId: 'b', capabilityId: 'alarm_generic' },
+    { kind: 'alarm', deviceId: 'c', capabilityId: 'alarm_generic' },
+    { kind: 'more', count: 1 },
+  ]);
+  expect(statusLabels([], 'local', 'nl', limits)).toEqual([{ kind: 'route', route: 'local' }, { kind: 'limit', deviceId: 'fr', name: 'Vriezer', what: 'boven -12 °C' }]);
+});
+
 test('only danger alarms become header labels', () => {
   const sensor = device({ id: 'm', name: 'Melder', caps: [cap('alarm_motion', { type: 'boolean', value: true }), cap('alarm_generic', { type: 'boolean', value: true }), cap('alarm_power.mains', { type: 'boolean', value: true })] });
   expect(statusLabels([sensor], 'local')).toEqual([{ kind: 'route', route: 'local' }, { kind: 'alarm', deviceId: 'm', capabilityId: 'alarm_generic' }]);

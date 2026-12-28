@@ -201,3 +201,18 @@ test('a press on it is no press on what is around it', async () => {
   for (const type of ['pointerdown', 'click', 'contextmenu']) document.body.removeEventListener(type, outside);
   expect(outside).not.toHaveBeenCalled();
 });
+
+test('as wide as its name, for a row of pills: it holds and asks as before, and keeps its touch area', async () => {
+  const s = await setup({ fit: true, text: 'Nacht', label: 'Mood Nacht, Gang', icon: 'lock' });
+  expect(s.element.hasAttribute('fit')).toBe(true);
+  expect(s.button.classList.contains('hit')).toBe(true);
+  tap(s.button);
+  expect(s.seen()).toEqual([0, 1]);
+  pointer(s.button, 'pointerdown');
+  vi.advanceTimersByTime(HOLD_GO_MS);
+  expect(s.seen()).toEqual([1, 1]);
+  const css = (customElements.get('mh-hold-button') as unknown as { styles: { cssText: string }[] }).styles.map((part) => part.cssText).join('');
+  // its own width, not that of its box: no container, which would make it as narrow as nothing
+  expect(css).toMatch(/:host\(\[fit\]\) \{[^}]*display: inline-block;[^}]*container-type: normal/);
+  expect(css).toMatch(/:host\(\[fit\]\) button \{[^}]*width: auto/);
+});

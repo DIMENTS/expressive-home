@@ -542,3 +542,47 @@ test('the days of Homey Energy are those of the time zone of the hub', async () 
   await vi.waitFor(async () => expect((await fetch(`${base}/api/energy?period=day`, { headers: { cookie } })).status).toBe(200));
   expect(hub.readEnergy).toHaveBeenCalledWith('day', 'Europe/Amsterdam');
 });
+
+test('the door gives who is home of the hub, only with a Who’s home on a dashboard of this hub', async () => {
+  const { board, hubLayout, overview, ownSection, tileLayout } = await import('../helpers/layout');
+  const { KNOWN_KINDS } = await import('../../src/layout/keep-widgets');
+  const homey = sdk();
+  const app = await startHomeServer({ homey, createClient: async () => fakeHub(), folder: folder(), port: 0 });
+  cleanup.push(() => app.close());
+  await vi.waitFor(() => expect(app.connected()).toBe(true));
+  const base = `http://127.0.0.1:${app.port()}`;
+  const pair = await fetch(`${base}/api/pair`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ code: app.newCode('edit').code, name: 'Tablet' }) });
+  const cookie = pair.headers.get('set-cookie')!.split(';')[0]!;
+  const token = ((await app.door({ call: 'pair', code: app.awayCode(null).code, name: 'Telefoon' })) as { token: string }).token;
+  expect(await app.door({ call: 'session', token })).toMatchObject({ can: expect.arrayContaining(['people']) });
+  expect(await app.door({ call: 'people', token })).toEqual({ error: 'none' });
+  const who = tileLayout({ kind: 'widget', id: 'p-1', size: 'wide', widget: 'people', settings: {} });
+  const put = await fetch(`${base}/api/layouts`, {
+    method: 'PUT', headers: { 'content-type': 'application/json', origin: base, cookie },
+    body: JSON.stringify({ base: 0, layouts: { [HOMEY_ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', [who])])]) }, sectionSeeds: {}, knows: [...KNOWN_KINDS] }),
+  });
+  expect(put.status).toBe(200);
+  const { people } = (await app.door({ call: 'people', token })) as { people: Record<string, unknown>[] };
+  expect(people.length).toBeGreaterThan(0);
+  expect(people.every((person) => Object.keys(person).join() === 'id,name,state')).toBe(true);
+});
+
+test('the cards of the wall tablets get their choices from the app, and what did not arrive is logged without its text', async () => {
+  const homey = sdk({ homeyId: HOMEY_ID });
+  const said: string[] = [];
+  const app = await startHomeServer({ homey, createClient: async () => fakeHub(), folder: folder(), port: 0, log: (line) => said.push(line) });
+  cleanup.push(() => app.close());
+  const { code } = app.newCode('use');
+  const base = `http://127.0.0.1:${app.port()}`;
+  await fetch(`${base}/api/pair`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ code, name: 'Tablet' }) });
+  const { id } = app.devices()[0]!;
+  expect(app.renameDevice(id, 'Hal')).toBe(true);
+  expect(app.wallTablets('').map((choice) => choice.name)).toEqual(['All wall tablets', 'Hal']);
+  await vi.waitFor(() => expect(app.wallBoards('').map((choice) => choice.id)).toContain('view:rooms'));
+  expect(app.wallBoards('')[0]).toEqual({ id: 'overview', name: 'Overview' });
+  // nothing listens on that tablet now
+  await expect(app.wallSend(id, { do: 'message', text: 'Geheime code 1234', for: 10 })).resolves.toEqual({ ok: false, why: 'not-arrived' });
+  await expect(app.wallSend(id, { do: 'show', board: 'nowhere' })).resolves.toEqual({ ok: false, why: 'unknown-board' });
+  expect(said.filter((line) => line.includes('wall tablet'))).toEqual(['A card for a wall tablet did not arrive: not-arrived', 'A card for a wall tablet did not arrive: unknown-board']);
+  expect(said.join('\n')).not.toContain('Geheime');
+});

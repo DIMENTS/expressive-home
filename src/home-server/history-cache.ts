@@ -41,31 +41,37 @@ export function createHistoryCache(deps: HistoryCacheDeps) {
     }
   }
 
-  function remembered<T>(key: string, read: () => Promise<T>, keep: (answer: T) => number): Promise<T> {
+  /** An answer, and when it came. */
+  interface Came<T> { value: T; at: number }
+
+  function remembered<T>(key: string, read: () => Promise<T>, keep: (answer: T) => number): Promise<Came<T>> {
     const now = deps.now();
     const found = kept.get(key);
     if (found && found.until > now) {
       // the newest use goes to the end, so the least used goes first
       kept.delete(key);
       kept.set(key, found);
-      return found.answer as Promise<T>;
+      return found.answer as Promise<Came<T>>;
     }
-    const entry = { until: Number.POSITIVE_INFINITY, answer: turn(read) as Promise<unknown> };
+    const entry = { until: Number.POSITIVE_INFINITY, answer: turn(read).then((value): Came<T> => ({ value, at: deps.now() })) as Promise<unknown> };
     kept.delete(key);
     kept.set(key, entry);
     while (kept.size > limit) kept.delete(kept.keys().next().value!);
     entry.answer.then(
-      (answer) => { entry.until = deps.now() + Math.min(Math.max(keep(answer as T), 0), HISTORY_KEEP_MS); },
+      (answer) => { const { value, at } = answer as Came<T>; entry.until = at + Math.min(Math.max(keep(value), 0), HISTORY_KEEP_MS); },
       () => { if (kept.get(key) === entry) kept.delete(key); },
     );
-    return entry.answer as Promise<T>;
+    return entry.answer as Promise<Came<T>>;
   }
 
   return {
-    series: (source: HistorySource, period: HistoryPeriod): Promise<HistorySeries | null> =>
-      remembered(`${source.log}\n${period}`, () => deps.read(source, period), (answer) => answer?.updatesIn ?? HISTORY_KEEP_MS),
-    switches: (source: HistorySource): Promise<HistorySwitches | null> =>
-      remembered(`${source.log}\nswitches`, () => deps.switches(source), () => SWITCHES_KEEP_MS),
+    /** A series; one that was kept says how long it still holds, not how long it held when it came. */
+    series: async (source: HistorySource, period: HistoryPeriod): Promise<HistorySeries | null> => {
+      const { value, at } = await remembered(`${source.log}\n${period}`, () => deps.read(source, period), (answer) => answer?.updatesIn ?? HISTORY_KEEP_MS);
+      return value && value.updatesIn !== null ? { ...value, updatesIn: Math.max(0, value.updatesIn - Math.max(0, deps.now() - at)) } : value;
+    },
+    switches: async (source: HistorySource): Promise<HistorySwitches | null> =>
+      (await remembered(`${source.log}\nswitches`, () => deps.switches(source), () => SWITCHES_KEEP_MS)).value,
     /** Forgets everything, for a new connection with the hub. */
     clear: (): void => { kept.clear(); },
   };

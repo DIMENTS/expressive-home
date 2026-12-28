@@ -26,7 +26,15 @@ const OWN = ['dashboard', 'palette', 'settings', 'home', 'cloud', 'cloud_off', '
   'cleaning_services', 'dishwasher', 'electric_car', 'swap_horiz', 'home_pin',
   'oven_gen', 'skillet_cooktop', 'range_hood', 'humidity_low', 'humidity_high', 'door_open', 'calendar_add_on',
   // wider or narrower tiles on a phone
-  'fit_width'];
+  'fit_width',
+  // tiles and sections hidden by their conditions
+  'visibility_off', 'show_chart',
+  // digits on the page itself
+  'backspace',
+  // flexible dashboard layouts
+  'grid_view',
+  // cameras
+  'videocam_off', 'eco', 'open_in_full', 'close_fullscreen'];
 
 const EXPECTED = [...new Set([...OWN, ...ICON_LIBRARY.flatMap((g) => g.icons.map((icon) => icon.name))])];
 

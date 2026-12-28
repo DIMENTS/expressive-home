@@ -1,16 +1,27 @@
 import { netSources, pickHero } from '../dashboard/hero';
-import { isKnownKind, roomTitleKey, type CapRef, type Dashboard, type HeroSpec, type HeroStat, type Section, type TileSize, type TileSpec } from '../dashboard/types';
+import { isKnownKind, roomTitleKey, type CapRef, type Dashboard, type HeroSpec, type HeroStat, type Section, type SectionSpan, type TileSize, type TileSpec } from '../dashboard/types';
 import type { HomeySnapshot } from '../homey/types';
 import { splitColumns } from '../ui/model/layout';
 import { isNet } from './refs';
-import { currentSpec, phoneSizeOf, waitsForValue } from './tiles';
-import { heroSectionId, type DashboardLayout, type HeroChoice, type SectionLayout, type TileLayout } from './types';
+import { sectionShow, smartOf } from './smart';
+import { currentSpec, fitCols, fitRows, fitSize, phoneSizeOf, waitsForValue } from './tiles';
+import { heroSectionId, type BoardArrangement, type DashboardLayout, type HeroChoice, type SectionLayout, type TileLayout } from './types';
 
-/** What stands in a column: a hero (null when there is nothing to show) or a section with its tiles. */
-export type Block = { type: 'hero'; id: string; hero: HeroSpec | null } | { type: 'section'; section: Section };
+/** What stands in a column or flowing grid: a hero (null when there is nothing to show) or a section with its tiles. */
+export type Block = { type: 'hero'; id: string; hero: HeroSpec | null; span?: SectionSpan } | { type: 'section'; section: Section };
 
-/** A dashboard as it is drawn: the blocks of its two columns, in order. */
-export interface BoardView { id: string; left: Block[]; right: Block[] }
+/** Panel view state for a dashboard with a panel arrangement. */
+export interface PanelView { hideHeader: boolean; sectionId: string | null; tile: TileSpec | null; missing: boolean }
+
+/** A dashboard as it is drawn: the blocks of its two columns, plus optional flowing grid or panel view data. */
+export interface BoardView {
+  id: string;
+  left: Block[];
+  right: Block[];
+  arrangement?: BoardArrangement;
+  blocks?: Block[];
+  panel?: PanelView;
+}
 
 const sectionBlock = (section: Section): Block => ({ type: 'section', section });
 
@@ -37,10 +48,24 @@ export function drawnTile(tile: TileLayout, snapshot: HomeySnapshot): TileSpec |
   const { spec } = tile;
   if (!isKnownKind(spec.kind)) return null;
   if (spec.kind === 'flow') {
-    return snapshot.flows.some((flow) => flow.id === spec.flowId) ? { ...spec, id: tile.id, size: 'single', phoneSize: 'single', label: tile.label, icon: tile.icon } : null;
+    if (!snapshot.flows.some((flow) => flow.id === spec.flowId)) return null;
+    const cols = fitCols('flow', tile.cols, 'single');
+    return {
+      ...spec, id: tile.id, size: 'single', phoneSize: 'single', label: tile.label, icon: tile.icon, ...smartOf(tile, spec),
+      ...(cols === undefined ? {} : { cols }),
+    };
   }
   // a widget decides itself whether it has something to show
-  if (spec.kind === 'widget') return { ...spec, id: tile.id, size: tile.size, phoneSize: phoneSizeOf(spec.kind, tile.size, tile.phoneSize), label: tile.label, icon: tile.icon };
+  if (spec.kind === 'widget') {
+    const size = fitSize('widget', tile.size);
+    const cols = fitCols('widget', tile.cols, size);
+    const rows = fitRows('widget', tile.rows);
+    return {
+      ...spec, id: tile.id, size, phoneSize: phoneSizeOf(spec.kind, size, tile.phoneSize), label: tile.label, icon: tile.icon, ...smartOf(tile, spec),
+      ...(cols === undefined ? {} : { cols }),
+      ...(rows === undefined ? {} : { rows }),
+    };
+  }
   return currentSpec(tile, snapshot.devices[spec.deviceId]);
 }
 
@@ -54,13 +79,21 @@ export function drawnTiles(tiles: readonly TileLayout[], snapshot: HomeySnapshot
 
 function blockOf(section: SectionLayout, snapshot: HomeySnapshot, locale: string): Block {
   if (section.kind === 'hero') {
-    return { type: 'hero', id: section.id, hero: section.hero ? heroFromChoice(section.hero, snapshot, locale) : pickHero(snapshot, locale) };
+    return {
+      type: 'hero', id: section.id,
+      hero: section.hero ? heroFromChoice(section.hero, snapshot, locale) : pickHero(snapshot, locale),
+      ...(section.span && section.span !== 1 ? { span: section.span } : {}),
+    };
   }
   const tiles = drawnTiles(section.tiles, snapshot).map(({ spec }) => spec);
   const { zone } = section;
   return sectionBlock({
     id: section.id, kind: section.kind, titleKey: zone === undefined ? `section.${section.kind}` : roomTitleKey(zone), tiles, name: section.name, icon: section.icon,
     ...(zone === undefined ? {} : { zone }),
+    ...sectionShow(section),
+    ...(section.span && section.span !== 1 ? { span: section.span } : {}),
+    ...(section.frame === false ? { frame: false } : {}),
+    ...(section.heading === false ? { heading: false } : {}),
   });
 }
 
@@ -71,20 +104,44 @@ function blockOf(section: SectionLayout, snapshot: HomeySnapshot, locale: string
  */
 export function boardFromLayout(board: DashboardLayout, snapshot: HomeySnapshot, locale: string): BoardView {
   const sections = board.sections ?? [];
-  const column = (which: SectionLayout['column']): Block[] => sections.filter((s) => s.column === which).map((s) => blockOf(s, snapshot, locale));
-  return { id: board.id, left: column('left'), right: column('right') };
+  const paired = sections.map((s) => ({ column: s.column, block: blockOf(s, snapshot, locale) }));
+  const left = paired.filter((entry) => entry.column === 'left').map((entry) => entry.block);
+  const right = paired.filter((entry) => entry.column === 'right').map((entry) => entry.block);
+  if (!board.arrangement) return { id: board.id, left, right };
+  if (board.arrangement.kind === 'grid') {
+    return { id: board.id, left, right, arrangement: board.arrangement, blocks: paired.map((entry) => entry.block) };
+  }
+  const sec = sections.find((s) => s.kind !== 'hero');
+  const firstTile = sec?.tiles[0];
+  const tile = firstTile ? drawnTile(firstTile, snapshot) : null;
+  const missing = firstTile !== undefined && tile === null;
+  return {
+    id: board.id, left, right, arrangement: board.arrangement,
+    panel: { hideHeader: board.arrangement.hideHeader === true, sectionId: sec?.id ?? null, tile, missing },
+  };
 }
 
 /**
  * The columns as they are shown: while editing both, so there is a place to drag to; otherwise without a
- * hero that has nothing to show, and in one column when the left one is empty.
+ * hero that has nothing to show, and in one column when nothing in the left one is shown. A section that is
+ * `hidden` by its conditions stays in its column, hidden, so it can come back without being drawn anew.
  */
-export function shownColumns(board: BoardView, editing: boolean): { left: Block[]; right: Block[] } {
+export function shownColumns(board: BoardView, editing: boolean, hidden: (sectionId: string) => boolean = () => false): { left: Block[]; right: Block[] } {
   if (editing) return { left: board.left, right: board.right };
   const visible = (blocks: Block[]): Block[] => blocks.filter((block) => block.type === 'section' || block.hero !== null);
   const left = visible(board.left);
   const right = visible(board.right);
-  return left.length === 0 ? { left: right, right: [] } : { left, right };
+  const shows = left.some((block) => block.type === 'hero' || !hidden(block.section.id));
+  return shows ? { left, right } : { left: [...right, ...left], right: [] };
+}
+
+/**
+ * The blocks of a flowing grid as they are shown: while editing all blocks; otherwise without a hero that has
+ * nothing to show. Hidden sections remain in the list so they stay mounted as hidden.
+ */
+export function shownBlocks(board: BoardView, editing: boolean, _hidden: (sectionId: string) => boolean = () => false): Block[] {
+  const all = board.blocks ?? [...board.left, ...board.right];
+  return editing ? all : all.filter((block) => block.type === 'section' || block.hero !== null);
 }
 
 const exists = (ref: CapRef, snapshot: HomeySnapshot): boolean => {

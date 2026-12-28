@@ -41,6 +41,48 @@ test('dropIndex: tiles of different heights in a row are one row', () => {
   expect(dropIndex(slots, { x: 10, y: 200 }, 'grid')).toBe(2);
 });
 
+test('dropIndex: a 2x2 tile beside two rows of 1x1 tiles keeps the second row reachable', () => {
+  const slots: Slot[] = [
+    { id: 'tall', left: 0, top: 0, width: 210, height: 170 },
+    { id: 'r1a', left: 220, top: 0, width: 100, height: 80 },
+    { id: 'r1b', left: 330, top: 0, width: 100, height: 80 },
+    { id: 'r2a', left: 220, top: 90, width: 100, height: 80 },
+    { id: 'r2b', left: 330, top: 90, width: 100, height: 80 },
+  ];
+  // inside the tall tile
+  expect(dropIndex(slots, { x: 50, y: 130 }, 'grid')).toBe(0);
+  expect(dropIndex(slots, { x: 180, y: 130 }, 'grid')).toBe(1);
+  // first row beside the tall tile
+  expect(dropIndex(slots, { x: 240, y: 40 }, 'grid')).toBe(1);
+  expect(dropIndex(slots, { x: 300, y: 40 }, 'grid')).toBe(2);
+  // second row beside the tall tile
+  expect(dropIndex(slots, { x: 240, y: 130 }, 'grid')).toBe(3);
+  expect(dropIndex(slots, { x: 300, y: 130 }, 'grid')).toBe(4);
+  expect(dropIndex(slots, { x: 350, y: 130 }, 'grid')).toBe(4);
+  expect(dropIndex(slots, { x: 410, y: 130 }, 'grid')).toBe(5);
+  // in the horizontal gap between r2a and r2b, and past the right edge of row 2
+  expect(dropIndex(slots, { x: 325, y: 130 }, 'grid')).toBe(4);
+  expect(dropIndex(slots, { x: 460, y: 130 }, 'grid')).toBe(5);
+  // in the vertical gap directly above r2a (y = 88) beside the tall 2x2 tile
+  expect(dropIndex(slots, { x: 240, y: 88 }, 'grid')).toBe(3);
+  expect(dropIndex(slots, { x: 240, y: 82 }, 'grid')).toBe(1);
+});
+
+test('dropIndex: dragging a tile away beside a 1x3 tall tile still separates the remaining rows', () => {
+  const slots: Slot[] = [
+    { id: 'tall', left: 0, top: 0, width: 100, height: 260 },
+    { id: 'r2a', left: 110, top: 90, width: 100, height: 80 },
+    { id: 'r2b', left: 220, top: 90, width: 100, height: 80 },
+  ];
+  // in the empty top-right spot where a dragged tile came from
+  expect(dropIndex(slots, { x: 160, y: 40 }, 'grid')).toBe(1);
+  // inside second row
+  expect(dropIndex(slots, { x: 130, y: 130 }, 'grid')).toBe(1);
+  expect(dropIndex(slots, { x: 290, y: 130 }, 'grid')).toBe(3);
+  // below row 2 beside the bottom third of the tall tile
+  expect(dropIndex(slots, { x: 180, y: 220 }, 'grid')).toBe(3);
+});
+
 test('dropIndex: sections by y within a column', () => {
   const slots = [0, 1, 2].map((i) => ({ id: `s${i}`, left: 0, top: i * 210, width: 400, height: 200 }));
   expect(dropIndex(slots, { x: 900, y: 20 }, 'column')).toBe(0);

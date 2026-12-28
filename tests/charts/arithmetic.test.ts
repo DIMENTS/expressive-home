@@ -2,9 +2,9 @@ import { expect, test } from 'vitest';
 import type { HistorySeries } from '../../src/homey/client';
 import { createTranslate } from '../../src/i18n';
 import { areaPath, linePath } from '../../src/charts/path';
-import { reduce } from '../../src/charts/reduce';
-import { scaleFor } from '../../src/charts/scale';
-import { readAt, timesFor } from '../../src/charts/times';
+import { reduce, reduceSeries } from '../../src/charts/reduce';
+import { guides, scaleFor } from '../../src/charts/scale';
+import { fewerTimes, readAt, timesFor } from '../../src/charts/times';
 
 const H = 3_600_000;
 const series = (values: (number | null)[], step = 300_000, start = 0): HistorySeries => ({
@@ -73,6 +73,17 @@ test('the times under a day: whole six hours and "nu", in the time zone given, a
   expect(timesFor('last24Hours', close - 24 * H, close, 'Europe/Amsterdam', t).map((tick) => tick.label)).toEqual(['18:00', '00:00', '06:00', 'nu']);
 });
 
+test('the times under an hour: every whole quarter and "nu"', () => {
+  const t = createTranslate('nl');
+  const now = Date.parse('2026-11-25T14:20:00Z');
+  const hour = timesFor('lastHour', now - H, now, 'Europe/Amsterdam', t);
+  expect(hour.map((tick) => tick.label)).toEqual(['14:30', '14:45', '15:00', '15:15', 'nu']);
+  expect(hour.at(-1)!.at).toBe(now);
+  // a quarter too close to "nu" goes
+  const close = Date.parse('2026-11-25T14:17:00Z');
+  expect(timesFor('lastHour', close - H, close, 'Europe/Amsterdam', t).map((tick) => tick.label)).toEqual(['14:30', '14:45', '15:00', 'nu']);
+});
+
 test('the times under a week, a month and a year', () => {
   const now = Date.parse('2026-11-25T14:20:00Z');
   const nl = createTranslate('nl');
@@ -89,4 +100,46 @@ test('reading: the nearest point, and nothing where there was no measurement', (
   expect(readAt(s, 290_000)).toEqual({ at: 300_000, value: null });
   expect(readAt(s, 10_000_000)).toEqual({ at: 600_000, value: 3 });
   expect(readAt({ ...s, points: [] }, 0)).toBeNull();
+});
+
+test('the guides of a scale: round numbers inside it, at most four, by steps of 1, 2 or 5 times a power of ten', () => {
+  expect(guides({ min: 18.7, max: 22.3, fromZero: false })).toEqual([19, 20, 21, 22]);
+  expect(guides({ min: 0, max: 110, fromZero: true })).toEqual([0, 50, 100]);
+  expect(guides({ min: 0, max: 100, fromZero: true })).toEqual([0, 50, 100]);
+  expect(guides({ min: 990, max: 1030, fromZero: false })).toEqual([1000, 1020]);
+  expect(guides({ min: 0.42, max: 0.58, fromZero: false })).toEqual([0.45, 0.5, 0.55]);
+  expect(guides({ min: -3.2, max: 1.1, fromZero: false })).toEqual([-2, 0]);
+  // nothing to show on a scale without height
+  expect(guides({ min: 5, max: 5, fromZero: false })).toEqual([]);
+});
+
+test('a long series made thinner stays one line: kept points two pixels apart are no gap, an empty point still is', () => {
+  const long = (n: number, step: number, gapAt: number | null = null) => series(Array.from({ length: n }, (_, i) => (gapAt !== null && i >= gapAt && i < gapAt + 12 ? null : Math.sin(i / 7) * 10 + (i % 3))), step);
+  const scale = { min: -20, max: 20, fromZero: false };
+  const box = { width: 1000, height: 100 };
+  const pieces = (s: HistorySeries) => (linePath(s, scale, box).match(/M/g) ?? []).length;
+  // an hour every five seconds on a tile, a year on a window
+  expect(pieces(reduceSeries(long(721, 5_000), 300))).toBe(1);
+  expect(pieces(reduceSeries(long(1460, 6 * H), 500))).toBe(1);
+  // a minute without measurements is several pixels: still a gap
+  expect(pieces(reduceSeries(long(721, 5_000, 360), 300))).toBe(2);
+  // short enough: as it is
+  const short = long(289, 300_000);
+  expect(reduceSeries(short, 300)).toEqual(short);
+});
+
+test('fewer times where there is little room: now, and going back each a part of the width from the next, never more than asked', () => {
+  const at = (labels: string[], xs: number[]) => labels.map((label, i) => ({ at: xs[i]!, label }));
+  const names = (ticks: { label: string }[]) => ticks.map((tick) => tick.label);
+  const fromNoon = at(['12:00', '18:00', '00:00', '06:00', 'nu'], [0, 25, 50, 75, 100]);
+  expect(names(fewerTimes(fromNoon, 3, 0, 100))).toEqual(['12:00', '00:00', 'nu']);
+  expect(fewerTimes(fromNoon, 5, 0, 100)).toEqual(fromNoon);
+  expect(fewerTimes(fromNoon, 9, 0, 100)).toEqual(fromNoon);
+  expect(names(fewerTimes(fromNoon, 2, 0, 100))).toEqual(['00:00', 'nu']);
+  // later in the day 12:00 fell off the start: 18:00 would run into 00:00
+  expect(names(fewerTimes(at(['18:00', '00:00', '06:00', 'nu'], [22, 47, 72, 100]), 3, 0, 100))).toEqual(['00:00', 'nu']);
+  // a week, a day apart
+  expect(names(fewerTimes(at(['di', 'wo', 'do', 'vr', 'za', 'zo', 'nu'], [14, 28, 43, 57, 71, 86, 100]), 3, 0, 100))).toEqual(['di', 'vr', 'nu']);
+  expect(fewerTimes([], 3, 0, 100)).toEqual([]);
+  expect(names(fewerTimes(fromNoon, 3, 100, 100))).toEqual(['nu']);
 });

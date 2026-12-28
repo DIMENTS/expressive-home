@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { createTranslate } from '../../../src/i18n';
 import '../../../src/ui/screens/pair-screen';
 import type { MhPairScreen } from '../../../src/ui/screens/pair-screen';
@@ -169,4 +169,152 @@ test('a device that was taken away and scans a new code hears both', async () =>
   const host = await screen({ scanned: '482913', kind: 'tablet', revoked: true });
   expect(deepText(host)).toContain('Dit apparaat is losgekoppeld.');
   expect(deepText(host)).toContain('De code is gescand');
+});
+
+const pad = (host: MhPairScreen) => host.shadowRoot!.querySelector('mh-digit-pad');
+const digit = async (host: MhPairScreen, ...digits: string[]) => { for (const one of digits) { pad(host)!.dispatchEvent(new CustomEvent('digit', { detail: { digit: one } })); await settle(host); } };
+const erase = async (host: MhPairScreen) => { pad(host)!.dispatchEvent(new CustomEvent('erase')); await settle(host); };
+/** A press on something as a browser reports it: first what pressed, then the click. */
+const tap = async (host: MhPairScreen, target: Element, pointerType = 'touch') => {
+  target.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true, composed: true }), { pointerType }));
+  await settle(host);
+  target.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+  await settle(host);
+};
+const inputmode = (host: MhPairScreen) => field(host, 'Code').shadowRoot!.querySelector('input')!.getAttribute('inputmode');
+
+test('a finger on the code field brings digits in the place of the steps, for a screen without a keyboard', async () => {
+  for (const kind of ['tablet', 'laptop'] as const) {
+    const host = await screen({ kind });
+    const pairs = record<{ code: string; name: string }>(host, 'pair');
+    expect([pad(host), host.shadowRoot!.querySelectorAll('.steps li').length]).toEqual([null, 3]);
+    await tap(host, field(host, 'Code'));
+    expect([pad(host) !== null, host.shadowRoot!.querySelectorAll('.steps li').length]).toEqual([true, 0]);
+    expect(deepText(host)).toContain('Typ hier de zes cijfers uit de Homey-app.');
+    await digit(host, '4', '8', '2', '9', '1');
+    await erase(host);
+    await digit(host, '7', '3');
+    expect(field(host, 'Code').value).toBe('482973');
+    // a seventh does nothing
+    await digit(host, '5');
+    expect(field(host, 'Code').value).toBe('482973');
+    await press(host, 'Koppelen');
+    expect(pairs).toEqual([{ code: '482973', name: 'Apparaat' }]);
+    host.remove();
+  }
+});
+
+test('the keyboard of the device stays away while there are digits on the page', async () => {
+  const host = await screen({ kind: 'tablet' });
+  expect(inputmode(host)).toBe('numeric');
+  // already before the field gets the focus, or the keyboard would come up first
+  field(host, 'Code').dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true, composed: true }), { pointerType: 'touch' }));
+  await settle(host);
+  expect([inputmode(host), pad(host)]).toEqual(['none', null]);
+});
+
+/** The screen of the device, as large as said, for one test. */
+const onScreen = (width: number, height: number) => { vi.stubGlobal('screen', { width, height }); };
+afterEach(() => { vi.unstubAllGlobals(); });
+
+test('a mouse, a finger on another field and a phone keep the screen as it is', async () => {
+  const desk = await screen({ kind: 'laptop' });
+  await tap(desk, field(desk, 'Code'), 'mouse');
+  expect([pad(desk), inputmode(desk)]).toEqual([null, 'numeric']);
+  const tablet = await screen({ kind: 'tablet' });
+  await tap(tablet, field(tablet, 'Naam van dit apparaat'));
+  expect([pad(tablet), inputmode(tablet)]).toEqual([null, 'numeric']);
+  onScreen(844, 390);
+  const phone = await screen({ kind: 'phone' });
+  await tap(phone, field(phone, 'Code'));
+  expect([pad(phone), inputmode(phone)]).toEqual([null, 'numeric']);
+});
+
+test('the steps come back, and the digits again with the next tap', async () => {
+  const host = await screen({ kind: 'tablet' });
+  await tap(host, field(host, 'Code'));
+  await digit(host, '4', '8');
+  pad(host)!.dispatchEvent(new CustomEvent('close'));
+  await settle(host);
+  expect([pad(host), host.shadowRoot!.querySelectorAll('.steps li').length, field(host, 'Code').value]).toEqual([null, 3, '48']);
+  await tap(host, field(host, 'Code'));
+  await digit(host, '2');
+  expect(field(host, 'Code').value).toBe('482');
+});
+
+test('after a code that was wrong the first digit begins a new one', async () => {
+  const host = await screen({ kind: 'tablet' });
+  await tap(host, field(host, 'Code'));
+  await digit(host, '4', '8', '2', '9', '1', '3');
+  host.issue = 'code';
+  await settle(host);
+  expect(field(host, 'Code').state).toBe('error');
+  await digit(host, '5');
+  expect([field(host, 'Code').value, field(host, 'Code').state]).toEqual(['5', 'idle']);
+});
+
+test('what was too short is said until the next digit, which goes on with it', async () => {
+  const host = await screen({ kind: 'tablet' });
+  await tap(host, field(host, 'Code'));
+  await digit(host, '4', '8');
+  await press(host, 'Koppelen');
+  expect(field(host, 'Code').help).toBe('Vul de zes cijfers in.');
+  await digit(host, '2');
+  expect([field(host, 'Code').value, field(host, 'Code').state]).toEqual(['482', 'idle']);
+});
+
+test('that the digits came is read out, and then how many there are; never which', async () => {
+  const host = await screen({ kind: 'tablet' });
+  // there before it says something: what comes with its text is not read out
+  const said = host.shadowRoot!.querySelector('.unseen[role="status"]')!;
+  expect(said.textContent!.trim()).toBe('');
+  await tap(host, field(host, 'Code'));
+  expect([host.shadowRoot!.querySelector('.unseen[role="status"]') === said, said.textContent!.trim()]).toEqual([true, 'Typ hier de zes cijfers uit de Homey-app.']);
+  await digit(host, '4', '8');
+  expect(said.textContent!.trim()).toBe('2 van de zes cijfers');
+  await erase(host);
+  expect(said.textContent!.trim()).toBe('1 van de zes cijfers');
+  pad(host)!.dispatchEvent(new CustomEvent('close'));
+  await settle(host);
+  expect(said.textContent!.trim()).toBe('');
+});
+
+test('a small display that is taken for a phone by its size has the digits too', async () => {
+  onScreen(960, 480);
+  const host = await screen({ kind: 'phone' });
+  await tap(host, field(host, 'Code'));
+  expect(pad(host)).not.toBeNull();
+});
+
+test('closed from the keys themselves the focus goes to the code, and the digits do not call the keyboard', async () => {
+  const host = await screen({ kind: 'tablet' });
+  await tap(host, field(host, 'Code'));
+  pad(host)!.shadowRoot!.querySelector<HTMLElement>('.side')!.focus();
+  pad(host)!.dispatchEvent(new CustomEvent('close'));
+  await settle(host);
+  await Promise.resolve();
+  expect(host.shadowRoot!.activeElement).toBe(field(host, 'Code'));
+  expect(inputmode(host)).toBe('none');
+});
+
+test('digits that come above the window are brought into sight', async () => {
+  const host = await screen({ kind: 'tablet' });
+  const seen: string[] = [];
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement) { seen.push(this.localName); });
+  await tap(host, field(host, 'Code'));
+  await settle(host);
+  expect(seen).toEqual(['mh-digit-pad']);
+  vi.restoreAllMocks();
+});
+
+test('typing another code than the scanned one brings the digits at once when a finger asked for it', async () => {
+  const host = await screen({ scanned: '482913', kind: 'tablet' });
+  const other = [...host.shadowRoot!.querySelectorAll('mh-button')].find((b) => b.textContent!.trim() === 'Een andere code typen')!;
+  await tap(host, other);
+  await settle(host);
+  expect(pad(host)).not.toBeNull();
+  // and a new code that is scanned takes their place
+  host.scanned = '555666';
+  await settle(host);
+  expect([pad(host), deepText(host).includes('De code is gescand')]).toEqual([null, true]);
 });

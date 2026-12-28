@@ -74,7 +74,7 @@ export const GALLERY_TILES: Record<string, TileSpec[]> = {
     { kind: 'generic', id: 'afstand:generic', deviceId: 'afstand', size: 'single', capabilityId: null },
     { kind: 'generic', id: 'rook:generic', deviceId: 'rook', size: 'single', capabilityId: 'alarm_smoke' },
   ],
-  house: (['single', 'wide'] as const).flatMap((size) => HOUSE.map((d): TileSpec => ({ kind: houseKind(d)!, id: `${d.id}:${size}`, deviceId: d.id, size }))),
+  house: (['single', 'wide'] as const).flatMap((size) => HOUSE.map((d): TileSpec => ({ kind: houseKind(d)!, id: `${d.id}:${size}`, deviceId: d.id, size }) as TileSpec)),
   flows: [
     { kind: 'flow', id: 'f1:flow', flowId: 'f1', flowKind: 'flow', size: 'single' },
     { kind: 'flow', id: 'f2:flow', flowId: 'f2', flowKind: 'flow', size: 'single' },

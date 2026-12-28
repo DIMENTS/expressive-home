@@ -16,7 +16,7 @@ export class MhRadioList extends ChoiceBase {
     .option span { min-width: 0; overflow-wrap: anywhere; }
     .option mh-icon { flex: none; color: var(--c-outline); }
     .option[aria-checked="true"] mh-icon { color: var(--c-primary); }
-    :host([disabled]) .option { cursor: default; opacity: var(--state-disabled-content); }
+    :host([disabled]) .option, .option[aria-disabled="true"] { cursor: default; opacity: var(--state-disabled-content); }
   `];
 
   override render() {

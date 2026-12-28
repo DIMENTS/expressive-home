@@ -1,4 +1,5 @@
 import { applianceOf } from '../controls/appliance';
+import { cameraOf } from '../controls/camera';
 import { isCar } from '../controls/car';
 import { chargerOf } from '../controls/charger';
 import { climateOf } from '../controls/climate';
@@ -44,6 +45,7 @@ function securityAlarm(device: Device): Capability | undefined {
 const PLAIN_CLASSES: readonly string[] = ['light', 'socket'];
 const DOORS: readonly string[] = ['lock', 'garagedoor', 'homealarm'];
 const COVER_CLASSES: readonly string[] = ['curtain', 'blinds', 'sunshade', 'shutterblinds', 'windowcoverings'];
+const CAMERA_CLASSES: readonly string[] = ['camera', 'doorbell'];
 
 /** Which of the kinds of a house a device is, by what it can do; null for any other device. */
 export function houseKind(device: Device): HouseKind | null {
@@ -53,6 +55,9 @@ export function houseKind(device: Device): HouseKind | null {
   // a car has a temperature, windows, a lock or a speaker too; a charge point a switch
   if (isCar(device)) return 'car';
   if (chargerOf(device)) return 'charger';
+  // a camera or a doorbell with a picture is one; anything else that also has a picture stays what it mainly is
+  const camera = cameraOf(device) !== null;
+  if (camera && CAMERA_CLASSES.includes(device.deviceClass)) return 'camera';
   const guard = guardOf(device);
   // a lock of something that is mainly something else comes last
   if (guard && (DOORS.includes(device.deviceClass) || guard.kind !== 'lock')) return 'guard';
@@ -66,12 +71,12 @@ export function houseKind(device: Device): HouseKind | null {
   if (fanOf(device)) return 'fan';
   if (coverOf(device)) return 'cover';
   if (mediaOf(device)) return 'media';
-  return guard ? 'guard' : null;
+  return guard ? 'guard' : camera ? 'camera' : null;
 }
 
 const HOUSE_SECTIONS: Record<HouseKind, Exclude<SectionKind, 'flows'>> = {
   climate: 'climate', cover: 'covers', media: 'media', guard: 'security', fan: 'climate', vacuum: 'household', appliance: 'household', charger: 'vehicles', car: 'vehicles',
-  mower: 'household', fridge: 'household', cooking: 'household', humidity: 'climate',
+  mower: 'household', fridge: 'household', cooking: 'household', humidity: 'climate', camera: 'cameras',
 };
 
 export function sectionFor(device: Device): Exclude<SectionKind, 'flows'> {
@@ -94,6 +99,7 @@ export function sectionFor(device: Device): Exclude<SectionKind, 'flows'> {
 
 export function tilesFor(device: Device): TileSpec[] {
   const kind = houseKind(device);
+  if (kind === 'camera') return [{ kind: 'camera', id: `${device.id}:camera`, deviceId: device.id, size: 'wide', rows: 2 }];
   return kind ? [{ kind, id: `${device.id}:${kind}`, deviceId: device.id, size: 'single' }] : plainTilesFor(device);
 }
 

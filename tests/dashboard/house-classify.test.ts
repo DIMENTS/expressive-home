@@ -7,7 +7,7 @@ import { adaptTile, followDevice, tileForValue } from '../../src/layout/tiles';
 import { normalizeHubLayout } from '../../src/storage/layout-normalize';
 import type { Device } from '../../src/homey/types';
 import { cap, device, snapshot } from '../helpers/build';
-import { covers, guards, heating, media } from '../helpers/devices';
+import { covers, guards, heating, media, vacuums } from '../helpers/devices';
 import { hubLayout, overview, ownSection, tileLayout } from '../helpers/layout';
 
 const kinds = (d: Device) => tilesFor(d).map((tile) => tile.kind);
@@ -42,11 +42,49 @@ test('nothing of a lock or a garage door is a switch or a button', () => {
 });
 
 test('the sections stand in their order', () => {
-  expect(SECTION_ORDER).toEqual(['lights', 'switches', 'climate', 'covers', 'media', 'household', 'vehicles', 'water', 'security', 'other', 'flows']);
+  expect(SECTION_ORDER).toEqual(['lights', 'switches', 'climate', 'covers', 'media', 'household', 'vehicles', 'water', 'cameras', 'security', 'other', 'flows']);
   const board = generateDashboard(snapshot([guards.lock, media.full, covers.both, heating.zone]), { grouping: 'type' });
   expect(board.sections.map((section) => [section.id, section.titleKey, section.tiles.length])).toEqual([
     ['type:climate', 'section.climate', 1], ['type:covers', 'section.covers', 1], ['type:media', 'section.media', 1], ['type:security', 'section.security', 1],
   ]);
+});
+
+test('cameras and doorbells with images go to cameras; button-only doorbells stay in security', () => {
+  const cam = device({
+    id: 'cam1', name: 'Driveway', deviceClass: 'camera',
+    images: [{ id: 'img1', title: 'Main', type: 'camera', lastUpdated: null }],
+  });
+  const bellWithImage = device({
+    id: 'bell1', name: 'Front door', deviceClass: 'doorbell',
+    caps: [cap('button', { type: 'boolean', getable: false, setable: true })],
+    images: [{ id: 'front', title: 'Front', type: 'camera', lastUpdated: null }],
+  });
+  const bellOnly = device({
+    id: 'bell2', name: 'Back gate', deviceClass: 'doorbell',
+    caps: [cap('button', { type: 'boolean', getable: false, setable: true })],
+  });
+  expect([sectionFor(cam), tilesFor(cam)]).toEqual(['cameras', [{ kind: 'camera', id: 'cam1:camera', deviceId: 'cam1', size: 'wide', rows: 2 }]]);
+  expect([sectionFor(bellWithImage), kinds(bellWithImage)]).toEqual(['cameras', ['camera']]);
+  expect([sectionFor(bellOnly), kinds(bellOnly)]).toEqual(['security', ['button']]);
+});
+
+test('a device that is mainly something else stays what it is when it also reports an image', () => {
+  const image = [{ id: 'img', title: 'Snapshot', type: 'camera', lastUpdated: null }];
+  const withImage = (d: Device): Device => ({ ...d, images: image });
+  for (const [d, kind, section] of [
+    [guards.lock, 'guard', 'security'], [guards.garage, 'guard', 'security'], [guards.alarm, 'guard', 'security'], [guards.alarmAsSensor, 'guard', 'security'],
+    [guards.asSensor, 'guard', 'security'], [vacuums.full, 'vacuum', 'household'], [vacuums.other, 'vacuum', 'household'], [heating.airco, 'climate', 'climate'],
+    [covers.both, 'cover', 'covers'], [heating.fridge, 'fridge', 'household'],
+  ] as const) {
+    expect([d.name, kinds(withImage(d)), sectionFor(withImage(d))]).toEqual([d.name, [kind], section]);
+    // a tile placed before the update stays the tile it was, with its hold to open
+    const placed: DeviceTileSpec = { kind, id: 't', deviceId: d.id, size: 'single' } as DeviceTileSpec;
+    expect(adaptTile(placed, withImage(d))).toBe(placed);
+  }
+  // a device that is nothing else, with an image, is a camera
+  const gate = device({ id: 'gate', name: 'Poortcamera', deviceClass: 'sensor', caps: [cap('alarm_motion', { type: 'boolean', value: false })], images: image });
+  const plain = device({ id: 'plain', name: 'Oprit', deviceClass: 'other', images: image });
+  expect([kinds(gate), sectionFor(gate), kinds(plain), sectionFor(plain)]).toEqual([['camera'], 'cameras', ['camera'], 'cameras']);
 });
 
 test('a tile follows its device, and falls back when the device is something else now', () => {

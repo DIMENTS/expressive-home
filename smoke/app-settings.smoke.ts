@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { CONTROL_PORT } from '../playwright.homey.config';
 import { readQr } from '../tests/helpers/qr-reader';
+import { SHARED_FORMAT } from '../src/sync/protocol';
 
 // The settings of the app in the Homey app, over the app itself: a code to scan, the devices, the buttons and the key.
 
@@ -405,7 +406,7 @@ test('a phone for away from home: a code of eight digits made on purpose, pairin
   expect(paired.device.role).toBe('use');
   await expect(s.page.getByText('Telefoon onderweg is gekoppeld, via de cloud.')).toBeVisible();
   await expect(s.page.getByText(/^Via de cloud · Laatst gezien/)).toBeVisible();
-  expect(await door({ call: 'session', token: paired.token })).toMatchObject({ device: { name: 'Telefoon onderweg', role: 'use' }, format: 2 });
+  expect(await door({ call: 'session', token: paired.token })).toMatchObject({ device: { name: 'Telefoon onderweg', role: 'use' }, format: SHARED_FORMAT });
   expect(await door({ call: 'layouts', token: paired.token })).toMatchObject({ revision: expect.any(Number) });
   // controlling never goes through the door
   expect(await door({ call: 'control', token: paired.token })).toEqual({ error: 'bad' });

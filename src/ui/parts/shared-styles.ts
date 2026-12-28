@@ -7,6 +7,11 @@ export const stillStyles = css`
   }
 `;
 
+/** The soft pulse of what is being read; keyframes count only in their own shadow root, so each that pulses adds these. */
+export const pulseStyles = css`
+  @keyframes pulse { 50% { opacity: var(--skeleton-pulse-opacity); } }
+`;
+
 /**
  * The shared base of every part: native controls take the theme's font and colour,
  * the focus ring shows on keyboard use, and `.hit` gives a small control an invisible

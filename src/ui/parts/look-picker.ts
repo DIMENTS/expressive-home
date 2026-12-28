@@ -1,5 +1,5 @@
-import { css, html, type PropertyValues } from 'lit';
-import { applyTokens } from '../../theme/engine';
+import { css, html, type CSSResult, type PropertyValues } from 'lit';
+import { applyTokens, tokensRead } from '../../theme/engine';
 import type { ThemeFile } from '../../theme/look';
 import { computeLook, styleOf } from '../../theme/styles';
 import type { Mode } from '../../theme/types';
@@ -18,7 +18,7 @@ export class MhLookPicker extends ChoiceBase {
   /** What each little dashboard was last drawn with. */
   private drawn = new WeakMap<HTMLElement, string>();
 
-  static override styles = [sharedStyles, css`
+  static override styles: CSSResult[] = [sharedStyles, css`
     :host { display: block; }
     .group { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--look-picker-min), 1fr)); gap: var(--space-10); }
     .option {
@@ -65,7 +65,8 @@ export class MhLookPicker extends ChoiceBase {
       // worked out again only when its theme, colour or light or dark changed
       const key = `${JSON.stringify(option.file)} ${option.seed} ${option.mode}`;
       if (!preview || this.drawn.get(preview) === key) return;
-      applyTokens(preview, computeLook(styleOf(option.file), { seed: option.seed, mode: option.mode, density: 'comfortable' }, false));
+      // only what its parts read: a whole look is hundreds of values, and a card is drawn for every theme
+      applyTokens(preview, tokensRead(computeLook(styleOf(option.file), { seed: option.seed, mode: option.mode, density: 'comfortable' }, false), stylesText()));
       this.drawn.set(preview, key);
     });
   }
@@ -80,6 +81,10 @@ export class MhLookPicker extends ChoiceBase {
     ))}</div>`;
   }
 }
+
+/** The picker's styles as text, read once: what its little dashboards read of their theme. */
+let styles: string | undefined;
+const stylesText = (): string => (styles ??= MhLookPicker.styles.map((sheet) => sheet.cssText).join('\n'));
 
 if (!customElements.get('mh-look-picker')) customElements.define('mh-look-picker', MhLookPicker);
 

@@ -21,12 +21,15 @@ function round(value: number, places: number): number {
   return rounded === 0 ? 0 : rounded;
 }
 
+/** A range of 0 to 1 reads as a percentage, whatever unit the hub gives. */
+export const inPercent = (cap: Pick<Capability, 'min' | 'max'>): boolean => cap.min === 0 && cap.max === 1;
+
 /** The number as it will be shown: in its shown unit, rounded to the shown places. */
 function shownNumber(cap: Capability, value: number, mode: 'tile' | 'full'): { value: number; unit: string; places: number } {
   let shown = value;
   let unit = cap.units ?? '';
   let decimals = cap.decimals;
-  if (cap.min === 0 && cap.max === 1) {
+  if (inPercent(cap)) {
     // a range of 0 to 1 reads as a percentage, whatever unit the hub gives
     shown = value * 100;
     unit = '%';
@@ -118,6 +121,11 @@ export function dateLine(date: Date, t: Translate): string {
 export function dayText(date: Date, t: Translate): string {
   const day = new Intl.DateTimeFormat(t.locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
   return `${day.charAt(0).toUpperCase()}${day.slice(1)}`;
+}
+
+/** "6 december", "6 December". */
+export function dateText(date: Date, t: Translate): string {
+  return new Intl.DateTimeFormat(t.locale, { day: 'numeric', month: 'long' }).format(date);
 }
 
 /** "14:32", 24-hour in both languages. */

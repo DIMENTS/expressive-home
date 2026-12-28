@@ -104,13 +104,15 @@ function describeValue(value: unknown, kind: Kind, depth: number, field: string 
 /** What came back, as its shape; with `now`, times are told in hours from then. */
 export const describeShape = (value: unknown, kind: Kind, now: Date | null = null): string => describeValue(value, kind, 0, null, now);
 
-const failure = (error: unknown): string => {
+/** A failure by its status code only. */
+export const failure = (error: unknown): string => {
   const { statusCode, status } = (isRecord(error) || error instanceof Error ? error : {}) as { statusCode?: unknown; status?: unknown };
   const code = typeof statusCode === 'number' ? statusCode : typeof status === 'number' ? status : null;
   return code === null ? 'fout' : `fout ${code}`;
 };
 
-async function inTime<T>(work: Promise<T>): Promise<T> {
+/** The answer, or a failure when the hub takes longer than fifteen seconds. */
+export async function inTime<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new Error('te laat')), ANSWER_MS); });
   try {

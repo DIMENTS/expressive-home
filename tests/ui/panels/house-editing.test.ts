@@ -29,20 +29,26 @@ afterEach(() => { document.body.replaceChildren(); });
 test.each([heating.ownMode, covers.both, media.full, guards.lock])('$name: the menu says what the sizes are', (d) => {
   const spec = tilesFor(d)[0]!;
   const sizes = (language: 'nl' | 'en') => tileMenuGroups(spec, d.name, { index: 0, count: 2 }, createTranslate(language)).flatMap((g) => (g.kind === 'items' && g.id === 'size' ? g.items.map((i) => [i.label, i.checked, i.disabled]) : []));
-  expect(sizes('nl')).toEqual([['Enkel, zonder knoppen', true, false], ['Breed, met knoppen', false, false]]);
-  expect(sizes('en')).toEqual([['Single, without buttons', true, false], ['Wide, with buttons', false, false]]);
+  expect(sizes('nl')).toEqual([
+    ['Enkel, zonder knoppen', true, false], ['Breed, met knoppen', false, false],
+    ['3 kolommen', false, false], ['Volle breedte (4)', false, false],
+  ]);
+  expect(sizes('en')).toEqual([
+    ['Single, without buttons', true, false], ['Wide, with buttons', false, false],
+    ['3 columns', false, false], ['Full width (4)', false, false],
+  ]);
 });
 
 test('a tile has its own name and icon, its size, and nothing else to choose', async () => {
   const tile = tileLayout(tilesFor(heating.ownMode)[0]!, { id: 't-1' });
   const element = await mount<MhTilePanel>('mh-tile-panel', { open: true, tile, device: heating.ownMode, sectionName: 'Klimaat' });
   await settle(element);
-  expect([...element.shadowRoot!.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Naam op de tegel', 'Icoon', 'Formaat']);
-  const size = deep(element, 'mh-choice-group') as HTMLElement & { options: { label: string }[]; value: string };
-  expect([size.value, size.options.map((o) => o.label)]).toEqual(['single', ['Enkel, zonder knoppen', 'Breed, met knoppen']]);
+  expect([...element.shadowRoot!.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Naam op de tegel', 'Icoon', 'Breedte', 'Hoogte']);
+  const width = deep(element, 'mh-choice-group') as HTMLElement & { options: { label: string }[]; value: string };
+  expect([width.value, width.options.map((o) => o.label)]).toEqual(['1', ['1', '2', '3', '4']]);
   const patches = record<{ patch: Partial<TileLayout> }>(element, 'set-tile');
-  size.dispatchEvent(new CustomEvent('change', { detail: { value: 'wide' }, bubbles: true, composed: true }));
-  expect(patches).toEqual([{ patch: { size: 'wide' } }]);
+  width.dispatchEvent(new CustomEvent('change', { detail: { value: '2' }, bubbles: true, composed: true }));
+  expect(patches).toEqual([{ patch: { cols: 2 } }]);
 });
 
 test('an own name and icon and the size are drawn', () => {

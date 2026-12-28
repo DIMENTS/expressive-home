@@ -6,6 +6,7 @@ import type { IconName } from '../icons/icons';
 import { sharedStyles } from '../parts/shared-styles';
 import '../parts/button';
 import '../parts/icon';
+import '../parts/kiosk-lock';
 
 /** Where a tap in the rail goes: a dashboard, or a panel. */
 export type RailTarget = `board:${string}` | 'theme' | 'settings';
@@ -15,8 +16,9 @@ export interface RailBoard { id: string; name: string; icon: IconName; badge: bo
 
 /**
  * The navigation rail: the dashboards at the top, and "Nieuw" under them while editing;
- * "Bewerken" (a toggle), "Thema" and "Instellingen" at the bottom. The open dashboard has the indicator and a filled
- * icon; Thema and Instellingen have it while their panel is open. More than six dashboards scroll.
+ * "Bewerken" (a toggle), "Thema" and "Instellingen" at the bottom; in kiosk mode only the lock out of it. The open
+ * dashboard has the indicator and a filled icon; Thema and Instellingen have it while their panel is open. More than six
+ * dashboards scroll.
  */
 export class MhRail extends LitElement {
   static override properties = {
@@ -29,6 +31,7 @@ export class MhRail extends LitElement {
     useOnly: { type: Boolean },
     ownCss: { type: Boolean, attribute: 'own-css', reflect: true },
     pointEdit: { type: Boolean, attribute: 'point-edit', reflect: true },
+    kiosk: { type: Boolean },
   };
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
@@ -44,6 +47,8 @@ export class MhRail extends LitElement {
   declare ownCss: boolean;
   /** After the first start: a pointer beside "Bewerken", until it is understood. */
   declare pointEdit: boolean;
+  /** Kiosk mode: the lock out of it in the place of Thema and Instellingen. */
+  declare kiosk: boolean;
 
   constructor() {
     super();
@@ -56,6 +61,7 @@ export class MhRail extends LitElement {
     this.useOnly = false;
     this.ownCss = false;
     this.pointEdit = false;
+    this.kiosk = false;
   }
 
   static override styles = [sharedStyles, css`
@@ -146,7 +152,8 @@ export class MhRail extends LitElement {
       ${this.useOnly ? nothing : html`<span class="pointed"><button class="edit ${editing ? 'active' : ''}" ?disabled=${this.editBlocked} aria-pressed=${this.editing ? 'true' : 'false'}
         aria-describedby=${this.pointEdit && !this.editBlocked && !this.editing ? 'pointer' : nothing} @click=${() => this.emit('toggle-edit')}>${this.face('edit', t('nav.edit'), editing)}</button>
         ${this.pointEdit && !this.editBlocked && !this.editing ? html`<div class="pointer" id="pointer" role="note">${t('pointer.edit')}<mh-button variant="text" small @click=${() => this.emit('pointer-ok')}>${t('pointer.ok')}</mh-button></div>` : nothing}</span>`}
-      ${this.panelItem('theme', 'palette', t('nav.theme'))}${this.panelItem('settings', 'settings', t('nav.settings'))}
+      ${this.kiosk ? html`<mh-kiosk-lock exportparts="kiosk-lock" bar="rail" .t=${t}></mh-kiosk-lock>`
+        : html`${this.panelItem('theme', 'palette', t('nav.theme'))}${this.panelItem('settings', 'settings', t('nav.settings'))}`}
     </nav>`;
   }
 }

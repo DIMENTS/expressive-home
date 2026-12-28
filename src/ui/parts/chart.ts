@@ -1,10 +1,10 @@
-import { LitElement, css, html, nothing, svg, type PropertyValues } from 'lit';
+import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from 'lit';
 import type { HistoryPeriod, HistorySeries } from '../../homey/client';
 import type { Translate } from '../../i18n';
 import { areaPath, linePath } from '../../charts/path';
-import { reduce } from '../../charts/reduce';
+import { reduce, reduceSeries } from '../../charts/reduce';
 import { momentText, seriesSentence } from '../../charts/say';
-import { scaleFor, type Scale } from '../../charts/scale';
+import { guides as guidesOf, scaleFor, type Scale } from '../../charts/scale';
 import { timesFor, type Tick } from '../../charts/times';
 import { HELD_BUZZ_MS, observeHoldDim } from './hold-dim';
 import { sharedStyles } from './shared-styles';
@@ -20,9 +20,24 @@ export const TIP_STAYS_MS = 3000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** How far Page Up and Page Down go, per period. */
-const PAGE: Record<HistoryPeriod, number> = { today: HOUR_MS, last24Hours: HOUR_MS, last7Days: DAY_MS, last31Days: 7 * DAY_MS, year: 30 * DAY_MS };
+const PAGE: Record<HistoryPeriod, number> = { lastHour: HOUR_MS / 4, today: HOUR_MS, last24Hours: HOUR_MS, last7Days: DAY_MS, last31Days: 7 * DAY_MS, year: 30 * DAY_MS };
 
 let made = 0;
+
+/**
+ * One of more lines in one chart: its name for the legend and for reading, its history and its live value; and, when
+ * given, that value as text for the legend.
+ */
+export interface ChartLine { name: string; series: HistorySeries; nowValue: number | null; value?: string }
+/** The most lines a chart tells apart, each by its colour and its kind of line. */
+export const CHART_LINES_MAX = 4;
+
+/** The point nearest to a moment. */
+function nearest(points: readonly Point[], at: number): Point | null {
+  let best: Point | null = null;
+  for (const point of points) if (!best || Math.abs(point.at - at) < Math.abs(best.at - at)) best = point;
+  return best;
+}
 
 /**
  * A chart of the history of one value: a line (and an area under it), a few times underneath and a dot for now.
@@ -32,9 +47,9 @@ let made = 0;
  */
 export class MhChart extends LitElement {
   static override properties = {
-    series: { attribute: false }, second: { attribute: false }, kind: { attribute: false }, format: { attribute: false }, t: { attribute: false },
+    series: { attribute: false }, second: { attribute: false }, lines: { attribute: false }, kind: { attribute: false }, format: { attribute: false }, t: { attribute: false },
     period: { type: String }, zone: { type: String }, name: { type: String }, now: { type: Number }, nowValue: { attribute: false },
-    area: { type: Boolean }, loading: { type: Boolean }, readable: { type: Boolean }, times: { type: Boolean },
+    area: { type: Boolean }, steady: { type: Boolean }, loading: { type: Boolean }, readable: { type: Boolean }, times: { type: Boolean }, guides: { type: Boolean },
     variant: { type: String, reflect: true }, empty: { type: Boolean, reflect: true },
     reading: { state: true },
   };
@@ -42,6 +57,11 @@ export class MhChart extends LitElement {
   declare series: HistorySeries | null;
   /** A second line, such as the use beside the sun in the hero; read along with the first. */
   declare second: HistorySeries | null;
+  /**
+   * More values in one chart instead of `series`, at most four, with one scale: each its own colour and kind of line, the
+   * names in a legend, all read together. They share the kind and the format.
+   */
+  declare lines: readonly ChartLine[] | null;
   declare kind: { baseId: string; units: string | null };
   declare format: (value: number) => string;
   declare t: Translate;
@@ -55,11 +75,15 @@ export class MhChart extends LitElement {
   declare nowValue: number | null;
   /** An area under the line. */
   declare area: boolean;
+  /** Made thinner for a narrow chart, every period stays one line, as an hour does; the charts that were there before draw as they did. */
+  declare steady: boolean;
   declare loading: boolean;
   /** False while editing: nothing to read then. */
   declare readable: boolean;
   /** The times under it. */
   declare times: boolean;
+  /** Round numbers of the scale at guides across, for more lines. */
+  declare guides: boolean;
   declare variant: 'window' | 'hero' | 'tile';
   declare empty: boolean;
   /** The point that is read now, by its index; null when nothing is read. */
@@ -70,13 +94,16 @@ export class MhChart extends LitElement {
   private resize: ResizeObserver | null = null;
   private stopHold: (() => void) | null = null;
   private tipTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The points as drawn, with the live value at the end. */
+  /** The points as drawn, with the live value at the end; with more lines, those of the first. */
   private drawn: Point[] = [];
+  /** With more lines, the points of each as drawn. */
+  private drawnLines: Point[][] = [];
 
   constructor() {
     super();
     this.series = null;
     this.second = null;
+    this.lines = null;
     this.kind = { baseId: '', units: null };
     this.format = (value) => String(value);
     this.period = 'last24Hours';
@@ -85,9 +112,11 @@ export class MhChart extends LitElement {
     this.now = Date.now();
     this.nowValue = null;
     this.area = true;
+    this.steady = false;
     this.loading = false;
     this.readable = true;
     this.times = true;
+    this.guides = false;
     this.variant = 'window';
     this.empty = true;
     this.reading = null;
@@ -106,6 +135,21 @@ export class MhChart extends LitElement {
     path { vector-effect: non-scaling-stroke; fill: none; }
     .line { stroke: var(--chart-line); stroke-width: var(--chart-line-width); stroke-linejoin: round; stroke-linecap: round; }
     .line.second { stroke: var(--chart-line-2); }
+    .line.l2 { stroke: var(--chart-line-2); stroke-dasharray: var(--chart-line-dash-2); }
+    .line.l3 { stroke: var(--chart-line-3); stroke-dasharray: var(--chart-line-dash-3); }
+    .line.l4 { stroke: var(--chart-line-4); stroke-dasharray: var(--chart-line-dash-4); }
+    .guide { stroke: var(--chart-baseline); stroke-width: var(--chart-cursor-width); }
+    .now.l2, .mark.l2 { background: var(--chart-line-2); }
+    .now.l3, .mark.l3 { background: var(--chart-line-3); }
+    .now.l4, .mark.l4 { background: var(--chart-line-4); }
+    .guide-label { position: absolute; left: calc(-1 * var(--space-4)); top: var(--_y); transform: translateY(-100%); color: var(--chart-label-fg);
+      background: var(--sheet-row-bg); padding-inline: var(--space-4); border-radius: var(--shape-xs);
+      font-size: var(--type-label-s-size); line-height: var(--type-label-s-line); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+    .legend { list-style: none; margin: var(--space-8) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-16);
+      font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); }
+    .legend li { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
+    .legend svg { position: static; flex: none; width: var(--space-32); height: var(--space-8); }
+    .legend .value { font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .area { fill: var(--chart-area); stroke: none; }
     .base { stroke: var(--chart-baseline); stroke-width: var(--chart-cursor-width); }
     :host([variant='hero']) .line { stroke: var(--hero-chart-line); }
@@ -166,9 +210,10 @@ export class MhChart extends LitElement {
   }
 
   override willUpdate(changed: PropertyValues<this>): void {
-    this.empty = this.series === null && !this.loading;
-    if (changed.has('series') || changed.has('nowValue') || changed.has('now')) {
-      this.drawn = this.series ? this.pointsOf(this.series, this.nowValue) : [];
+    this.empty = this.series === null && !this.lines?.length && !this.loading;
+    if (changed.has('series') || changed.has('nowValue') || changed.has('now') || changed.has('lines')) {
+      this.drawnLines = (this.lines ?? []).slice(0, CHART_LINES_MAX).map((line) => this.pointsOf(line.series, line.nowValue));
+      this.drawn = this.drawnLines[0] ?? (this.series ? this.pointsOf(this.series, this.nowValue) : []);
       if (this.reading !== null && this.reading >= this.drawn.length) this.reading = null;
     }
     if (changed.has('readable') && !this.readable) this.reading = null;
@@ -193,15 +238,20 @@ export class MhChart extends LitElement {
     }
     if (changed.has('reading')) this.dispatchEvent(new CustomEvent('chart-read', { detail: { reading: this.reading !== null }, bubbles: true, composed: true }));
     // the places of the marks and the times, through the CSSOM
-    for (const element of this.shadowRoot?.querySelectorAll<HTMLElement>('[data-x]') ?? []) {
-      element.style.setProperty('--_x', `${element.dataset['x']}%`);
+    for (const element of this.shadowRoot?.querySelectorAll<HTMLElement>('[data-x], [data-y]') ?? []) {
+      if (element.dataset['x'] !== undefined) element.style.setProperty('--_x', `${element.dataset['x']}%`);
       if (element.dataset['y'] !== undefined) element.style.setProperty('--_y', `${element.dataset['y']}%`);
     }
   }
 
+  /** The series that sets the time: the first of more lines, or the one. */
+  private get base(): HistorySeries | null {
+    return this.lines?.[0]?.series ?? this.series;
+  }
+
   /** Where a moment is, as a part of the width; and a value as a part of the height from the top. */
   private xOf(at: number): number {
-    const series = this.series!;
+    const series = this.base!;
     const span = Math.max(this.now, series.end) - series.start;
     return span > 0 ? Math.min(1, Math.max(0, (at - series.start) / span)) : 0;
   }
@@ -218,7 +268,7 @@ export class MhChart extends LitElement {
     if (!plot) return;
     const box = plot.getBoundingClientRect();
     const part = box.width > 0 ? (clientX - box.left) / box.width : 1;
-    const series = this.series!;
+    const series = this.base!;
     const at = series.start + Math.min(1, Math.max(0, part)) * (Math.max(this.now, series.end) - series.start);
     this.readAt(at);
   }
@@ -284,19 +334,62 @@ export class MhChart extends LitElement {
   /** "14:20, 21,3 °C" for screen readers, "14:20 · 21,3 °C" in the tip. */
   private said(point: Point, joiner: string): string {
     const when = momentText(this.period, point.at, this.zone, this.t);
-    return `${when}${joiner}${point.value === null ? this.t('chart.noMeasurement') : this.format(point.value)}`;
+    const value = (found: Point | null): string => (found?.value == null ? this.t('chart.noMeasurement') : this.format(found.value));
+    if (this.drawnLines.length > 0) return [when, ...this.drawnLines.map((points, i) => `${this.lines![i]!.name} ${value(nearest(points, point.at))}`)].join(joiner);
+    return `${when}${joiner}${value(point)}`;
   }
 
-  private sentence(): string {
-    const values = this.drawn.filter((point) => point.value !== null) as { at: number; value: number }[];
+  private sentence(points: readonly Point[] = this.drawn, name = this.name): string {
+    const values = points.filter((point) => point.value !== null) as { at: number; value: number }[];
     if (values.length === 0) return '';
     const low = values.reduce((a, b) => (b.value < a.value ? b : a));
     const high = values.reduce((a, b) => (b.value > a.value ? b : a));
     const moment = (at: number): string => momentText(this.period, at, this.zone, this.t);
-    return seriesSentence({ name: this.name, period: this.period, now: this.format(values.at(-1)!.value), low: this.format(low.value), lowAt: moment(low.at), high: this.format(high.value), highAt: moment(high.at) }, this.t);
+    return seriesSentence({ name, period: this.period, now: this.format(values.at(-1)!.value), low: this.format(low.value), lowAt: moment(low.at), high: this.format(high.value), highAt: moment(high.at) }, this.t);
+  }
+
+  /** More lines in one chart: one scale, the guides with their numbers, a dot of now and a mark per line, and a legend. */
+  private renderLines(lines: readonly ChartLine[]): TemplateResult {
+    const base = lines[0]!.series;
+    const scale = scaleFor(this.kind, this.drawnLines.flat().flatMap((point) => (point.value === null ? [] : [point.value])));
+    const end = Math.max(this.now, base.end);
+    const tile = this.variant === 'tile';
+    const ticks: Tick[] = this.times && !tile ? timesFor(this.period, base.start, end, this.zone, this.t) : [];
+    const marks = this.guides ? guidesOf(scale) : [];
+    const read = this.reading === null ? null : this.drawn[this.reading] ?? null;
+    const readX = read ? this.xOf(read.at) : 0;
+    const percent = (part: number): string => String(Math.round(part * 10000) / 100);
+    const kind = (i: number): string => `l${i + 1}`;
+    const shaped = (series: HistorySeries, points: Point[]): HistorySeries => reduceSeries({ ...series, start: base.start, end, points }, this.width);
+    return html`
+      <div class="plot" @pointermove=${this.onPointerMove} @pointerleave=${this.onPointerLeave} @click=${this.onClick}>
+        <svg part="chart" viewBox="0 0 ${BOX.width} ${BOX.height}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          ${marks.map((value) => svg`<path class="guide" d="M0 ${Math.round(this.yOf(value, scale) * BOX.height * 100) / 100}H${BOX.width}"></path>`)}
+          ${this.drawnLines.map((points, i) => svg`<path class="line ${kind(i)}" part="chart-line" d=${linePath(shaped(lines[i]!.series, points), scale, BOX)}></path>`)}
+        </svg>
+        ${marks.map((value) => html`<span class="guide-label" aria-hidden="true" data-y=${percent(this.yOf(value, scale))}>${this.format(value)}</span>`)}
+        ${read === null ? this.drawnLines.map((points, i) => {
+          const last = points.at(-1);
+          return last && last.value !== null ? html`<span class="now ${kind(i)}" data-x=${percent(this.xOf(last.at))} data-y=${percent(this.yOf(last.value, scale))}></span>` : nothing;
+        }) : html`
+          <span class="cursor" data-x=${percent(readX)}></span>
+          ${this.drawnLines.map((points, i) => {
+            const found = nearest(points, read.at);
+            return found && found.value !== null ? html`<span class="mark ${kind(i)}" data-x=${percent(readX)} data-y=${percent(this.yOf(found.value, scale))}></span>` : nothing;
+          })}
+          <span class="tip ${readX < 0.15 ? 'left' : readX > 0.85 ? 'right' : ''}" data-x=${percent(readX)} aria-hidden="true">${this.said(read, ' · ')}</span>`}
+        ${this.canRead() ? html`<div class="reader" role="slider" tabindex="0" aria-label=${this.name} aria-describedby=${this.sentenceId}
+          aria-valuemin="0" aria-valuemax=${this.drawn.length - 1} aria-valuenow=${this.reading ?? this.drawn.length - 1}
+          aria-valuetext=${this.said(read ?? this.drawn.at(-1)!, ', ')} @keydown=${this.onKey} @blur=${() => { if (this.tipTimer === null) this.reading = null; }}></div>` : nothing}
+      </div>
+      ${ticks.length > 0 ? html`<div class="times" aria-hidden="true">${ticks.map((tick) => html`<span data-x=${percent(this.xOf(tick.at))}>${tick.label}</span>`)}</div>` : nothing}
+      <ul class="legend" aria-hidden="true">${this.drawnLines.map((_, i) => html`<li><svg viewBox="0 0 32 8" preserveAspectRatio="none"><path class="line ${kind(i)}" d="M2 4H30"></path></svg>${lines[i]!.name}${lines[i]!.value ? html` <b class="value">${lines[i]!.value}</b>` : nothing}</li>`)}</ul>
+      ${tile ? nothing : html`<span class="unseen" id=${this.sentenceId}>${this.drawnLines.map((points, i) => this.sentence(points, lines[i]!.name)).filter(Boolean).join(' ')}</span>`}
+    `;
   }
 
   override render() {
+    if (this.lines?.length) return this.renderLines(this.lines);
     if (this.series === null) {
       return this.loading ? html`<div class="plot"><div class="loading"></div></div>${this.times && this.variant !== 'tile' ? html`<div class="times"></div>` : nothing}` : nothing;
     }
@@ -304,7 +397,9 @@ export class MhChart extends LitElement {
     const all = [...this.drawn, ...(this.second?.points ?? [])].flatMap((point) => (point.value === null ? [] : [point.value]));
     const scale = scaleFor(this.kind, all);
     const end = Math.max(this.now, series.end);
-    const shaped = (points: Point[]): HistorySeries => ({ ...series, end, points: reduce(points, this.width) });
+    // an hour has a point every five seconds: made thinner, it is still one line; the other periods draw as they always have
+    const shaped = (points: Point[]): HistorySeries => (this.period === 'lastHour' || this.steady ? reduceSeries({ ...series, end, points }, this.width)
+      : { ...series, end, points: reduce(points, this.width) });
     const main = shaped(this.drawn);
     const second = this.second ? shaped(this.pointsOf(this.second, null)) : null;
     const tile = this.variant === 'tile';

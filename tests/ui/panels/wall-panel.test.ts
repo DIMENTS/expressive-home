@@ -26,18 +26,34 @@ async function open(props: Partial<MhWallPanel> = {}) {
   return { panel, all, text, headings, named, button, press, change, changes: record<{ wall?: WallSettings; hub?: WallHub }>(panel, 'change') };
 }
 
-test('off: only the switch to turn it on', async () => {
+test('off: only the switch to turn it on, and kiosk mode', async () => {
   const s = await open({ wall: defaultWall() });
-  expect(s.headings()).toEqual(['Rustbeeld']);
+  expect(s.headings()).toEqual(['Rustbeeld', 'Kiosk']);
   expect(s.named('mh-switch', 'Rustbeeld tonen')!.checked).toBe(false);
   expect([s.all('mh-choice-group').length, s.all('mh-button').length]).toEqual([0, 0]);
   s.change(s.named('mh-switch', 'Rustbeeld tonen')!, { checked: true });
   expect(s.changes).toEqual([{ wall: ON }]);
 });
 
+test('kiosk mode, also while there is no rest screen: what goes away, how to leave it, and what truly closes', async () => {
+  const s = await open({ wall: defaultWall() });
+  expect(s.headings()).toEqual(['Rustbeeld', 'Kiosk']);
+  const kiosk = s.named('mh-switch', 'Kioskstand')!;
+  expect(kiosk.checked).toBe(false);
+  expect(s.text()).toContain('Bewerken, Thema en Instellingen gaan weg op deze tablet');
+  expect(s.text()).toContain('Om eruit te komen: houd het slotje onderin de balk vijf seconden vast.');
+  expect(s.text()).toContain('Echt dicht is de rol “Alleen gebruiken” in de instellingen van het appje op je Homey.');
+  s.change(kiosk, { checked: true });
+  expect(s.changes).toEqual([{ wall: { ...defaultWall(), kiosk: true } }]);
+  const on = await open({ wall: { ...ON, kiosk: true } });
+  expect(on.named('mh-switch', 'Kioskstand')!.checked).toBe(true);
+  on.change(on.named('mh-switch', 'Kioskstand')!, { checked: false });
+  expect(on.changes).toEqual([{ wall: { ...ON, kiosk: false } }]);
+});
+
 test('on: everything there is to choose', async () => {
   const s = await open();
-  expect(s.headings()).toEqual(['Rustbeeld', 'Nacht', 'Temperatuur', 'Wat aandacht vraagt']);
+  expect(s.headings()).toEqual(['Rustbeeld', 'Nacht', 'Kiosk', 'Temperatuur', 'Wat aandacht vraagt']);
   expect(s.text()).toContain('Zet op de tablet zelf in dat het scherm aan blijft.');
   expect(s.text()).toContain('Een flow op je Homey kan de nacht eerder aan- of uitzetten.');
   expect(s.text()).toContain('Bijna leeg is onder 15%, bijna vol boven 90%.');
@@ -112,9 +128,9 @@ test('the tanks, each with what it is watched for', async () => {
 
 test('what there is not cannot be chosen', async () => {
   const none = await open({ sources: [], tanks: [], hasBattery: false });
-  expect(none.headings()).toEqual(['Rustbeeld', 'Nacht']);
+  expect(none.headings()).toEqual(['Rustbeeld', 'Nacht', 'Kiosk']);
   const battery = await open({ sources: [], tanks: [] });
-  expect(battery.headings()).toEqual(['Rustbeeld', 'Nacht', 'Wat aandacht vraagt']);
+  expect(battery.headings()).toEqual(['Rustbeeld', 'Nacht', 'Kiosk', 'Wat aandacht vraagt']);
   expect([battery.text().includes('bijna vol'), battery.text().includes('Rode alarmen staan er altijd.')]).toEqual([false, true]);
   expect((await open({ hasBattery: false })).named('mh-switch', 'Accu bijna leeg')).toBeUndefined();
 });
@@ -142,7 +158,9 @@ test('it closes, and begins anew the next time', async () => {
 
 test('in English', async () => {
   const s = await open({ t: createTranslate('en') });
-  expect(s.headings()).toEqual(['Rest screen', 'Night', 'Temperature', 'What needs attention']);
+  expect(s.headings()).toEqual(['Rest screen', 'Night', 'Kiosk', 'Temperature', 'What needs attention']);
+  expect(s.named('mh-switch', 'Kiosk mode')!.checked).toBe(false);
+  expect(s.text()).toContain('Truly closed is the role ‘Use only’ in the settings of the app on your Homey.');
   expect(s.text()).toContain('On the tablet itself, set the screen to stay on.');
   expect(s.named('mh-choice-group', 'Afvalwater')!.options.map((o) => o.label)).toEqual(['Off', 'Almost empty', 'Almost full']);
 });
@@ -154,16 +172,107 @@ test('while there is nothing to look at, there are no buttons for it', async () 
 
 test('with Fully Kiosk: how bright the rest screen is and what the night does to the screen', async () => {
   const s = await open({ fully: true });
-  expect(s.headings()).toEqual(['Rustbeeld', 'Nacht', 'Scherm', 'Temperatuur', 'Wat aandacht vraagt']);
+  expect(s.headings()).toEqual(['Rustbeeld', 'Nacht', 'Scherm', 'Kiosk', 'Temperatuur', 'Wat aandacht vraagt']);
   const rest = s.named('mh-choice-group', 'Helderheid van het rustbeeld')!;
   const night = s.named('mh-choice-group', 'Het scherm in de nacht')!;
   expect([rest.options.map((o) => o.label), rest.value]).toEqual([['Niet dimmen', '50%', '25%', '10%'], 'none']);
-  expect([night.options.map((o) => o.label), night.value]).toEqual([['Heel zwak', 'Niet dimmen'], 'none']);
+  expect([night.options.map((o) => o.label), night.value]).toEqual([['Niet dimmen', 'Heel zwak'], 'none']);
   s.change(rest, { value: '10' });
   s.change(night, { value: 'dim' });
   s.change(night, { value: 'off' });
-  expect(s.changes.map((c) => c.wall!.screen)).toEqual([{ rest: 10, night: 'none' }, { rest: 'none', night: 'dim' }]);
+  expect(s.changes.map((c) => c.wall!.screen)).toEqual([{ ...defaultWall().screen, rest: 10 }, { ...defaultWall().screen, night: 'dim' }]);
   expect(s.text()).not.toContain('Enable JavaScript Interface');
+  expect([s.button('Probeer'), s.text().includes('anderhalve minuut')]).toEqual([undefined, false]);
+});
+
+const DIM = { ...ON, screen: { ...ON.screen, night: 'dim' as const } };
+const WORKED = { at: new Date(2026, 11, 6, 22, 15).getTime(), ok: true };
+const tried = (wall: WallSettings, offTried: { at: number; ok: boolean } | null, off = false): WallSettings => ({ ...wall, screen: { ...wall.screen, off, offTried } });
+const TRY_HELP = 'Het scherm gaat anderhalve minuut uit en komt vanzelf terug. Komt het niet terug, druk dan op de aan-knop van de tablet; dan werkt Uit op deze tablet niet.';
+const OFF_HELP = 'Uit: aanraken maakt het scherm niet wakker. Dat doen een alarm, een flow en de aan-knop van de tablet.';
+const DIM_HELP = 'Fully Kiosk dimt het scherm van deze tablet.';
+
+test('Off, on a page of the app where Fully can switch the screen: only after a trial that worked', async () => {
+  const s = await open({ fully: true, canOff: true, wall: DIM });
+  const night = () => s.named('mh-choice-group', 'Het scherm in de nacht')! as unknown as { options: { id: string; label: string; disabled?: boolean }[]; value: string };
+  expect(night().options.map((o) => [o.id, o.label, o.disabled === true])).toEqual([['none', 'Niet dimmen', false], ['dim', 'Heel zwak', false], ['off', 'Uit', true]]);
+  expect(night().value).toBe('dim');
+  s.change(s.named('mh-choice-group', 'Het scherm in de nacht')!, { value: 'off' });
+  expect(s.changes).toEqual([]);
+  // before the trial: what it does, and what to do when the screen stays off
+  expect(s.text()).toContain('Probeer het uitzetten');
+  expect(s.text()).toContain('Anderhalve minuut uit');
+  expect(s.text()).toContain(`${DIM_HELP}`);
+  expect(s.text()).toContain(TRY_HELP);
+  expect(s.text()).not.toContain(OFF_HELP);
+  const tries = record(s.panel, 'try-off');
+  await s.press('Probeer');
+  expect(tries).toHaveLength(1);
+  // while it is being tried, once is enough
+  s.panel.trying = true;
+  await settle(s.panel);
+  expect(s.button('Probeer')!.hasAttribute('busy')).toBe(true);
+  await s.press('Probeer');
+  expect(tries).toHaveLength(1);
+});
+
+test('after a trial that worked Off can be chosen, and what wakes the screen is said', async () => {
+  const s = await open({ fully: true, canOff: true, wall: tried(DIM, WORKED) });
+  const group = () => s.named('mh-choice-group', 'Het scherm in de nacht')! as unknown as { options: { id: string; disabled?: boolean }[]; value: string };
+  expect([group().options.find((o) => o.id === 'off')!.disabled === true, group().value]).toEqual([false, 'dim']);
+  expect(s.text()).toContain('Werkt op deze tablet · 6 december');
+  expect(s.text()).not.toContain(TRY_HELP);
+  s.change(s.named('mh-choice-group', 'Het scherm in de nacht')!, { value: 'off' });
+  expect(s.changes.map((c) => c.wall!.screen)).toEqual([{ ...DIM.screen, off: true, offTried: WORKED }]);
+  const off = await open({ fully: true, canOff: true, wall: tried(DIM, WORKED, true) });
+  const chosen = off.named('mh-choice-group', 'Het scherm in de nacht')!;
+  expect(chosen.value).toBe('off');
+  expect(off.text()).toContain(OFF_HELP);
+  expect(off.text()).not.toContain(DIM_HELP);
+  off.change(chosen, { value: 'dim' });
+  off.change(chosen, { value: 'none' });
+  expect(off.changes.map((c) => c.wall!.screen)).toEqual([{ ...DIM.screen, off: false, offTried: WORKED }, { ...DIM.screen, night: 'none', off: false, offTried: WORKED }]);
+});
+
+test('a trial that did not work: Heel zwak is the darkest, and it can be tried again', async () => {
+  const s = await open({ fully: true, canOff: true, wall: tried(DIM, { ...WORKED, ok: false }) });
+  const group = s.named('mh-choice-group', 'Het scherm in de nacht')! as unknown as { options: { id: string; disabled?: boolean }[] };
+  expect(group.options.find((o) => o.id === 'off')!.disabled).toBe(true);
+  expect(s.text()).toContain('Uit werkte niet op deze tablet. Heel zwak is het donkerst.');
+  expect(s.text()).toContain(TRY_HELP);
+  expect(s.text()).not.toContain('Werkt op deze tablet');
+  expect(s.button('Probeer')).toBeDefined();
+});
+
+test('Off is not there where the page cannot switch the screen, also when it was chosen on this device before', async () => {
+  const s = await open({ fully: true, canOff: false, wall: tried(DIM, WORKED, true) });
+  const night = s.named('mh-choice-group', 'Het scherm in de nacht')!;
+  expect([night.options.map((o) => o.label), night.value]).toEqual([['Niet dimmen', 'Heel zwak'], 'dim']);
+  expect([s.button('Probeer'), s.text().includes(OFF_HELP), s.text().includes(DIM_HELP)]).toEqual([undefined, false, true]);
+});
+
+test('the name of this tablet in the flow cards, on a page of the app with a rest screen', async () => {
+  const s = await open({ fully: true, tabletName: 'Tablet in de hal' });
+  expect(s.headings()).toEqual(['Rustbeeld', 'Nacht', 'Scherm', 'Kiosk', 'Flows', 'Temperatuur', 'Wat aandacht vraagt']);
+  expect(s.text()).toContain('In flows heet deze tablet Tablet in de hal');
+  expect(s.text()).toContain('Kies hem in de kaarten “Toon een dashboard op een wandtablet”, “Maak een wandtablet wakker” en “Toon een bericht op een wandtablet”. De naam verander je in de instellingen van het appje op je Homey.');
+  expect((await open({ tabletName: null })).headings()).not.toContain('Flows');
+  expect((await open({ served: false, tabletName: 'Tablet in de hal' })).headings()).not.toContain('Flows');
+  expect((await open({ wall: defaultWall(), tabletName: 'Tablet in de hal' })).headings()).not.toContain('Flows');
+  const en = await open({ t: createTranslate('en'), fully: true, canOff: true, wall: tried(DIM, WORKED), tabletName: 'Hall tablet' });
+  expect(en.headings()).toContain('Flows');
+  expect(en.text()).toContain('In flows this tablet is called Hall tablet');
+  expect(en.text()).toContain('Choose it in the cards ‘Show a dashboard on a wall tablet’, ‘Wake a wall tablet’ and ‘Show a message on a wall tablet’. You change the name in the settings of the app on your Homey.');
+  expect(en.text()).toContain('Try switching it off');
+  expect(en.text()).toContain('Works on this tablet · 6 December');
+  expect(en.named('mh-choice-group', 'The screen at night')!.options.map((o) => o.label)).toEqual(['Do not dim', 'Very faint', 'Off']);
+});
+
+test('on a house with cameras the flow cards include the one of the cameras', async () => {
+  const s = await open({ fully: true, tabletName: 'Tablet in de hal', cameras: true });
+  expect(s.text()).toContain('Kies hem in de kaarten “Toon een dashboard op een wandtablet”, “Maak een wandtablet wakker”, “Toon een bericht op een wandtablet” en “Toon een camera op een wandtablet”. De naam verander je in de instellingen van het appje op je Homey.');
+  const en = await open({ t: createTranslate('en'), fully: true, tabletName: 'Hall tablet', cameras: true });
+  expect(en.text()).toContain('Choose it in the cards ‘Show a dashboard on a wall tablet’, ‘Wake a wall tablet’, ‘Show a message on a wall tablet’ and ‘Show a camera on a wall tablet’. You change the name in the settings of the app on your Homey.');
 });
 
 test('without Fully Kiosk: one sentence on how the screen could be dimmed, and no choices for it', async () => {

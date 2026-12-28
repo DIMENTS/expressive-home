@@ -19,6 +19,17 @@ test('an alarm tile pins its colours, its icon, its texts and its decoration fro
   ]) expect(css).toMatch(rule);
 });
 
+test('a tile with attention pins its colours, its icon and its texts the same way', () => {
+  const css = cssOf(MhTileBase as unknown as { styles: unknown });
+  for (const rule of [
+    /:host\(\[state="warn"\]\) \.tile \{[^}]*background: var\(--tile-warn-bg\) !important[^}]*color: var\(--tile-warn-fg\) !important/,
+    /:host\(\[state="warn"\]\) \.icon \{[^}]*background: var\(--tile-icon-warn-bg\) !important[^}]*color: var\(--tile-icon-warn-fg\) !important/,
+    /:host\(\[state="warn"\]\) \.name, :host\(\[state="warn"\]\) \.state \{[^}]*color: var\(--tile-warn-fg\) !important/,
+    /:host\(\[state="warn"\]\) \.tile::before, :host\(\[state="warn"\]\) \.tile::after \{[^}]*content: none !important/,
+    /:host\(\[state="warn"\]\) \.tile \{[^}]*box-shadow: inset 0 0 0 var\(--tile-outline-width\) var\(--tile-outline\) !important[^}]*border: 0 none !important[^}]*padding: var\(--tile-pad\) !important/,
+  ]) expect(css).toMatch(rule);
+});
+
 test('an alarm chip and an alarm on the rest screen pin their colours too', () => {
   expect(cssOf(customElements.get('mh-chip') as unknown as { styles: unknown })).toMatch(/:host\(\[tone="alert"\]\)[^{]*\{[^}]*background: var\(--chip-alert-bg\) !important[^}]*color: var\(--chip-alert-fg\) !important/);
   expect(cssOf(customElements.get('mh-rest-screen') as unknown as { styles: unknown })).toMatch(/\.pill\.alarm \{[^}]*background: var\(--rest-alarm-bg\) !important[^}]*color: var\(--rest-alarm-fg\) !important/);

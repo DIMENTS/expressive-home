@@ -7,7 +7,7 @@ import { clampTarget, climateOf, targetStep } from '../../controls/climate';
 import { isGuarded } from '../../controls/danger';
 import { number as numberOf } from '../../controls/find';
 import { isButton } from '../../homey/buttons';
-import { missingFeatures, type Feature } from '../../homey/permissions';
+import { missingFeatures, missingWidgetRights, type Feature, type WidgetRight } from '../../homey/permissions';
 import type { CapabilityValue, Route } from '../../homey/types';
 import { resolveLanguage, type Language, type Translate } from '../../i18n/index';
 import { newLayoutId, type LayoutEdit } from '../../layout/edit';
@@ -30,6 +30,7 @@ import type { LooksDoc } from '../../theme/looks-doc';
 import type { ThemeFile } from '../../theme/look';
 import type { CssFrom } from '../../theme/looks-doc';
 import type { EnergyPeriod } from '../../widgets/energy';
+import { moodsFrom, type Mood } from '../../widgets/moods';
 
 export type ConnectIssue = 'none' | 'invalid-address' | 'ambiguous-address' | 'missing-key' | 'unreachable' | 'auth' | 'revoked';
 
@@ -42,10 +43,14 @@ export interface AppState extends LayoutState {
   /** Prefill for the connect screen: the Homey id or the local address, never the key. */
   savedAddress: string;
   route: Route | null; missing: Feature[];
+  /** The rights of widgets the key lacks: never part of `missing`, so never a reason for the review. */
+  missingWidgets: WidgetRight[];
   startUnreachable: boolean; restored: boolean;
   theme: ThemeSettings; softwareVersion: string | null;
   /** The device whose window is open. */
   openDeviceId: string | null;
+  /** The tile that opened the device window, when opened from a tile (used for camera quick actions). */
+  openTileId: string | null;
   /** The saved choice (null: follow the browser) and the language in use. */
   language: { choice: Language | null; active: Language };
   /** The own colour per section id; the hero's is under HERO_SECTION_ID. */
@@ -75,6 +80,8 @@ export interface ControllerDeps {
   browserLanguages: readonly string[];
   /** Whether this device may arrange the dashboards; without it, it may. */
   mayArrange?(): boolean;
+  /** Whether this device may view camera snapshots; without it, readDevices decides. */
+  canViewCameras?(): boolean;
   /** The app on the hub served this page. */
   served?: boolean;
   /** Where this device keeps its looks; without it, nothing is kept. */
@@ -170,8 +177,8 @@ export function createController(deps: ControllerDeps) {
     ...layouts.state(),
     look: looks.state(),
     phase: 'connecting', connectIssue: 'none', busy: false, waitingForPermission: false, review: null, savedAddress: '',
-    route: null, missing: [], startUnreachable: false, restored: false,
-    theme: config.theme, softwareVersion: null, openDeviceId: null,
+    route: null, missing: [], missingWidgets: [], startUnreachable: false, restored: false,
+    theme: config.theme, softwareVersion: null, openDeviceId: null, openTileId: null,
     language: { choice: config.language, active: resolveLanguage(config.language, deps.browserLanguages) },
     sectionSeeds: {}, startBoard: config.startBoard, wall: config.wall, hubId: null,
   };
@@ -196,8 +203,8 @@ export function createController(deps: ControllerDeps) {
   let early: Partial<Pick<AppConfig, 'theme' | 'language' | 'wall'>> | null = {};
   const listeners = new Set<() => void>();
 
-  /** The example hub is everyone's own; on a hub it is what the owner chose for this device. */
-  const mayArrange = (): boolean => isDemo || (deps.mayArrange?.() ?? true);
+  /** The example hub is everyone's own; on a hub it is what the owner chose for this device. Kiosk mode closes it on both. */
+  const mayArrange = (): boolean => !state.wall.kiosk && (isDemo || (deps.mayArrange?.() ?? true));
 
   const openHub = (): string | null => {
     if (state.phase === 'connect') return null;
@@ -311,8 +318,10 @@ export function createController(deps: ControllerDeps) {
         restoredTimer = deps.setTimeout(() => { restoredTimer = null; set({ restored: false }); }, RESTORED_MS);
       }
       set({ route: event.route, ...(regained ? { restored: true } : {}), ...(event.route === null ? { restored: false } : {}) });
+      // what reads history reads again: what it asked meanwhile got nothing
+      if (regained) history.back();
     } else if (event.type === 'scopes') {
-      set({ missing: missingFeatures(event.scopes) });
+      set({ missing: missingFeatures(event.scopes), missingWidgets: missingWidgetRights(event.scopes) });
     } else if (event.type === 'authError') {
       void revoke();
     } else if (event.type === 'localAddress' && !isDemo && config.connection.apiKey) {
@@ -334,7 +343,7 @@ export function createController(deps: ControllerDeps) {
     if (deps.served) looks.forgetHouse();
     retryTimer = clearTimer(retryTimer);
     config.connection = { ...config.connection, apiKey: null };
-    set({ phase: 'connect', connectIssue: 'revoked', review: null, busy: false, startUnreachable: false, route: null, openDeviceId: null });
+    set({ phase: 'connect', connectIssue: 'revoked', review: null, busy: false, startUnreachable: false, route: null, openDeviceId: null, openTileId: null });
     await save(true);
   }
 
@@ -379,7 +388,7 @@ export function createController(deps: ControllerDeps) {
     rebuildTimer = clearTimer(rebuildTimer);
     layouts.use(kind === 'demo' ? null : hubIdOf(next));
     set({
-      ...layouts.state(), missing: missingFeatures(snapshot.scopes),
+      ...layouts.state(), missing: missingFeatures(snapshot.scopes), missingWidgets: missingWidgetRights(snapshot.scopes),
       softwareVersion: snapshot.softwareVersion, route: store.getRoute() ?? state.route,
     });
     return true;
@@ -516,14 +525,14 @@ export function createController(deps: ControllerDeps) {
     generation += 1;
     retryTimer = clearTimer(retryTimer);
     dropClient();
-    set({ review: null, phase: 'connect', connectIssue: 'none', route: null, startUnreachable: false, openDeviceId: null });
+    set({ review: null, phase: 'connect', connectIssue: 'none', route: null, startUnreachable: false, openDeviceId: null, openTileId: null });
   }
 
   async function useOtherKey(): Promise<void> {
     generation += 1;
     retryTimer = clearTimer(retryTimer);
     dropClient();
-    set({ review: null, phase: 'connect', connectIssue: 'none', route: null, startUnreachable: false, openDeviceId: null });
+    set({ review: null, phase: 'connect', connectIssue: 'none', route: null, startUnreachable: false, openDeviceId: null, openTileId: null });
     await clearSavedConnection();
   }
 
@@ -533,13 +542,13 @@ export function createController(deps: ControllerDeps) {
     const demo = deps.createDemoClient(which, t.language);
     if (!(await open(demo, 'demo'))) return;
     isDemo = true;
-    set({ phase: 'demo', connectIssue: 'none', review: null, startUnreachable: false, openDeviceId: null });
+    set({ phase: 'demo', connectIssue: 'none', review: null, startUnreachable: false, openDeviceId: null, openTileId: null });
   }
 
   function leaveDemo(): void {
     generation += 1;
     dropClient();
-    set({ phase: 'connect', route: null, missing: [], openDeviceId: null });
+    set({ phase: 'connect', route: null, missing: [], missingWidgets: [], openDeviceId: null, openTileId: null });
   }
 
   /** "Nu proberen": at an unreachable start try again now; with the route gone open a fresh connection beside the old one. */
@@ -560,7 +569,7 @@ export function createController(deps: ControllerDeps) {
     generation += 1;
     retryTimer = clearTimer(retryTimer);
     dropClient();
-    set({ phase: 'connect', connectIssue: 'none', review: null, savedAddress: '', route: null, missing: [], startUnreachable: false, openDeviceId: null });
+    set({ phase: 'connect', connectIssue: 'none', review: null, savedAddress: '', route: null, missing: [], missingWidgets: [], startUnreachable: false, openDeviceId: null, openTileId: null });
     await clearSavedConnection();
   }
 
@@ -592,14 +601,15 @@ export function createController(deps: ControllerDeps) {
     looks.reload();
     looks.roleChanged();
     layouts.adopt(deps.served);
-    // the right to arrange can be gone
+    set({ wall: demoWall ?? config.wall });
+    // the right to arrange can be gone, or kiosk mode came
     if (!mayArrange()) layouts.setEditing(false);
-    set({ theme: config.theme, sectionSeeds: { ...config.sectionSeeds }, startBoard: config.startBoard, wall: demoWall ?? config.wall, ...layouts.state() });
+    set({ theme: config.theme, sectionSeeds: { ...config.sectionSeeds }, startBoard: config.startBoard, ...layouts.state() });
     if (!cleared || isDemo || (state.phase !== 'dashboard' && state.phase !== 'connecting')) return;
     generation += 1;
     retryTimer = clearTimer(retryTimer);
     dropClient();
-    set({ phase: 'connect', connectIssue: 'none', review: null, savedAddress: '', route: null, missing: [], startUnreachable: false, openDeviceId: null });
+    set({ phase: 'connect', connectIssue: 'none', review: null, savedAddress: '', route: null, missing: [], missingWidgets: [], startUnreachable: false, openDeviceId: null, openTileId: null });
   }
 
   /** A section's own colour, or null to follow the dashboard again; saved at once, like the theme. */
@@ -625,6 +635,8 @@ export function createController(deps: ControllerDeps) {
   /** What this device does as a wall tablet; the example hub keeps nothing of it. */
   function setWall(wall: WallSettings): void {
     set({ wall });
+    // kiosk mode ends editing
+    if (wall.kiosk && state.editing) layouts.setEditing(false);
     if (isDemo) {
       demoWall = wall;
       return;
@@ -656,6 +668,9 @@ export function createController(deps: ControllerDeps) {
       demo: state.phase === 'demo',
       canArrange: mayArrange(),
       served: deps.served ?? false,
+      cameras: deps.canViewCameras ? deps.canViewCameras() : !state.missing.includes('readDevices'),
+      missingWidgets: state.missingWidgets,
+      kiosk: state.wall.kiosk,
     };
   }
 
@@ -850,9 +865,9 @@ export function createController(deps: ControllerDeps) {
         return false;
       }
     },
-    openDevice(deviceId) {
+    openDevice(deviceId, tileId) {
       // the window also opens without a route: it then shows the last known values, without controls
-      set({ openDeviceId: deviceId });
+      set({ openDeviceId: deviceId, openTileId: tileId ?? null });
     },
   };
 
@@ -863,7 +878,7 @@ export function createController(deps: ControllerDeps) {
   });
 
   /** The hub that is open now, for something to ask it; throws without one (not now), or 404 when it has no such thing. */
-  const asked = <K extends 'readWeather' | 'readEnergy' | 'readCalendar'>(kind: K): NonNullable<HomeyClient[K]> => {
+  const asked = <K extends 'readWeather' | 'readEnergy' | 'readCalendar' | 'readMoods' | 'readVariables' | 'readPeople' | 'readTimeline' | 'readTimelineOwners'>(kind: K): NonNullable<HomeyClient[K]> => {
     const open = state.route === null ? null : client;
     if (!open) throw new Error('No hub now');
     const read = open[kind];
@@ -873,18 +888,87 @@ export function createController(deps: ControllerDeps) {
 
   return {
     history,
+    /** Reads a camera snapshot through the connected API client; throws when offline or unsupported. */
+    async readCameraImage(
+      deviceId: string,
+      imageId: string,
+      options?: { fresh?: boolean; priority?: 'normal' | 'high'; signal?: AbortSignal },
+    ) {
+      const open = state.route === null ? null : client;
+      if (!open) throw new Error('No hub now');
+      if (!open.readCameraImage) throw Object.assign(new Error('Camera images unavailable'), { statusCode: 404 });
+      return open.readCameraImage(deviceId, imageId, options);
+    },
     /** The weather of the hub that is open. */
     readWeather: async (): Promise<unknown> => asked('readWeather')(),
     /** The calendars the app on the hub reads; a 404 where there is no app (away from home). */
     readCalendar: async (): Promise<unknown> => asked('readCalendar')(),
+    /** The moods, the variables of Logic, who is home, the timeline and who sends to it, of the hub that is open. */
+    readMoods: async (): Promise<unknown> => asked('readMoods')(),
+    readVariables: async (): Promise<unknown> => asked('readVariables')(),
+    readPeople: async (): Promise<unknown> => asked('readPeople')(),
+    readTimeline: async (): Promise<unknown> => asked('readTimeline')(),
+    readTimelineOwners: async (): Promise<unknown> => asked('readTimelineOwners')(),
+    /**
+     * One mood afresh, as it is now: undefined where the hub that is open cannot read one (the app on the hub then looks
+     * itself), null when it could not be read now.
+     */
+    async readMood(id: string): Promise<Mood | null | undefined> {
+      const open = state.route === null ? null : client;
+      if (!open?.readMood) return undefined;
+      try {
+        let raw: unknown = null;
+        await withTimeout(open.readMood(id).then((got) => { raw = got; }));
+        return moodsFrom([raw])[0] ?? null;
+      } catch {
+        return null;
+      }
+    },
+    /** Sets a mood; `confirmed` after holding or a yes. 'confirm': the app on the hub wants that question first. */
+    async setMood(id: string, confirmed: boolean): Promise<'set' | 'confirm' | 'failed'> {
+      const open = state.route === null ? null : client;
+      if (!open?.setMood) {
+        deps.notify({ text: t('notify.offline'), icon: 'cloud_off' });
+        return 'failed';
+      }
+      try {
+        await withTimeout(open.setMood(id, confirmed));
+        return 'set';
+      } catch (error) {
+        const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
+        const code = typeof statusCode === 'number' ? statusCode : status;
+        if (code === 409) return 'confirm';
+        // the page of the app on the hub has no key: there the app may not
+        deps.notify(code === 401 || code === 403 ? { text: t(deps.served ? 'moodWidget.appMayNotSet' : 'moodWidget.noSetRight'), icon: 'lock' } : { text: t('moodWidget.failed'), icon: 'error', tone: 'error' });
+        return 'failed';
+      }
+    },
+    /** Changes a variable of Logic on the hub that is open; what goes wrong is told. True once the hub has it. */
+    async setVariable(id: string, value: boolean | number): Promise<boolean> {
+      const open = state.route === null ? null : client;
+      if (!open?.setVariable) {
+        deps.notify({ text: t('notify.offline'), icon: 'cloud_off' });
+        return false;
+      }
+      try {
+        await withTimeout(open.setVariable(id, value));
+        return true;
+      } catch (error) {
+        const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
+        const code = typeof statusCode === 'number' ? statusCode : status;
+        deps.notify(code === 401 || code === 403 ? { text: t(deps.served ? 'logicWidget.appMayNotChange' : 'logicWidget.noChangeRight'), icon: 'lock' } : { text: t('logicWidget.failed'), icon: 'error', tone: 'error' });
+        return false;
+      }
+    },
     /** A report of Homey Energy of the hub that is open; the days are those of this device's time zone (the app on the hub uses its own). */
     readEnergy: async (period: EnergyPeriod): Promise<unknown> => asked('readEnergy')(period, Intl.DateTimeFormat().resolvedOptions().timeZone),
     getState: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     /** The hub that is open, or 'demo'; null on the connect screen. */
     hubId: (): string | null => openHub(),
-    closeDevice: () => set({ openDeviceId: null }),
+    closeDevice: () => set({ openDeviceId: null, openTileId: null }),
     openBoard: (id: string) => layouts.openBoard(id),
+    canOpen: (id: string): boolean => layouts.canOpen(id),
     /** The automatic Overzicht per kind of device or per room, and whether the screen with the rooms is there: for every device on this hub. */
     setGrouping: (grouping: Grouping) => { if (mayArrange()) layouts.setGrouping(grouping); },
     setRooms: (shown: boolean) => { if (mayArrange()) layouts.setRooms(shown); },

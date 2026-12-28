@@ -43,6 +43,15 @@ test('a board with one empty column puts everything in one column as in 1B', () 
   expect(shownColumns(own, true)).toEqual({ left: [], right: own.right });
 });
 
+test('a column of only hidden sections is empty: the right one moves left, and the hidden ones stay in it, hidden', () => {
+  const own = boardFromLayout(board('d-1', [ownSection('own:a'), ownSection('own:b', [], { column: 'right' }), ownSection('own:c', [], { column: 'right' })]), hub(), 'nl');
+  const hidden = (id: string): boolean => id === 'own:a';
+  expect([ids(shownColumns(own, false, hidden).left), ids(shownColumns(own, false, hidden).right)]).toEqual([['own:b', 'own:c', 'own:a'], []]);
+  expect([ids(shownColumns(own, false, (id) => id === 'own:b').left), ids(shownColumns(own, false, (id) => id === 'own:b').right)]).toEqual([['own:a'], ['own:b', 'own:c']]);
+  // while editing everything stands where it is
+  expect([ids(shownColumns(own, true, hidden).left), ids(shownColumns(own, true, hidden).right)]).toEqual([['own:a'], ['own:b', 'own:c']]);
+});
+
 test('a hero with nothing to show takes no place outside the edit mode', () => {
   const view = boardFromLayout(board('d-1', [heroSection('hero:d-1'), ownSection('own:a', [], { column: 'right' })]), hub(dimLamp), 'nl');
   expect(ids(shownColumns(view, false).left)).toEqual(['own:a']);
@@ -76,6 +85,23 @@ test('an own name and icon reach the tile spec and the section', () => {
   const view = boardFromLayout(board('d-1', [ownSection('own:a', [sensorTile('t-1', 's1', 'measure_temperature', { label: 'Binnen', icon: 'cabin' })], { name: 'Buiten', icon: 'park' })]), hub(climate), 'nl');
   expect(section(view, 'own:a')).toMatchObject({ name: 'Buiten', icon: 'park', kind: 'own' });
   expect(section(view, 'own:a').tiles[0]).toMatchObject({ label: 'Binnen', icon: 'cabin' });
+});
+
+test('conditions, an own tap and limits reach the tile spec, and conditions the section', () => {
+  const show = [{ value: ref('s1', 'measure_temperature'), above: 18 }];
+  const flows = [{ id: 'f1', name: 'Uit', kind: 'flow', startable: true } as const];
+  const view = boardFromLayout(board('d-1', [ownSection('own:a', [
+    sensorTile('t-1', 's1', 'measure_temperature', { show, tap: { do: 'rooms' }, limits: { measure_temperature: { warn: { above: 25 } } } }),
+    { ...flowTile('t-2', 'f1'), show },
+    tileLayout({ kind: 'widget', id: 't-3', size: 'single', widget: 'clock', settings: {} }, { show }),
+    sensorTile('t-4', 's1', 'measure_humidity'),
+  ], { show })]), snapshot([climate], { flows: [...flows], scopes: ['homey'] }), 'nl');
+  const [sensor, flow, widget, plain] = section(view, 'own:a').tiles;
+  expect(sensor).toMatchObject({ show, tap: { do: 'rooms' }, limits: { measure_temperature: { warn: { above: 25 } } } });
+  expect(flow).toMatchObject({ show });
+  expect(widget).toMatchObject({ show });
+  expect(['show', 'tap', 'limits'].filter((key) => Object.hasOwn(plain!, key))).toEqual([]);
+  expect(section(view, 'own:a').show).toEqual(show);
 });
 
 test('an own section without a name is called "Nieuwe sectie"', () => {

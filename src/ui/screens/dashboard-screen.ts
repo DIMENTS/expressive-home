@@ -2,10 +2,11 @@ import type { HeroChart } from '../../layout/types';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { rustigExpressive } from '../../theme/rustig-expressive';
 import { repeat } from 'lit/directives/repeat.js';
-import { sectionId, type Section, type SectionKind, type TileSpec } from '../../dashboard/types';
+import { sectionId, type Section, type SectionKind, type SectionSpan, type TileCols, type TileSpec } from '../../dashboard/types';
 import { widgetName } from '../../widgets/catalog';
+import { ownWidgetId } from '../../widgets/widget-ref';
 import { isButton } from '../../homey/buttons';
-import { shownColumns, type Block, type BoardView } from '../../layout/board';
+import { shownBlocks, shownColumns, type Block, type BoardView } from '../../layout/board';
 import type { LayoutEdit } from '../../layout/edit';
 import type { GoneItem, NewItem } from '../../layout/reconcile';
 import { OVERVIEW_ID, type Column, roomBoardId, ROOMS_ID } from '../../layout/types';
@@ -13,10 +14,11 @@ import type { Room } from '../../rooms/rooms';
 import type { Mode, ShownDensity } from '../../theme/types';
 import { ALARM_DANGER } from '../../recognition/table';
 import type { UiContext } from '../app/context';
-import { COLUMNS_MIN_PX, PHONE_MAX_PX } from '../breakpoints';
+import { COLUMNS_MIN_PX, GRID_2_MIN_PX, GRID_3_MIN_PX, GRID_4_MIN_PX, PHONE_MAX_PX } from '../breakpoints';
 import { RUSTIG_STYLE, applySectionTheme } from '../apply-theme';
 import type { Style } from '../../theme/styles';
-import { headerChips } from '../model/header-view';
+import { headerChips, type HeaderChip } from '../model/header-view';
+import { limitNotes } from '../../smart/past';
 import { sectionTitle, shownSectionIcon } from '../model/layout';
 import type { Slot } from '../model/drop';
 import { flowView, tileView } from '../model/tile-view';
@@ -24,8 +26,9 @@ import { pixels } from '../pixels';
 import { attachDrag, type DragHost, type DropResult } from '../parts/drag';
 import type { IconName } from '../icons/icons';
 import { sharedStyles } from '../parts/shared-styles';
-import { createTile } from '../tiles/registry';
+import { createTile, tileTag } from '../tiles/registry';
 import type { DimDetail } from '../tiles/light-tile';
+import type { TileResizeDetail } from '../tiles/tile-base';
 import type { MenuGroup } from '../parts/menu';
 import { addSlotStyles } from './add-slot';
 import { moveToGroups, tileMenuGroups, type SectionAction, type SectionPlace } from './edit-menus';
@@ -34,6 +37,7 @@ import type { RailBoard } from './rail';
 import type { DropPlace, MhSection, TileHost } from './section';
 import '../parts/banner';
 import '../parts/button';
+import '../parts/chip';
 import '../parts/dimmer';
 import '../parts/empty-state';
 import '../parts/menu';
@@ -53,7 +57,7 @@ import './room-card';
 import './rooms-screen';
 import './section';
 import './skeleton';
-import { HEADER_PARTS, HERO_PARTS, NAV_PARTS, RAIL_PARTS, SECTION_PARTS } from '../part-names';
+import { HEADER_PARTS, HERO_PARTS, NAV_PARTS, RAIL_PARTS, SECTION_PARTS, TILE_PARTS } from '../part-names';
 
 /** How long a dimmer takes to shrink back to its tile (motion-effects). */
 export const DIM_CLOSE_MS = 200;
@@ -230,8 +234,13 @@ export class MhDashboard extends LitElement {
     :host([arriving]) .col > * { animation: arrive var(--motion-spatial) both; animation-delay: calc(var(--i, 0) * var(--onboarding-stagger)); }
     @keyframes arrive { from { opacity: 0; transform: translateY(var(--onboarding-rise)) scale(var(--onboarding-arrive-scale)); } }
     .app { display: grid; grid-template-columns: var(--rail-width) minmax(0, 1fr); max-width: var(--page-max-width); margin: 0 auto; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+    .app.wide-page { max-width: var(--page-wide-max-width); }
+    /* a tablet in kiosk mode is touched, not read from */
+    .app.kiosk { user-select: none; -webkit-user-select: none; }
     main { padding: var(--page-pad) var(--page-pad) calc(var(--space-40) + var(--space-32)) var(--space-8); min-width: 0; outline: none; position: relative; }
-    .col > .placeholder { border-radius: var(--section-radius); }
+    .app.panel > main { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: var(--page-pad); }
+    .col > .placeholder, .flow-grid > .placeholder { border-radius: var(--section-radius); }
+    .flow-grid > .placeholder { min-height: var(--edit-bar-height); }
     :host([dragging]) { cursor: grabbing; user-select: none; }
     .lifted {
       position: fixed; z-index: var(--layer-drag); left: var(--_left); top: var(--_top); width: var(--_width); height: var(--_height); pointer-events: none;
@@ -248,17 +257,36 @@ export class MhDashboard extends LitElement {
     .menu-anchor { position: absolute; top: var(--_top); right: var(--_right); z-index: var(--layer-menu); margin-top: var(--space-4); }
     mh-banner { margin-bottom: var(--space-20); }
     .cols { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--section-gap); align-items: start; }
-    :host([editing]) .cols { user-select: none; }
+    :host([editing]) .cols, :host([editing]) .flow-grid { user-select: none; }
     @media (width < ${COLUMNS_MIN_PX}px) {
       .cols { grid-template-columns: minmax(0, 1fr); }
       :host(:not([dragging])) .col.empty { display: none; }
     }
     @media (width < ${PHONE_MAX_PX}px) {
       .app { grid-template-columns: minmax(0, 1fr); }
-      main { padding: max(var(--page-pad), env(safe-area-inset-top)) var(--page-pad) calc(var(--nav-bar-height) + env(safe-area-inset-bottom) + var(--space-24)); }
+      main, .app.panel > main { padding: max(var(--page-pad), env(safe-area-inset-top)) var(--page-pad) calc(var(--nav-bar-height) + env(safe-area-inset-bottom) + var(--space-24)); }
     }
     .col { display: grid; align-content: start; gap: var(--section-gap); min-width: 0; }
-    .col > .add-slot { min-height: var(--edit-bar-height); border-radius: var(--section-radius); }
+    .col > .add-slot, .flow-grid > .add-slot { min-height: var(--edit-bar-height); border-radius: var(--section-radius); }
+    .flow-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); align-items: start; }
+    .flow-grid > * { min-width: 0; }
+    .flow-grid > [data-span="full"], .flow-grid > .add-slot { grid-column: 1 / -1; }
+    @media (width >= ${GRID_2_MIN_PX}px) {
+      .flow-grid:is([data-columns="2"], [data-columns="3"], [data-columns="4"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .flow-grid > :is([data-span="2"], [data-span="3"]) { grid-column: 1 / -1; }
+    }
+    @media (width >= ${GRID_3_MIN_PX}px) {
+      .flow-grid:is([data-columns="3"], [data-columns="4"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .flow-grid:is([data-columns="3"], [data-columns="4"]) > [data-span="2"] { grid-column: span 2; }
+    }
+    @media (width >= ${GRID_4_MIN_PX}px) {
+      .flow-grid[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .flow-grid[data-columns="4"] > [data-span="3"] { grid-column: span 3; }
+    }
+    .panel-alarms { display: flex; flex-wrap: wrap; gap: var(--space-8); margin: 0 0 var(--space-16); }
+    .panel-bar { display: flex; flex-wrap: wrap; gap: var(--space-8); justify-content: flex-end; margin: 0 0 var(--space-12); }
+    .panel-stage { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .panel-stage > * { flex: 1; min-height: 0; }
   `];
 
   override connectedCallback(): void {
@@ -288,7 +316,8 @@ export class MhDashboard extends LitElement {
     const watched = this.ctx.store.getDevices()
       .filter((d) => d.capabilityOrder.some((id) => ALARM_DANGER.includes(d.capabilities[id]?.baseId ?? '')))
       .map((d) => this.ctx.store.subscribeDevice(d.id, redraw));
-    this.listening = [this.ctx.store.subscribeStructure(() => { this.listen(); redraw(); }), ...watched];
+    // a section hidden by its conditions takes no column
+    this.listening = [this.ctx.store.subscribeStructure(() => { this.listen(); redraw(); }), ...watched, ...(this.ctx.smart ? [this.ctx.smart.subscribe(redraw)] : [])];
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -380,9 +409,21 @@ export class MhDashboard extends LitElement {
     this.tiles.get(id)?.scrollIntoView?.({ block: 'nearest' });
   }
 
-  /** Dragging works only in the edit mode, on a board that is shown. */
+  private get isFlowGrid(): boolean {
+    return this.board?.arrangement?.kind === 'grid';
+  }
+
+  private get isPanel(): boolean {
+    return this.board?.arrangement?.kind === 'panel';
+  }
+
+  private allBlocks(): Block[] {
+    return !this.board ? [] : this.board.blocks ?? [...this.board.left, ...this.board.right];
+  }
+
+  /** Dragging works only in the edit mode, on a non-panel board that is shown. */
   private attachDrag(): void {
-    const wanted = this.editing && this.phase === 'ready' && this.board !== null;
+    const wanted = this.editing && this.phase === 'ready' && this.board !== null && !this.isPanel;
     if (!wanted) this.endDrag();
     const main = this.shadowRoot?.querySelector<HTMLElement>('main');
     if (wanted && !this.stopDrag && main) this.stopDrag = attachDrag(main, this.dragHost, (result) => this.onDrop(result));
@@ -400,12 +441,17 @@ export class MhDashboard extends LitElement {
         const { left, top, width, height } = element.getBoundingClientRect();
         return { id, left: left + window.scrollX, top: top + window.scrollY, width, height };
       };
-      const columns = [...(this.shadowRoot?.querySelectorAll<HTMLElement>('.col') ?? [])].map((col) => ({
+      const grid = this.shadowRoot?.querySelector<HTMLElement>('.flow-grid');
+      const flowGrid = grid ? {
+        rect: slotOf('flow-grid', grid),
+        sections: [...grid.children].flatMap((child) => (child instanceof HTMLElement && child.dataset['sectionId'] !== undefined ? [slotOf(child.dataset['sectionId'], child)] : [])),
+      } : undefined;
+      const columns = flowGrid ? [] : [...(this.shadowRoot?.querySelectorAll<HTMLElement>('.col') ?? [])].map((col) => ({
         column: col.dataset['column'] as Column, rect: slotOf(col.dataset['column'] ?? '', col),
         sections: [...col.children].flatMap((child) => (child instanceof HTMLElement && child.dataset['sectionId'] !== undefined ? [slotOf(child.dataset['sectionId'], child)] : [])),
       }));
       const sections = [...this.sections].filter(([, element]) => element.isConnected).map(([id, element]) => ({ id, rect: slotOf(id, element), tiles: element.tileSlots() }));
-      return { sections, columns };
+      return { sections, columns, ...(flowGrid ? { flowGrid } : {}) };
     },
     preview: (target) => {
       this.drag = this.drag && target ? { ...this.drag, target } : null;
@@ -454,17 +500,24 @@ export class MhDashboard extends LitElement {
     if (!this.board) return;
     const dashboardId = this.board.id;
     // where it already was: nothing changes, so there is nothing to say either
-    const found = result.kind === 'tile' ? this.findTile(result.tileId) : null;
-    if (result.kind === 'tile' && found?.section.id === result.toSectionId && found.index === result.index) return;
-    const place = result.kind === 'section' ? this.placeOf(result.sectionId) : null;
-    if (result.kind === 'section' && place?.column === result.column && place.index === result.index) return;
     if (result.kind === 'tile') {
+      const found = this.findTile(result.tileId);
+      if (found?.section.id === result.toSectionId && found.index === result.index) return;
       this.moved = { kind: 'tile', id: result.tileId, focus: false };
       this.edit({ type: 'move-tile', dashboardId, tileId: result.tileId, toSectionId: result.toSectionId, index: result.index });
-    } else {
-      this.moved = { kind: 'section', id: result.sectionId, focus: false };
-      this.edit({ type: 'move-section', dashboardId, sectionId: result.sectionId, column: result.column, index: result.index });
+      return;
     }
+    if (result.kind === 'section-flow') {
+      const place = this.placeOf(result.sectionId);
+      if (place?.index === result.index) return;
+      this.moved = { kind: 'section', id: result.sectionId, focus: false };
+      this.edit({ type: 'reorder-section', dashboardId, sectionId: result.sectionId, index: result.index });
+      return;
+    }
+    const place = this.placeOf(result.sectionId);
+    if (place?.column === result.column && place.index === result.index) return;
+    this.moved = { kind: 'section', id: result.sectionId, focus: false };
+    this.edit({ type: 'move-section', dashboardId, sectionId: result.sectionId, column: result.column, index: result.index });
   }
 
   /** The empty place in a section, while a tile would land there. */
@@ -472,7 +525,12 @@ export class MhDashboard extends LitElement {
     const { drag } = this;
     if (drag?.target?.kind !== 'tile' || drag.target.toSectionId !== sectionId) return null;
     const spec = this.findTile(drag.id)?.spec;
-    return { index: drag.target.index, wide: spec?.size === 'wide', flow: spec?.kind === 'flow', height: drag.height };
+    return {
+      index: drag.target.index, wide: spec?.size === 'wide', flow: spec?.kind === 'flow',
+      ...(spec?.cols === undefined ? {} : { cols: spec.cols }),
+      ...(spec?.rows === undefined ? {} : { rows: spec.rows }),
+      height: drag.height,
+    };
   }
 
   /** The menu of a tile hangs under it, aligned to its right edge; the place goes in through the CSSOM. */
@@ -485,9 +543,9 @@ export class MhDashboard extends LitElement {
     anchor.style.setProperty('--_right', pixels(main.right - tile.right));
   }
 
-  /** Every section on the board, in both columns. */
+  /** Every section on the board, in display order. */
   private allSections(): Section[] {
-    return this.board ? [...this.board.left, ...this.board.right].flatMap((b) => (b.type === 'section' ? [b.section] : [])) : [];
+    return this.allBlocks().flatMap((b) => (b.type === 'section' ? [b.section] : []));
   }
 
   private findTile(tileId: string): { spec: TileSpec; section: Section; index: number } | null {
@@ -505,9 +563,16 @@ export class MhDashboard extends LitElement {
     return tileView(spec, store.getDevice(spec.deviceId), t).name;
   }
 
-  /** Where a section or hero stands in the columns as they are shown. */
-  private placeOf(id: string): { column: Column; index: number; count: number; title: string } | null {
+  /** Where a section or hero stands in the columns or flowing grid as they are shown. */
+  private placeOf(id: string): { column: Column; index: number; count: number; title: string; flow?: boolean } | null {
     if (!this.board) return null;
+    if (this.isFlowGrid) {
+      const blocks = this.allBlocks();
+      const index = blocks.findIndex((b) => (b.type === 'hero' ? b.id : b.section.id) === id);
+      const block = blocks[index];
+      if (!block) return null;
+      return { column: 'left', index, count: blocks.length, title: block.type === 'section' ? sectionTitle(block.section, this.ctx.t) : this.ctx.t('hero.title'), flow: true };
+    }
     for (const column of ['left', 'right'] as const) {
       const blocks = this.board[column];
       const index = blocks.findIndex((b) => (b.type === 'hero' ? b.id : b.section.id) === id);
@@ -524,7 +589,9 @@ export class MhDashboard extends LitElement {
     if (moved.kind === 'section') {
       const place = this.placeOf(moved.id);
       if (!place) return;
-      this.announcement = t('edit.moved', { name: place.title, index: place.index + 1, count: place.count, section: t(`edit.column.${place.column}`) });
+      this.announcement = place.flow
+        ? t('edit.section.movedFlow', { name: place.title, index: place.index + 1, count: place.count })
+        : t('edit.moved', { name: place.title, index: place.index + 1, count: place.count, section: t(`edit.column.${place.column}`) });
       if (!moved.focus) return;
       const element = this.sections.get(moved.id) ?? this.heroes.get(moved.id);
       await element?.updateComplete;
@@ -568,12 +635,12 @@ export class MhDashboard extends LitElement {
   /** The focus after a section was taken away: the menu of the one that stands there now, or the last of the column. */
   async focusSectionAt(column: Column, index: number): Promise<void> {
     await this.updateComplete;
-    const blocks = this.board?.[column] ?? [];
+    const blocks = this.isFlowGrid ? this.allBlocks() : (this.board?.[column] ?? []);
     const block = blocks[Math.min(index, blocks.length - 1)];
     const element = block ? (block.type === 'hero' ? this.heroes.get(block.id) : this.sections.get(block.section.id)) : undefined;
     await element?.updateComplete;
     if (element) element.focusMenu();
-    else this.shadowRoot?.querySelector<HTMLElement>(`.col[data-column="${column}"] .add-slot, mh-empty-state mh-button`)?.focus();
+    else this.shadowRoot?.querySelector<HTMLElement>(this.isFlowGrid ? '.flow-grid > .add-slot, mh-empty-state mh-button' : `.col[data-column="${column}"] .add-slot, mh-empty-state mh-button`)?.focus();
   }
 
   private edit(edit: LayoutEdit): void {
@@ -582,7 +649,7 @@ export class MhDashboard extends LitElement {
 
   private onTileMenu(event: CustomEvent<{ tileId: string }>): void {
     event.stopPropagation();
-    if (!this.editing) return;
+    if (!this.editing || this.isPanel) return;
     this.tileMenu = this.tileMenu?.tileId === event.detail.tileId ? null : { tileId: event.detail.tileId, to: false };
   }
 
@@ -609,11 +676,27 @@ export class MhDashboard extends LitElement {
     const stays = group === 'section' && id === section.id && index === section.tiles.length - 1;
     void this.closeTileMenu(group === 'size' || stays);
     if (stays) return;
-    if (group === 'tile') this.emit('open-tile', { tileId: spec.id });
-    else if (group === 'size') this.edit({ type: 'set-tile', dashboardId, tileId: spec.id, patch: { size: id === 'wide' ? 'wide' : 'single' } });
+    if (group === 'tile' && id === 'show') this.emit('open-show', { kind: 'tile', id: spec.id });
+    else if (group === 'tile') this.emit('open-tile', { tileId: spec.id });
+    else if (group === 'size') {
+      const patch = id === 'cols:auto' ? { cols: null }
+        : id.startsWith('cols:') ? { cols: Number(id.slice(5)) as TileCols }
+          : { size: (id === 'wide' ? 'wide' : 'single') as 'wide' | 'single' };
+      this.edit({ type: 'set-tile', dashboardId, tileId: spec.id, patch });
+    }
     else if (group === 'move') move(section.id, id === 'forward' ? index - 1 : index + 1);
     else if (group === 'section') move(id, this.allSections().find((s) => s.id === id)?.tiles.filter((other) => other.id !== spec.id).length ?? 0);
     else if (group === 'remove') this.edit({ type: 'remove-tile', dashboardId, tileId: spec.id });
+  }
+
+  private onTileResize(event: CustomEvent<TileResizeDetail>): void {
+    event.stopPropagation();
+    if (!this.board) return;
+    const { tileId, cols, rows, keepRows } = event.detail;
+    const found = this.findTile(tileId);
+    this.edit({ type: 'set-tile', dashboardId: this.board.id, tileId, patch: keepRows ? { cols } : { cols, rows } });
+    const name = found ? this.tileName(found.spec) : '';
+    this.announce(this.ctx.t('edit.tile.resized', { name, cols, rows }));
   }
 
   private onSectionAction(event: CustomEvent<{ sectionId: string; action: SectionAction }>): void {
@@ -621,17 +704,35 @@ export class MhDashboard extends LitElement {
     const { sectionId, action } = event.detail;
     const place = this.placeOf(sectionId);
     if (!place || !this.board) return;
+    const dashboardId = this.board.id;
     const move = (column: Column, index: number): void => {
       this.moved = { kind: 'section', id: sectionId, focus: true };
-      this.edit({ type: 'move-section', dashboardId: this.board!.id, sectionId, column, index });
+      if (place.flow) this.edit({ type: 'reorder-section', dashboardId, sectionId, index });
+      else this.edit({ type: 'move-section', dashboardId, sectionId, column, index });
     };
     switch (action) {
       case 'rename': this.emit('open-section-dialog', { sectionId, column: place.column }); return;
+      case 'show': this.emit('open-show', { kind: 'section', id: sectionId }); return;
       case 'settings': this.emit('open-hero', { sectionId }); return;
       case 'remove': this.emit('remove-section', { sectionId }); return;
       case 'up': move(place.column, place.index - 1); return;
       case 'down': move(place.column, place.index + 1); return;
       case 'other': move(place.column === 'left' ? 'right' : 'left', place.index); return;
+      case 'span:1': case 'span:2': case 'span:3': case 'span:full': {
+        const span: SectionSpan = action === 'span:full' ? 'full' : Number(action.slice(5)) as SectionSpan;
+        this.edit({ type: 'set-section-display', dashboardId, sectionId, span });
+        return;
+      }
+      case 'toggle-frame': {
+        const section = this.allSections().find((s) => s.id === sectionId);
+        this.edit({ type: 'set-section-display', dashboardId, sectionId, frame: section?.frame === false });
+        return;
+      }
+      case 'toggle-heading': {
+        const section = this.allSections().find((s) => s.id === sectionId);
+        this.edit({ type: 'set-section-display', dashboardId, sectionId, heading: section?.heading === false });
+        return;
+      }
     }
   }
 
@@ -665,7 +766,8 @@ export class MhDashboard extends LitElement {
   private renderDim() {
     const { dim } = this;
     if (!dim) return nothing;
-    const section = this.findTile(dim.tileId)?.section.id;
+    const section = this.findTile(dim.tileId)?.section.id
+      ?? (this.board?.panel?.tile?.id === dim.tileId ? (this.board.panel.sectionId ?? undefined) : undefined);
     return html`<mh-dimmer .box=${dim.box} .from=${dim.from} .level=${dim.level} .percent=${dim.percent} name=${dim.name} icon=${dim.icon} .seed=${(section === undefined ? undefined : this.sectionSeeds[section]) ?? null} mode=${this.mode} .look=${this.look} ?closing=${dim.closing}></mh-dimmer>`;
   }
 
@@ -685,7 +787,7 @@ export class MhDashboard extends LitElement {
   }
 
   private renderNews() {
-    if (this.editing || !this.mayArrange || this.phase !== 'ready' || this.board?.id !== OVERVIEW_ID || this.news.length + this.gone.length === 0) return nothing;
+    if (this.editing || !this.mayArrange || this.phase !== 'ready' || this.board?.id !== OVERVIEW_ID || this.isPanel || this.news.length + this.gone.length === 0) return nothing;
     return html`<mh-news-card .t=${this.ctx.t} .news=${this.news} .gone=${this.gone} .sections=${this.placeOptions()} .sectionName=${this.sectionNameOf} .boardName=${this.nameOfBoard}></mh-news-card>`;
   }
 
@@ -704,11 +806,15 @@ export class MhDashboard extends LitElement {
 
   /** Lets go of the elements of sections, heroes and tiles that are not on the board any more. */
   private forgetGone(): void {
-    const blocks = this.board ? [...this.board.left, ...this.board.right] : [];
+    const blocks = this.allBlocks();
     const keep = (map: Map<string, unknown>, ids: string[]): void => { for (const id of [...map.keys()]) if (!ids.includes(id)) map.delete(id); };
     keep(this.sections, blocks.flatMap((b) => (b.type === 'section' ? [b.section.id] : [])));
     keep(this.heroes, blocks.flatMap((b) => (b.type === 'hero' ? [b.id] : [])));
-    keep(this.tiles, blocks.flatMap((b) => (b.type === 'section' ? b.section.tiles.map((spec) => spec.id) : [])));
+    const tileIds = [
+      ...blocks.flatMap((b) => (b.type === 'section' ? b.section.tiles.map((spec) => spec.id) : [])),
+      ...(this.board?.panel?.tile ? [this.board.panel.tile.id] : []),
+    ];
+    keep(this.tiles, tileIds);
   }
 
   /** Puts the focus at the start of the content, as when a screen opens; the next Tab reaches the first control. */
@@ -726,7 +832,7 @@ export class MhDashboard extends LitElement {
     this.shadowRoot?.querySelector<HTMLElement>('main')?.focus({ preventScroll: true });
   }
 
-  private emit(type: 'retry' | 'reload' | 'change-connection' | 'toggle-edit' | 'add-hero' | 'open-section-dialog' | 'open-tile' | 'open-hero' | 'remove-section', detail?: unknown): void {
+  private emit(type: 'retry' | 'reload' | 'change-connection' | 'toggle-edit' | 'add-hero' | 'open-section-dialog' | 'open-tile' | 'open-hero' | 'open-show' | 'remove-section' | 'open-panel-pick', detail?: unknown): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
@@ -765,23 +871,25 @@ export class MhDashboard extends LitElement {
       const hero = this.heroes.get(id) ?? document.createElement('mh-hero');
       hero.setAttribute('exportparts', HERO_PARTS);
       this.heroes.set(id, hero);
-      this.mark(hero, id);
+      this.mark(hero, id, place.flow?.span);
       return Object.assign(hero, common, { hero: block.hero, sectionId: id, chart: this.heroChart, sizing: this.shownSizing });
     }
     const section = this.sections.get(id) ?? document.createElement('mh-section');
     section.setAttribute('exportparts', SECTION_PARTS);
     this.sections.set(id, section);
     const note = this.flowNote(block.section.tiles);
-    this.mark(section, id);
+    this.mark(section, id, place.flow?.span);
     const dragged = this.drag?.kind === 'tile' ? this.drag.id : null;
     return Object.assign(section, common, {
       section: block.section, fixed: this.room !== null, sizing: this.shownSizing, density: this.density, note, tileStore: this.tiles, dropAt: this.dropPlaceIn(id), dragged, freshTiles: this.freshTiles,
     });
   }
 
-  /** Says which block an element is, for the dragging, and hides the one that is dragged. */
-  private mark(element: HTMLElement, id: string): void {
+  /** Says which block an element is, for dragging and span styling, and hides the one that is dragged. */
+  private mark(element: HTMLElement, id: string, span?: SectionSpan): void {
     element.dataset['sectionId'] = id;
+    if (span !== undefined) element.dataset['span'] = String(span);
+    else element.removeAttribute('data-span');
     element.toggleAttribute('data-dragged', this.drag?.kind === 'section' && this.drag.id === id);
   }
 
@@ -795,10 +903,105 @@ export class MhDashboard extends LitElement {
     return [...blocks.slice(0, at), 'placeholder', ...blocks.slice(at)];
   }
 
+  /** The blocks of a flowing grid with the empty place of a dragged section inserted. */
+  private withFlowPlaceholder(blocks: Block[]): (Block | 'placeholder')[] {
+    const { drag } = this;
+    if (drag?.target?.kind !== 'section-flow') return blocks;
+    const idOf = (block: Block): string => (block.type === 'hero' ? block.id : block.section.id);
+    const before = blocks.filter((block) => idOf(block) !== drag.id)[drag.target.index];
+    const at = before === undefined ? blocks.length : blocks.indexOf(before);
+    return [...blocks.slice(0, at), 'placeholder', ...blocks.slice(at)];
+  }
+
   private renderColumn(column: Column, blocks: Block[]) {
     const add = this.editing ? html`<button class="add-slot" @click=${() => this.emit('open-section-dialog', { sectionId: null, column })}><mh-icon name="add"></mh-icon>${this.ctx.t('edit.addSection')}</button>` : nothing;
     return html`<div class="col ${blocks.length === 0 ? 'empty' : ''}" data-column=${column}>${repeat(this.withPlaceholder(column, blocks), (block) => (block === 'placeholder' ? block : block.type === 'hero' ? block.id : block.section.id), (block) => (block === 'placeholder'
       ? html`<div class="placeholder"></div>` : this.elementFor(block, { column, first: block === blocks[0], last: block === blocks.at(-1) })))}${add}</div>`;
+  }
+
+  private renderFlowGrid() {
+    if (!this.board || this.board.arrangement?.kind !== 'grid') return nothing;
+    const { columns } = this.board.arrangement;
+    const blocks = shownBlocks(this.board, this.editing, (id) => !this.shownSizing && this.ctx.smart?.sectionHidden(id) === true);
+    if (blocks.length === 0) return this.renderEmptyBoard();
+    const idOf = (block: Block): string => (block.type === 'hero' ? block.id : block.section.id);
+    const spanOf = (block: Block): SectionSpan => (block.type === 'hero' ? block.span : block.section.span) ?? 1;
+    const draggedBlock = this.drag?.kind === 'section' ? blocks.find((b) => idOf(b) === this.drag!.id) : undefined;
+    const draggedSpan: SectionSpan = draggedBlock ? spanOf(draggedBlock) : 1;
+    const add = this.editing ? html`<button class="add-slot" @click=${() => this.emit('open-section-dialog', { sectionId: null, column: 'left' })}><mh-icon name="add"></mh-icon>${this.ctx.t('edit.addSection')}</button>` : nothing;
+    return html`<div class="flow-grid" data-columns=${columns}
+      @tile-menu=${(e: CustomEvent<{ tileId: string }>) => this.onTileMenu(e)}
+      @tile-resize=${(e: CustomEvent<TileResizeDetail>) => this.onTileResize(e)}
+      @section-action=${(e: CustomEvent<{ sectionId: string; action: SectionAction }>) => this.onSectionAction(e)}>
+      ${repeat(this.withFlowPlaceholder(blocks), (block) => (block === 'placeholder' ? block : idOf(block)), (block) => (block === 'placeholder'
+        ? html`<div class="placeholder" data-span=${draggedSpan}></div>`
+        : this.elementFor(block, { column: 'left', first: block === blocks[0], last: block === blocks.at(-1), flow: { columns, span: spanOf(block) } })))}
+      ${add}
+    </div>`;
+  }
+
+  private renderPanel() {
+    const panel = this.board?.panel;
+    if (!this.board || !panel) return nothing;
+    const { t } = this.ctx;
+    const editing = this.editing && this.phase === 'ready';
+    const canPick = this.mayArrange && !this.ctx.status().kiosk;
+    if (!panel.tile && !panel.missing) {
+      return html`<div class="panel-stage"><mh-empty-state icon="fit_width" heading=${t('panel.emptyTitle')}>${t('panel.emptyBody')}${canPick ? html`<mh-button slot="actions" @click=${() => this.emit('open-panel-pick')}><mh-icon name="add"></mh-icon>${t('panel.pick')}</mh-button>` : nothing}</mh-empty-state></div>`;
+    }
+    const spec = panel.tile;
+    const ownId = spec?.kind === 'widget' ? ownWidgetId(spec.widget) : null;
+    const hasBoardsFn = typeof this.ctx.widgets?.boards === 'function';
+    const knownBoards = hasBoardsFn ? this.ctx.widgets!.boards() : this.boards;
+    const widgetMissing = spec?.kind === 'widget' && (
+      (spec.widget === 'board' && (hasBoardsFn || this.boards.length > 0)
+        && !knownBoards.some((b) => b.id === (typeof spec.settings['board'] === 'string' ? spec.settings['board'] : '')))
+      || (ownId !== null && typeof this.ctx.widgets?.own === 'function' && !this.ctx.widgets.own().some((w) => w.id === ownId))
+    );
+    if (panel.missing || !spec || widgetMissing) {
+      return html`<div class="panel-stage"><mh-empty-state icon="error" heading=${t('panel.missingTitle')}>${t('panel.missingBody')}${canPick ? html`<mh-button slot="actions" @click=${() => this.emit('open-panel-pick')}><mh-icon name="swap_horiz"></mh-icon>${t('panel.replace')}</mh-button>` : nothing}</mh-empty-state></div>`;
+    }
+    if (!editing && this.ctx.smart?.tile(spec.id)?.hidden === true) {
+      return html`<div class="panel-stage"><mh-empty-state icon="visibility_off" heading=${t('panel.hiddenTitle')}>${t('panel.hiddenBody')}</mh-empty-state></div>`;
+    }
+    let tile = this.tiles.get(spec.id);
+    if (!tile || tile.localName !== tileTag(spec.kind)) {
+      tile = createTile(spec, this.ctx, this.density) as TileHost;
+      tile.setAttribute('exportparts', TILE_PARTS);
+      this.tiles.set(spec.id, tile);
+    }
+    if (tile.spec !== spec) tile.spec = spec;
+    if (tile.ctx !== this.ctx) tile.ctx = this.ctx;
+    if (tile.density !== this.density) tile.density = this.density;
+    if (tile.editing !== editing) tile.editing = editing;
+    if (tile.sizing) tile.sizing = false;
+    if (!tile.panel) tile.panel = true;
+    if (!tile.wide) tile.wide = true;
+    if (!tile.alone) tile.alone = true;
+    tile.dataset['tileId'] = spec.id;
+    tile.removeAttribute('data-dragged');
+    tile.toggleAttribute('data-fresh', this.freshTiles.includes(spec.id));
+    const openTileSettings = () => {
+      if (spec.kind === 'flow') this.emit('open-show', { kind: 'tile', id: spec.id });
+      else this.emit('open-tile', { tileId: spec.id });
+    };
+    return html`${editing ? html`<div class="panel-bar">
+        <mh-button variant="tonal" @click=${openTileSettings}><mh-icon name="tune"></mh-icon>${t('panel.settings')}</mh-button>
+        <mh-button variant="tonal" @click=${() => this.emit('open-panel-pick')}><mh-icon name="swap_horiz"></mh-icon>${t('panel.replace')}</mh-button>
+        <mh-button variant="text" @click=${() => this.edit({ type: 'set-panel-tile', dashboardId: this.board!.id, tile: null })}><mh-icon name="delete"></mh-icon>${t('panel.clear')}</mh-button>
+      </div>` : nothing}
+      <div class="panel-stage" @tile-menu=${(e: CustomEvent<{ tileId: string }>) => { e.stopPropagation(); openTileSettings(); }}>${tile}</div>`;
+  }
+
+  private renderPanelAlarms(chips: HeaderChip[]) {
+    const alarms = chips.filter((chip): chip is Extract<HeaderChip, { kind: 'alarm' | 'more' }> => chip.kind === 'alarm' || chip.kind === 'more');
+    if (alarms.length === 0) return nothing;
+    const t = this.ctx.t;
+    return html`<div class="panel-alarms" role="region" aria-label=${t('panel.alarmLabel')}>
+      ${alarms.map((chip) => (chip.kind === 'alarm'
+        ? html`<mh-chip part="chip alert" icon="warning" tone="alert" interactive @click=${() => this.ctx.actions.openDevice(chip.deviceId)}>${chip.text}</mh-chip>`
+        : html`<mh-chip part="chip alert" tone="alert">${t('chip.more', { n: chip.count })}</mh-chip>`))}
+    </div>`;
   }
 
   /** A dashboard with nothing on it (5.9): while editing what to begin with, otherwise the way to the edit mode. */
@@ -838,30 +1041,43 @@ export class MhDashboard extends LitElement {
     if (this.phase === 'unreachable') {
       return html`<mh-empty-state icon="cloud_off" heading=${t('empty.nostart.title')}>${t(this.ctx.status().served ? 'empty.nostart.servedText' : 'empty.nostart.text')}
         <mh-button slot="actions" @click=${() => this.emit('retry')}>${t('empty.nostart.retry')}</mh-button>
-        ${this.ctx.status().served ? nothing : html`<mh-button slot="actions" variant="text" @click=${() => this.emit('change-connection')}>${t('empty.nostart.other')}</mh-button>`}
+        ${this.ctx.status().served || this.ctx.status().kiosk === true ? nothing : html`<mh-button slot="actions" variant="text" @click=${() => this.emit('change-connection')}>${t('empty.nostart.other')}</mh-button>`}
       </mh-empty-state>`;
     }
     if (this.emptyReason === 'no-right') return html`<mh-empty-state icon="lock" heading=${t('empty.noRead.title')}>${t('empty.noRead.text')}</mh-empty-state>`;
     if (this.emptyReason === 'no-devices' || !this.board) return html`<mh-empty-state icon="devices_other" heading=${t('empty.devices.title')}>${t('empty.devices.text')}</mh-empty-state>`;
     if (this.board.id === ROOMS_ID) return html`<mh-rooms .ctx=${this.ctx} .rooms=${this.rooms} @open-room=${(e: CustomEvent<{ id: string }>) => this.openRoom(e)}></mh-rooms>`;
-    const { left, right } = shownColumns(this.board, this.editing);
+    if (this.board.arrangement?.kind === 'panel' && this.board.panel) return this.renderPanel();
+    if (this.board.arrangement?.kind === 'grid') return this.renderFlowGrid();
+    // while sizing a hidden section stands there faded, as while editing
+    const { left, right } = shownColumns(this.board, this.editing, (id) => !this.shownSizing && this.ctx.smart?.sectionHidden(id) === true);
     if (left.length + right.length === 0) return this.renderEmptyBoard();
     return html`<div class="cols" @tile-menu=${(e: CustomEvent<{ tileId: string }>) => this.onTileMenu(e)}
+      @tile-resize=${(e: CustomEvent<TileResizeDetail>) => this.onTileResize(e)}
       @section-action=${(e: CustomEvent<{ sectionId: string; action: SectionAction }>) => this.onSectionAction(e)}>${this.renderColumn('left', left)}${this.renderColumn('right', right)}</div>`;
   }
 
   override render() {
     const status = this.ctx.status();
-    const chips = headerChips({ devices: this.ctx.store.getDevices(), route: status.route, connecting: this.connecting, canControl: status.canControl, demo: status.demo }, this.ctx.t);
+    const devices = this.ctx.store.getDevices();
+    const limits = this.ctx.smart ? limitNotes(this.ctx.smart.pastLimits(), Object.fromEntries(devices.map((device) => [device.id, device])), this.ctx.t) : [];
+    const chips = headerChips({ devices, route: status.route, connecting: this.connecting, canControl: status.canControl, demo: status.demo, limits }, this.ctx.t);
     const editing = this.editing && this.phase === 'ready';
-    return html`<div class="app" part="page" @dim=${(e: CustomEvent<DimDetail>) => this.onDim(e)} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
-      ${this.phone ? html`<mh-nav-bar exportparts=${NAV_PARTS} ?own-css=${this.ownCss} ?canSize=${this.sizable} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel}></mh-nav-bar>` : html`<mh-rail exportparts=${RAIL_PARTS} ?own-css=${this.ownCss} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel} ?editing=${editing} ?editBlocked=${this.phase !== 'ready' || this.isRooms} ?useOnly=${status.canArrange === false} .pointEdit=${this.pointEdit}></mh-rail>`}
+    const kiosk = status.kiosk === true;
+    const widePage = this.board?.arrangement?.kind === 'grid' && this.board.arrangement.columns >= 3;
+    const panelMode = this.isPanel && this.phase === 'ready' && this.emptyReason === 'none' && !this.isRooms;
+    const hideHeader = panelMode && this.board?.panel?.hideHeader === true;
+    const appClass = ['app', ...(kiosk ? ['kiosk'] : []), ...(widePage ? ['wide-page'] : []), ...(panelMode ? ['panel'] : [])].join(' ');
+    return html`<div class=${appClass} part=${panelMode ? 'page panel' : 'page'} @dim=${(e: CustomEvent<DimDetail>) => this.onDim(e)} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
+      ${this.phone ? html`<mh-nav-bar exportparts=${NAV_PARTS} ?own-css=${this.ownCss} ?canSize=${this.sizable} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel} ?kiosk=${kiosk}></mh-nav-bar>` : html`<mh-rail exportparts=${RAIL_PARTS} ?own-css=${this.ownCss} .t=${this.ctx.t} .boards=${this.boards} activeBoard=${this.isRooms ? ROOMS_ID : this.board?.id ?? ''} panel=${this.activePanel} ?editing=${editing} ?editBlocked=${this.phase !== 'ready' || this.isRooms} ?useOnly=${status.canArrange === false} ?kiosk=${kiosk} .pointEdit=${this.pointEdit}></mh-rail>`}
       <main tabindex="-1">
         ${this.renderBanner()}
         ${editing ? html`<mh-edit-bar .t=${this.ctx.t} boardName=${this.boardName} ?canUndo=${this.canUndo} ?firstTime=${this.firstTime} .menu=${this.boardMenu}
           @focusin=${() => { this.barFocused = true; }} @focusout=${() => { this.barFocused = false; }}></mh-edit-bar>` : nothing}
         ${this.shownSizing ? html`<mh-sizing-bar .t=${this.ctx.t} @focusin=${() => { this.sizingBarFocused = true; }} @focusout=${() => { this.sizingBarFocused = false; }}></mh-sizing-bar>` : nothing}
-        <mh-header exportparts=${HEADER_PARTS} .chips=${chips} .ctx=${this.ctx} ?phone=${this.phone}></mh-header>
+        ${hideHeader
+          ? html`<h1 class="unseen">${this.boardName}</h1>${this.renderPanelAlarms(chips)}`
+          : html`<mh-header exportparts=${HEADER_PARTS} .chips=${chips} .ctx=${this.ctx} ?phone=${this.phone} ?kiosk=${kiosk}></mh-header>`}
         ${this.renderNews()}
         ${this.renderNext()}
         ${this.room && this.phase === 'ready' ? html`<mh-room-head .ctx=${this.ctx} .room=${this.room} @back=${(e: Event) => { e.stopPropagation(); this.goingBack = true; this.goTo(ROOMS_ID); }}></mh-room-head>` : nothing}

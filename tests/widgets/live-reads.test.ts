@@ -4,11 +4,11 @@ import { createReadSource, type ReadState } from '../../src/widgets/live-reads';
 beforeEach(() => { vi.useFakeTimers(); return () => { vi.useRealTimers(); }; });
 const settle = async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); };
 
-function setup(read = vi.fn(async (): Promise<unknown> => ({ n: 1 }))) {
+function setup(read = vi.fn(async (): Promise<unknown> => ({ n: 1 })), dropRefused = false) {
   let visible = true;
   let onVisible: () => void = () => {};
   const source = createReadSource({
-    read, parse: (raw) => (typeof raw === 'object' && raw !== null && 'n' in raw ? (raw as { n: number }).n : null), everyMs: 60_000,
+    dropRefused, read, parse: (raw) => (typeof raw === 'object' && raw !== null && 'n' in raw ? (raw as { n: number }).n : null), everyMs: 60_000,
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), now: () => Date.now(),
     visible: () => visible, onVisible: (fn) => { onVisible = fn; return () => {}; },
   });
@@ -73,6 +73,47 @@ test('a refusal is said by its kind, and what was known stays', async () => {
   answer = async () => { throw Object.assign(new Error('x'), { status: 426 }); };
   await vi.advanceTimersByTimeAsync(60_000);
   expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'update' });
+});
+
+test('a "no" with a word says why: only at home, the app on the hub may not, or the hub has none', async () => {
+  let answer: () => Promise<unknown> = async () => ({ n: 4 });
+  const s = setup(vi.fn(() => answer()));
+  s.source.listen((state) => s.heard.push(state));
+  await settle();
+  const no = (word: string) => async () => { throw Object.assign(new Error('x'), { status: 404, body: { error: word } }); };
+  answer = no('home-only');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'home-only' });
+  answer = no('no-key');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'app-may-not' });
+  answer = no('none');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'none' });
+});
+
+test('what may no longer be read is not shown any more, where that is asked for', async () => {
+  let answer: () => Promise<unknown> = async () => ({ n: 4 });
+  const s = setup(vi.fn(() => answer()), true);
+  s.source.listen((state) => s.heard.push(state));
+  await settle();
+  answer = async () => { throw Object.assign(new Error('x'), { status: 403 }); };
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.heard.at(-1)).toMatchObject({ value: null, error: 'no-right' });
+  // no answer at all: what was known stays
+  answer = async () => ({ n: 5 });
+  await vi.advanceTimersByTimeAsync(60_000);
+  answer = async () => { throw new Error('away'); };
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.heard.at(-1)).toMatchObject({ value: 5, error: 'failed' });
+});
+
+test('what came says when it was asked for', async () => {
+  const s = setup(vi.fn(async () => ({ n: 2 })));
+  const asked = Date.now();
+  s.source.listen((state) => s.heard.push(state));
+  await settle();
+  expect(s.heard.at(-1)).toMatchObject({ value: 2, asked });
 });
 
 test('asked again while an asking runs: asked once more when it is done, not a while later', async () => {

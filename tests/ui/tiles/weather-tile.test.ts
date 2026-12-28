@@ -63,6 +63,7 @@ test('wide: also the four hours after the running one, each to be read out', asy
   expect(inside(tile, '.hours').getAttribute('aria-label')).toBe('De komende uren');
   expect(tile.shadowRoot!.querySelectorAll('.hours li')[2]!.getAttribute('aria-label')).toBe('13:00: 3 graden, regen');
   expect(tile.shadowRoot!.querySelector('.days')).toBeNull();
+  expect(tile.hasAttribute('data-rows')).toBe(false);
   expect(tile.style.getPropertyValue('grid-row')).toBe('');
 });
 
@@ -71,16 +72,17 @@ test('wide with the coming days: a second row with five days after today', async
   expect(texts(tile, '.days .when')).toEqual(['do', 'vr', 'za', 'zo', 'ma']);
   expect(texts(tile, '.days .hi')).toEqual(['3°', '4°', '5°', '6°', '7°']);
   expect(tile.shadowRoot!.querySelectorAll('.days li')[0]!.getAttribute('aria-label')).toBe('donderdag: hoogstens 3 graden, laagstens -2 graden, half bewolkt');
+  expect(tile.hasAttribute('data-rows')).toBe(false);
   expect(tile.style.getPropertyValue('grid-row')).toBe('span 2');
 });
 
 test('the days are for a wide widget only; compact is one line without hours or days', async () => {
   const narrow = await setup(spec('single', { days: true }));
-  expect([narrow.tile.shadowRoot!.querySelector('.days'), narrow.tile.style.getPropertyValue('grid-row')]).toEqual([null, '']);
+  expect([narrow.tile.shadowRoot!.querySelector('.days'), narrow.tile.hasAttribute('data-rows'), narrow.tile.style.getPropertyValue('grid-row')]).toEqual([null, false, '']);
   document.body.replaceChildren();
   const compact = await setup(spec('wide', { days: true }), undefined, 'compact');
   expect(compact.tile.shadowRoot!.querySelector('.weather.line')).not.toBeNull();
-  expect([compact.tile.shadowRoot!.querySelector('.hours'), compact.tile.shadowRoot!.querySelector('.days'), compact.tile.style.getPropertyValue('grid-row')]).toEqual([null, null, '']);
+  expect([compact.tile.shadowRoot!.querySelector('.hours'), compact.tile.shadowRoot!.querySelector('.days'), compact.tile.hasAttribute('data-rows'), compact.tile.style.getPropertyValue('grid-row')]).toEqual([null, null, false, '']);
 });
 
 test('old weather says when it was; none, gone or not allowed is said as such', async () => {

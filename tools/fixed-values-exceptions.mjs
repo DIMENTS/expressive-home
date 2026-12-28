@@ -25,5 +25,9 @@ export const EXCEPTIONS = [
   { file: 'src/ui/parts/dialog.ts', declaration: 'max-height: calc(100vh - var(--space-32))', reason: VIEWPORT },
   { file: 'src/ui/parts/sheet.ts', declaration: 'width: min(var(--sheet-width), calc(100vw - 2 * var(--sheet-margin)))', reason: VIEWPORT },
   { file: 'src/ui/parts/snackbar.ts', declaration: 'max-width: min(var(--snackbar-max-width), calc(100vw - var(--space-32)))', reason: VIEWPORT },
+  { file: 'src/ui/parts/wall-message.ts', declaration: 'width: min(var(--wall-message-width), calc(100vw - var(--space-32)))', reason: VIEWPORT },
+  { file: 'src/ui/parts/wall-camera.ts', declaration: 'width: min(var(--wall-camera-width), calc(100vw - var(--space-32)))', reason: VIEWPORT },
+  { file: 'src/ui/parts/wall-camera.ts', declaration: 'max-height: calc(100dvh - var(--space-32))', reason: VIEWPORT },
   { file: 'src/ui/parts/menu.ts', declaration: 'max-width: calc(100vw - var(--space-32))', reason: VIEWPORT },
+  { file: 'src/ui/screens/dashboard-screen.ts', declaration: 'min-height: 100dvh', reason: VIEWPORT },
 ];

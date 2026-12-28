@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { sanitizeCss } from '../../../src/theme/css/sanitize';
 import { tokenize } from '../../../src/theme/css/tokens';
-import { PART_NAMES } from '../../../src/theme/css/parts';
+import { PART_NAMES, STATE_NAMES } from '../../../src/theme/css/parts';
+import { DASHBOARD_PARTS, SECTION_PARTS } from '../../../src/ui/part-names';
 
 const wide = (text: string) => sanitizeCss(text, { list: 'wide', keyframes: 't1' });
 const narrow = (text: string) => sanitizeCss(text, { list: 'narrow', keyframes: 't1' });
@@ -176,4 +177,23 @@ test('every part own CSS can reach is explained in both languages', async () => 
   const { en } = await import('../../../src/i18n/en');
   const missing = PART_NAMES.filter((name) => !(`css.part.${name}` in nl) || !(`css.part.${name}` in en));
   expect(missing).toEqual([]);
+});
+
+test('frameless and panel are state names, accepted on section and page and exported by them', () => {
+  expect(STATE_NAMES).toEqual(expect.arrayContaining(['frameless', 'panel']));
+  expect(PART_NAMES).not.toContain('frameless');
+  expect(PART_NAMES).not.toContain('panel');
+  expect(wide('::part(section frameless) { color: #fff }').dashboard).toBe('mh-app::part(section frameless){color:#fff}');
+  expect(wide('::part(page panel) { background: #111 }').dashboard).toBe('mh-app::part(page panel){background:#111}');
+  expect(SECTION_PARTS.split(',').map((s) => s.trim())).toContain('frameless');
+  expect(DASHBOARD_PARTS.split(',').map((s) => s.trim())).toEqual(expect.arrayContaining(['panel', 'frameless']));
+});
+
+test('camera is a container part and not a picture part, blocking pseudo-elements and data URL backgrounds', async () => {
+  const { CONTAINER_PARTS, PICTURE_PARTS } = await import('../../../src/theme/css/parts');
+  expect(PART_NAMES).toEqual(expect.arrayContaining(['camera', 'camera-badge', 'camera-meta']));
+  expect(CONTAINER_PARTS).toContain('camera');
+  expect(PICTURE_PARTS).not.toContain('camera');
+  expect(wide('::part(camera)::before { content: "Alarm" }').dashboard).toBe('');
+  expect(wide('::part(camera) { background-image: url(data:image/png;base64,AAAA) }').dashboard).toBe('');
 });

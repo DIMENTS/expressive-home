@@ -5,6 +5,7 @@ import type { HubLayout } from '../../../src/layout/types';
 import type { LookOp } from '../../../src/theme/look-ops';
 import { PROGRESS_KEY, defaultChoices, writeProgress } from '../../../src/onboarding/choices';
 import { NEXT_KEY } from '../../../src/onboarding/next-steps';
+import { defaultWall, type WallSettings } from '../../../src/wall/settings';
 import { deepAll } from '../../helpers/deep';
 
 const media = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
@@ -21,11 +22,12 @@ afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); });
 const settle = async (app: MhApp) => { for (let i = 0; i < 6; i += 1) { await new Promise((r) => setTimeout(r, 0)); await app.updateComplete; } };
 
 /** The app as the app on the hub serves it; `role` null: not paired yet; `first`: what the hub says when it pairs. */
-async function startServed(role: 'use' | 'edit' | null, { first = false, layout }: { first?: boolean; layout?: HubLayout } = {}) {
+async function startServed(role: 'use' | 'edit' | null, { first = false, layout, wall }: { first?: boolean; layout?: HubLayout; wall?: WallSettings } = {}) {
   const { fakeHub, memoryConfig, HOMEY_ID } = await import('../../helpers/fake-hub');
   const hub = fakeHub();
   const configStore = memoryConfig(role === null ? null : { homeyId: HOMEY_ID, apiKey: 'paired' });
   if (layout) configStore.stored().layouts = { [HOMEY_ID]: layout };
+  if (wall) configStore.stored().wall = wall;
   const sent: LookOp[][] = [];
   let paired = false;
   const pair = vi.fn(async (): Promise<'ok'> => {
@@ -138,6 +140,15 @@ test('skipping or finishing ends it for good on this device: the dashboard comes
   dashboard(app)!.dispatchEvent(new CustomEvent('pointer-ok', { bubbles: true, composed: true }));
   await settle(app);
   expect(dashboard(app)!.pointEdit).toBe(false);
+});
+
+test('a tablet in kiosk mode has no card: one of its steps opens the panel of the wall tablet', async () => {
+  window.localStorage.setItem(NEXT_KEY, JSON.stringify({ dismissed: false, done: [] }));
+  const { app } = await startServed('edit', { wall: { ...defaultWall(), kiosk: true } });
+  expect(dashboard(app)!.next).toBeNull();
+  document.body.replaceChildren();
+  const plain = await startServed('edit');
+  expect(dashboard(plain.app)!.next).not.toBeNull();
 });
 
 test('the steps of the card: Bewerken, the window to pair another device, and away for good', async () => {

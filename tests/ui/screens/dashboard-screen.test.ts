@@ -123,6 +123,33 @@ test('the rail marks the open panel', async () => {
   expect(moves).toEqual([{ to: 'settings' }]);
 });
 
+test('kiosk mode: the bars know it, the labels at the top open nothing, another connection cannot be chosen, and text cannot be selected', async () => {
+  const kiosk = { kiosk: true, canArrange: false, canControl: false } as const;
+  const { element } = await setup({}, kiosk);
+  const rail = inside(element, 'mh-rail') as HTMLElement & { kiosk: boolean };
+  const header = inside(element, 'mh-header') as HTMLElement & { kiosk: boolean };
+  expect([rail.kiosk, header.kiosk, element.shadowRoot!.querySelector('.app')!.classList.contains('kiosk')]).toEqual([true, true, true]);
+  const chip = (root: Element, name: string) => [...root.shadowRoot!.querySelectorAll('mh-chip')].find((c) => c.textContent?.includes(name))!;
+  expect(chip(header, 'Alleen bekijken').hasAttribute('interactive')).toBe(false);
+  document.body.replaceChildren();
+  const phone = await setup({ density: 'phone' }, kiosk);
+  expect((inside(phone.element, 'mh-nav-bar') as HTMLElement & { kiosk: boolean }).kiosk).toBe(true);
+  document.body.replaceChildren();
+  const unreachable = await setup({ phase: 'unreachable', board: null }, { ...kiosk, route: null });
+  expect(all(unreachable.element, 'mh-empty-state mh-button').map((b) => b.textContent?.trim())).toEqual(['Nu proberen']);
+  document.body.replaceChildren();
+  // without it, all as it was
+  const plain = await setup();
+  const plainRail = inside(plain.element, 'mh-rail') as HTMLElement & { kiosk: boolean };
+  expect([plainRail.kiosk, (inside(plain.element, 'mh-header') as HTMLElement & { kiosk: boolean }).kiosk, plain.element.shadowRoot!.querySelector('.app')!.classList.contains('kiosk')]).toEqual([false, false, false]);
+  document.body.replaceChildren();
+  const useOnly = await setup({}, { canControl: false });
+  expect(chip(inside(useOnly.element, 'mh-header'), 'Alleen bekijken').hasAttribute('interactive')).toBe(true);
+  document.body.replaceChildren();
+  const demo = await setup({}, { ...kiosk, canControl: true, demo: true });
+  expect(chip(inside(demo.element, 'mh-header'), 'Voorbeeld').hasAttribute('interactive')).toBe(false);
+});
+
 test('the header greets and shows the route', async () => {
   const { element } = await setup();
   const header = inside(element, 'mh-header');
@@ -277,7 +304,7 @@ test('the tile menu has settings, size, forward, back, move to and remove', asyn
   expect(e.menu().open).toBe(true);
   expect(e.menu().label).toBe('Menu van Badkamer'.replace('Badkamer', e.snapshot.devices['device-1']!.name));
   expect(e.shown()).toEqual([
-    [e.snapshot.devices['device-1']!.name, 'Tegel instellen…'], ['Formaat', 'Enkel, zonder schuif', 'Breed, met schuif ✓'],
+    [e.snapshot.devices['device-1']!.name, 'Tegel instellen…'], ['Formaat', 'Enkel, zonder schuif', 'Breed, met schuif ✓', '3 kolommen', 'Volle breedte (4)'],
     ['', 'Naar voren', 'Naar achteren', 'Verplaatsen naar…'], ['', 'Weghalen'],
   ]);
   // a second tap on the tile closes it again
@@ -290,18 +317,21 @@ test('the menu carries the own name of the tile, and its settings can be opened'
   const opens = record(e.element, 'open-tile');
   await e.openMenu('t-1');
   expect(e.shown()[0]).toEqual(['Binnen', 'Tegel instellen…']);
-  expect(e.shown()[1]).toEqual(['Formaat', 'Enkel ✓', 'Breed']);
+  expect(e.shown()[1]).toEqual(['Formaat', 'Enkel ✓', 'Breed', '3 kolommen', 'Volle breedte (4)']);
   await e.choose('tile', 'settings');
   expect(opens).toEqual([{ tileId: 't-1' }]);
   expect(e.menu().open).toBe(false);
 });
 
-test('a flow has no settings and no size; a multi-value tile cannot be single', async () => {
+test('a flow has no settings and has width options; a multi-value tile cannot be single', async () => {
   const e = await editing();
   await e.openMenu('t-2');
-  expect(e.shown()).toEqual([['Flow 1', 'Naar voren (uit)', 'Naar achteren (uit)', 'Verplaatsen naar…'], ['', 'Weghalen']]);
+  expect(e.shown()).toEqual([
+    ['Flow 1', 'Tonen als…'], ['Breedte', 'Standaard ✓', 'Smal (1)', 'Breed (2)', '3 kolommen', 'Volle breedte (4)'],
+    ['', 'Naar voren (uit)', 'Naar achteren (uit)', 'Verplaatsen naar…'], ['', 'Weghalen'],
+  ]);
   await e.openMenu('t-m');
-  expect(e.shown()[1]).toEqual(['Formaat', 'Enkel (uit)', 'Breed ✓']);
+  expect(e.shown()[1]).toEqual(['Formaat', 'Enkel (uit)', 'Breed ✓', '3 kolommen', 'Volle breedte (4)']);
 });
 
 test('choosing a size sets it', async () => {
@@ -398,9 +428,9 @@ test('the section menu has the layout group only while editing', async () => {
   const e = await editing();
   const [a, b] = all(e.element, 'mh-section') as HTMLElement[];
   expect(sectionGroups(a!)[0]).toMatchObject({ id: 'layout', title: 'Indeling' });
-  expect(labels(sectionGroups(a!)[0]!)).toEqual(['Naam en icoon…', 'Omhoog (uit)', 'Omlaag (uit)', 'Naar de andere kolom', 'Sectie weghalen']);
-  expect(labels(sectionGroups(b!)[0]!)).toEqual(['Naam en icoon…', 'Omhoog', 'Omlaag', 'Naar de andere kolom', 'Sectie weghalen']);
-  expect(sectionGroups(a!).map((g) => g.id)).toEqual(['layout', 'colour', 'seed']);
+  expect(labels(sectionGroups(a!)[0]!)).toEqual(['Naam en icoon…', 'Tonen als…', 'Omhoog (uit)', 'Omlaag (uit)', 'Naar de andere kolom', 'Sectie weghalen']);
+  expect(labels(sectionGroups(b!)[0]!)).toEqual(['Naam en icoon…', 'Tonen als…', 'Omhoog', 'Omlaag', 'Naar de andere kolom', 'Sectie weghalen']);
+  expect(sectionGroups(a!).map((g) => g.id)).toEqual(['layout', 'display', 'colour', 'seed']);
   e.element.editing = false;
   await settle(e.element);
   await settle(a as unknown as { updateComplete: Promise<unknown> });
@@ -418,6 +448,18 @@ test('up and down move a section within its column; other column moves it across
     { type: 'move-section', dashboardId: 'd-1', sectionId: 'own:b', column: 'right', index: 2 },
     { type: 'move-section', dashboardId: 'd-1', sectionId: 'own:a', column: 'right', index: 0 },
   ]);
+});
+
+test('a flow button and a section say when they are shown from their menu', async () => {
+  const e = await editing();
+  const opens = record(e.element, 'open-show');
+  await e.openMenu('t-2');
+  await e.choose('tile', 'show');
+  const [, b] = all(e.element, 'mh-section') as HTMLElement[];
+  expect(labels(sectionGroups(b!)[0]!).slice(0, 2)).toEqual(['Naam en icoon…', 'Tonen als…']);
+  await chooseIn(b!, e, 'layout', 'show');
+  expect(opens).toEqual([{ kind: 'tile', id: 't-2' }, { kind: 'section', id: 'own:b' }]);
+  expect(labels(sectionGroups(inside(e.element, 'mh-hero'))[0]!)).not.toContain('Tonen als…');
 });
 
 test('a section can be renamed and removed from its menu', async () => {
@@ -633,7 +675,7 @@ test('a dashboard with only a hero that has nothing to show is empty outside the
 
 test('while editing no text is selected by a drag that starts beside a tile', () => {
   const css = MhDashboard.styles.map((part) => ('cssText' in part ? part.cssText : '')).join('\n');
-  expect(css).toMatch(/:host\(\[editing\]\) \.cols\s*\{[^}]*user-select:\s*none/);
+  expect(css).toMatch(/:host\(\[editing\]\) \.cols[^{]*\{[^}]*user-select:\s*none/);
 });
 
 test('in one column an empty second column has no "Sectie toevoegen" of its own, except while dragging', async () => {
@@ -796,4 +838,14 @@ test('the dimmer goes with its tile: gone, another dashboard, another form of th
   element.board = boardFromLayout(board('d-1', []), ctx.store.getSnapshot()!, 'nl');
   await settle(element);
   expect(dimmers(element)).toEqual([]);
+});
+
+test('an alarm of a limit of a tile is a chip in the header, as an alarm of a device is', async () => {
+  const s = await setup();
+  const sensor = Object.values(s.snapshot.devices).find((d) => typeof d.capabilities['measure_temperature']?.value === 'number')!;
+  const now = sensor.capabilities['measure_temperature']!.value as number;
+  s.ctx.smart!.watch({ tiles: [{ spec: { kind: 'sensor', id: 't-limit', deviceId: sensor.id, size: 'single', capabilityId: 'measure_temperature', showCapabilityTitle: false, limits: { measure_temperature: { alarm: { above: Math.floor(now) - 1 } } } }, sectionId: 'own:a' }], sections: [] });
+  await settle(s.element);
+  const labels = [...inside(s.element, 'mh-header').shadowRoot!.querySelectorAll('mh-chip')].map((c) => c.textContent!.trim());
+  expect(labels).toContain(`${sensor.name} · boven ${Math.floor(now) - 1} °C`);
 });

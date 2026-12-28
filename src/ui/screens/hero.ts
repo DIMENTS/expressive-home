@@ -7,7 +7,7 @@ import { RUSTIG_STYLE, applySectionTheme } from '../apply-theme';
 import type { Style } from '../../theme/styles';
 import { joinValue } from '../../i18n/format';
 import type { UiContext } from '../app/context';
-import { HERO_STACK_MAX_PX, HERO_STATS_ROW_PX, HERO_LABEL_ROW_PX, HERO_LABELS_ROW_PX, HERO_WORDS_ROW_PX, PHONE_MAX_PX } from '../breakpoints';
+import { HERO_NARROW_MAX_PX, HERO_STACK_MAX_PX, HERO_STATS_ROW_PX, HERO_LABEL_ROW_PX, HERO_LABELS_ROW_PX, HERO_WORDS_ROW_PX, PHONE_MAX_PX } from '../breakpoints';
 import { hasLongWord, heroView, isWords } from '../model/hero-view';
 import { wavePath } from '../parts/banner';
 import { sharedStyles } from '../parts/shared-styles';
@@ -16,7 +16,7 @@ import '../parts/icon';
 import type { HistorySource } from '../../homey/client';
 import type { HeroChart } from '../../layout/types';
 import { heroChartsOf } from '../../charts/hero-charts';
-import { layoutGroup, placeChanged, type SectionAction, type SectionPlace } from './edit-menus';
+import { placeChanged, sectionMenuGroups, type SectionAction, type SectionPlace } from './edit-menus';
 import { chosenSeed, colourGroups } from './section-menu';
 import './section-menu';
 import type { MhSectionMenu } from './section-menu';
@@ -131,6 +131,11 @@ export class MhHero extends LitElement {
     /* a word instead of a number: smaller, over two lines, and never out of its block */
     .number.long { font-size: calc(var(--hero-number-size) / 3); line-height: var(--type-value-line); overflow-wrap: anywhere; hyphens: auto; }
     .unit { font-size: calc(var(--hero-number-size) * .42); font-weight: var(--weight-medium); letter-spacing: 0; margin-left: var(--space-4); }
+    @container (width < ${HERO_NARROW_MAX_PX}px) {
+      .number { font-size: var(--hero-narrow-number-size); }
+      .number.long { font-size: calc(var(--hero-narrow-number-size) / 3); }
+      .unit { font-size: calc(var(--hero-narrow-number-size) * .42); }
+    }
     .line { margin: var(--space-10) 0 var(--space-16); font-size: var(--type-body-l-size); line-height: var(--type-body-l-line); }
     svg { display: block; width: 100%; height: var(--hero-wave-height); overflow: visible; }
     path { fill: none; stroke-linecap: round; stroke-width: var(--hero-wave-stroke); }
@@ -217,7 +222,7 @@ export class MhHero extends LitElement {
       this.dispatchEvent(new CustomEvent('hero-chart', { detail: { chart }, bubbles: true, composed: true }));
       return;
     }
-    if (event.detail.group === 'layout') {
+    if (event.detail.group === 'layout' || event.detail.group === 'span') {
       this.dispatchEvent(new CustomEvent('section-action', { detail: { sectionId: this.sectionId, action: event.detail.id as SectionAction }, bubbles: true, composed: true }));
       return;
     }
@@ -276,7 +281,7 @@ export class MhHero extends LitElement {
       { id: 'none', label: ctx.t('chart.hero.none'), checked: this.chart === null || !charts.includes(this.chart) },
       ...charts.map((chart) => ({ id: chart, label: ctx.t(chart === 'battery' ? 'chart.hero.battery' : chart === 'solar' ? 'chart.hero.solar' : 'chart.hero.solarUse'), checked: this.chart === chart })),
     ] }];
-    const groups = this.editing ? [layoutGroup('hero', this.place, ctx.t), ...chartGroup, ...colours] : [...chartGroup, ...colours];
+    const groups = this.editing ? [...sectionMenuGroups('hero', this.place, ctx.t), ...chartGroup, ...colours] : [...chartGroup, ...colours];
     return html`<div class="head">${this.editing ? html`<button class="grip hit" data-grip aria-label=${ctx.t('edit.grip', { name: title })} @click=${() => this.openMenu()}><mh-icon name="drag_indicator"></mh-icon></button>` : nothing}<mh-icon name=${icon} filled></mh-icon><h2 id="hero-title"><span class="title" part="hero-title">${title}</span></h2>${ctx.status().canArrange === false || this.sizing ? nothing : html`<mh-section-menu
         label=${title} .t=${ctx.t} .groups=${groups}
         @select=${(e: CustomEvent<{ group: string; id: string }>) => this.onSelect(e)}

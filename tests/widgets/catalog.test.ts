@@ -6,7 +6,7 @@ import type { WidgetTileSpec } from '../../src/dashboard/types';
 const spec = (widget: string, settings: WidgetTileSpec['settings'] = {}): WidgetTileSpec => ({ kind: 'widget', id: 't-1', size: 'single', widget, settings });
 
 test('the app has a clock, a note, a link, a gauge, a countdown, a group button, the weather, the energy and the calendar', () => {
-  expect(BUILT_IN_WIDGETS.map((w) => w.id)).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy', 'calendar']);
+  expect(BUILT_IN_WIDGETS.map((w) => w.id).slice(0, 9)).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy', 'calendar']);
   expect(builtInWidget('clock')?.icon).toBe('schedule');
   expect(builtInWidget('own:x')).toBeUndefined();
 });
@@ -40,4 +40,21 @@ test('the weather and the energy are widgets of the app, wide first, and need no
     { id: 'period', type: 'dropdown', title: 'Periode', default: 'day', values: [{ id: 'day', title: 'Vandaag' }, { id: 'week', title: 'Deze week' }, { id: 'month', title: 'Deze maand' }] },
     { id: 'devices', type: 'checkbox', title: 'Ook per apparaat (breed)', default: false },
   ]);
+});
+
+test('after the calendar come moods, Logic, maintenance, who is home, the timeline and the chart, each with a name, an icon and words about it', async () => {
+  const { wantsSettings } = await import('../../src/widgets/settings');
+  const { isWidgetRef } = await import('../../src/widgets/widget-ref');
+  expect(BUILT_IN_WIDGETS.map((w) => w.id).slice(9)).toEqual(['mood', 'logic', 'care', 'people', 'timeline', 'chart']);
+  expect(['mood', 'logic', 'care', 'people', 'timeline', 'chart'].map((id) => builtInWidget(id)?.icon)).toEqual(['palette', 'tune', 'battery_alert', 'group', 'notifications', 'show_chart']);
+  expect(['mood', 'logic', 'care', 'people', 'timeline', 'chart'].map((id) => widgetName(spec(id), t))).toEqual(['Moods', 'Logic', 'Onderhoud', 'Wie is thuis', 'Tijdlijn', 'Grafiek']);
+  for (const id of ['mood', 'logic', 'care', 'people', 'timeline', 'chart']) {
+    expect(isWidgetRef(id)).toBe(true);
+    expect(t(builtInWidget(id)!.about)).not.toBe('');
+  }
+  // moods, Logic and the chart ask what to show when they are put down; the rest are fine as they are
+  expect(['mood', 'logic', 'care', 'people', 'timeline', 'chart'].map(wantsSettings)).toEqual([true, true, false, false, false, true]);
+  expect(builtInWidget('mood')!.sizes[0]).toBe('wide');
+  expect(builtInWidget('timeline')!.sizes[0]).toBe('wide');
+  expect(builtInWidget('chart')!.sizes[0]).toBe('wide');
 });

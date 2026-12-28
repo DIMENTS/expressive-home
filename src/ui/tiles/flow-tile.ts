@@ -48,7 +48,9 @@ export class MhFlowTile extends TileElement<FlowTileSpec> {
     button:disabled { cursor: default; opacity: var(--state-disabled-content); }
     :host([stale]) button { opacity: var(--state-stale); cursor: default; }
     :host([editing]) button { box-shadow: inset 0 0 0 var(--edit-ring-width) var(--edit-tile-ring); cursor: grab; }
+    :host([panel]) button { flex: 1; justify-content: center; }
     .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .text { display: grid; min-width: 0; }
     :host([density="phone"]) button { padding: 0 var(--space-14); gap: var(--space-8); font-size: var(--type-label-m-size); --icon-size: var(--icon-m); }
     :host([density="phone"]) .name { white-space: normal; overflow-wrap: anywhere; hyphens: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   `];
@@ -105,7 +107,8 @@ export class MhFlowTile extends TileElement<FlowTileSpec> {
     const icon = this.feedback === 'done' ? 'check_circle' : this.feedback === 'failed' ? 'error' : 'play_arrow';
     if (this.editing) {
       return html`<button aria-label=${this.editLabel(this.flowName)} @click=${() => this.openMenu()}>
-        <mh-icon name="play_arrow"></mh-icon><span class="name">${this.flowName}</span>
+        <mh-icon name="play_arrow"></mh-icon>${this.concealed
+          ? html`<span class="text"><span class="name">${this.flowName}</span>${this.renderConcealed()}</span>` : html`<span class="name">${this.flowName}</span>`}
       </button>`;
     }
     return html`<button ?disabled=${!this.canStart} @click=${() => { void this.start(); }}>

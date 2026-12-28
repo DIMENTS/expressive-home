@@ -4,12 +4,15 @@ import type { HubLayout } from '../../../src/layout/types';
 import { createMockClient } from '../../../src/mock/mock-client';
 import { colorTokens } from '../../../src/theme/engine';
 import { demoRaw } from '../../../src/ui/app/demo';
-import { REST_KEY, type AppEnvironment, type MhApp } from '../../../src/ui/app/app';
+import { REST_KEY, TRIED_KEY, type AppEnvironment, type MhApp } from '../../../src/ui/app/app';
 import type { MhRestScreen } from '../../../src/ui/screens/rest-screen';
 import { defaultWall, type WallSettings } from '../../../src/wall/settings';
-import { fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
+import type { WallAction } from '../../../src/wall/message';
+import { roomBoardId } from '../../../src/layout/types';
+import { camperSnapshot, fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
+import { cameras as cameraDevices } from '../../helpers/cameras';
 import { deep, deepAll } from '../../helpers/deep';
-import { board, heroSection, hubLayout, overview, ownSection } from '../../helpers/layout';
+import { board, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../../helpers/layout';
 
 // A wall tablet, on the whole app.
 
@@ -100,6 +103,17 @@ test('after two minutes of silence the rest screen is there, with what this devi
   expect(s.dashboard().hasAttribute('inert')).toBe(true);
   await s.wait(MINUTE);
   expect(s.rest()!.shadowRoot!.querySelector('.clock')!.textContent).toBe('12:03');
+});
+
+test('a maintenance widget on a dashboard of the house: the rest screen counts what it counts; without one, nothing', async () => {
+  const care = tileLayout({ kind: 'widget', id: 'w-care', size: 'single', widget: 'care', settings: { below: '30', unresponsive: false, skip: '' } });
+  const s = await launch({ layout: hubLayout([overview([heroSection(), ownSection('own:a')]), board('d-1', [ownSection('own:b', [care])], { name: 'Buiten' })]) });
+  await s.wait(2 * MINUTE);
+  expect(s.rest()!.care).toEqual({ below: 30, unresponsive: false, skip: [] });
+  document.body.replaceChildren();
+  const plain = await launch();
+  await plain.wait(2 * MINUTE);
+  expect(plain.rest()!.care).toBeNull();
 });
 
 test('the rest screen has the look of this device and the house, not the theme of the dashboard', async () => {
@@ -427,16 +441,25 @@ test('an app that disappears while somebody has a look ends it', async () => {
 
 // ----- with the app on the hub -----
 
-function servedLaunch(options: { wall?: WallSettings; hub?: ReturnType<typeof fakeHub>; peek?: boolean; paired?: boolean } = {}) {
+function servedLaunch(options: { wall?: WallSettings; hub?: ReturnType<typeof fakeHub>; peek?: boolean; paired?: boolean; layout?: HubLayout; cameras?: boolean } = {}) {
   const hub = options.hub ?? fakeHub();
   const configStore = memoryConfig(options.paired === false ? null : { homeyId: HOMEY_ID, apiKey: 'paired' });
   const stored = configStore.stored();
   stored.wall = options.wall ?? ON;
+  if (options.layout) stored.layouts = { [HOMEY_ID]: options.layout };
   if (options.peek) (configStore as { peek?: () => unknown }).peek = () => ({ theme: stored.theme, language: stored.language, startBoard: stored.startBoard, wall: stored.wall });
   const reload = vi.fn();
   const state = { settled: true };
   let night: (flow: { night: boolean; at: number } | null) => void = () => {};
   let newBuild: () => void = () => {};
+  /** What the page told of itself for the flows of the hub, and what a flow has it do. */
+  const told: { rest: boolean; fully: boolean; dark: boolean }[] = [];
+  /** The trials the app on the hub was asked to wake, and whether the stream lives. */
+  const trials = { asked: [] as number[], taken: true, lives: true };
+  let act: (action: WallAction) => boolean = () => false;
+  let named: (name: string) => void = () => {};
+  /** Whether this device may view cameras, as the app on the hub says, and who hears of it. */
+  const sight = { allowed: options.cameras ?? true, heard: new Set<(allowed: boolean) => void>() };
   const app = document.createElement('mh-app') as MhApp;
   app.environment = {
     configStore, createRealClient: () => hub, createDemoClient: () => createMockClient(demoRaw()),
@@ -446,13 +469,48 @@ function servedLaunch(options: { wall?: WallSettings; hub?: ReturnType<typeof fa
     served: {
       pair: async () => 'ok' as const, mayArrange: () => true, knownRole: () => 'edit' as const, onConflict: () => {}, onUnsaved: () => {}, scanned: () => null, onScanned: () => {}, kind: () => 'tablet',
       onNight: (listener) => { night = listener; }, onNewBuild: (listener) => { newBuild = listener; }, settled: () => state.settled, reload,
+      canViewCameras: () => sight.allowed, onCameras: (listener) => { sight.heard.add(listener); return () => { sight.heard.delete(listener); }; },
+      wall: {
+        set: (page) => { if (JSON.stringify(page) !== JSON.stringify(told.at(-1))) told.push(page); }, onAction: (listener) => { act = listener; },
+        tryOff: async (seconds) => { trials.asked.push(seconds); return trials.taken ? { lived: () => trials.lives } : null; },
+        onName: (listener) => { named = listener; },
+      },
     },
   };
   document.body.append(app);
   const rest = () => app.shadowRoot!.querySelector<MhRestScreen>('mh-rest-screen');
   const wait = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); await settle(app); };
-  return { app, hub, reload, state, rest, wait, flow: async (on: boolean) => { night({ night: on, at: Date.now() }); await settle(app); }, build: async () => { newBuild(); await settle(app); } };
+  const dashboard = () => app.shadowRoot!.querySelector('mh-dashboard')! as HTMLElement & { boardName: string };
+  /** A flow on the hub has the tablet do something; whether it said it was done. */
+  const does = async (action: WallAction) => { const done = act(action); await settle(app); return done; };
+  /** The app on the hub says what this device is called in its flow cards. */
+  const name = async (called: string) => { named(called); await settle(app); };
+  /** The app on the hub gives or takes the right to view cameras. */
+  const see = async (allowed: boolean) => { sight.allowed = allowed; for (const listener of [...sight.heard]) listener(allowed); await settle(app); };
+  return { app, hub, reload, state, rest, wait, told, trials, dashboard, does, name, see, flow: async (on: boolean) => { night({ night: on, at: Date.now() }); await settle(app); }, build: async () => { newBuild(); await settle(app); } };
 }
+
+test('the page tells the flows of the hub whether it is a wall tablet: the rest screen on, no phone; and whether Fully is there', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  // before the settings are read it may say no rest screen for a moment: only the last word counts
+  expect(s.told.at(-1)).toEqual({ rest: true, fully: false, dark: false });
+  phone.matches = true;
+  for (const listener of phoneListeners) listener();
+  await settle(s.app);
+  expect(s.told.at(-1)).toEqual({ rest: false, fully: false, dark: false });
+  phone.matches = false;
+  for (const listener of phoneListeners) listener();
+  await settle(s.app);
+  wallPanel(s.app).dispatchEvent(new CustomEvent('change', { detail: { wall: { ...ON, on: false } } }));
+  await settle(s.app);
+  expect(s.told.slice(-2)).toEqual([{ rest: true, fully: false, dark: false }, { rest: false, fully: false, dark: false }]);
+  s.app.remove();
+  fakeFully();
+  const fully = servedLaunch();
+  await settle(fully.app);
+  expect(fully.told.at(-1)).toEqual({ rest: true, fully: true, dark: false });
+});
 
 test('a flow on the hub makes it night, and ends it', async () => {
   const s = servedLaunch();
@@ -685,7 +743,7 @@ function fakeFully(brightness = 200) {
 
 test('with Fully Kiosk the rest screen dims the screen, and the touch that wakes gives its brightness back', async () => {
   const calls = fakeFully();
-  const s = await launch({ wall: { ...ON, screen: { rest: 25, night: 'dim' } } });
+  const s = await launch({ wall: { ...ON, screen: { ...ON.screen, rest: 25, night: 'dim' } } });
   expect(calls).toEqual([]);
   await s.wait(2 * MINUTE);
   expect(calls).toEqual(['level 64']);
@@ -697,7 +755,7 @@ test('with Fully Kiosk the rest screen dims the screen, and the touch that wakes
 test('with Fully Kiosk the night is nearly off, a touch then is as bright as the rest screen, and the day gives the brightness back', async () => {
   vi.setSystemTime(at('22:00'));
   const calls = fakeFully();
-  const s = await launch({ wall: { ...ON, screen: { rest: 25, night: 'dim' } } });
+  const s = await launch({ wall: { ...ON, screen: { ...ON.screen, rest: 25, night: 'dim' } } });
   await s.wait(2 * MINUTE);
   expect(calls).toEqual(['level 64']);
   await s.wait(30 * MINUTE);
@@ -709,6 +767,18 @@ test('with Fully Kiosk the night is nearly off, a touch then is as bright as the
   expect(calls.at(-1)).toBe('level 1');
   vi.setSystemTime(at('07:29'));
   await s.wait(2 * MINUTE);
+  expect(calls.at(-1)).toBe('level 64');
+});
+
+test('with Fully Kiosk an alarm of a limit at night keeps the rest screen lit, as an alarm of a device does', async () => {
+  vi.setSystemTime(at('22:00'));
+  const calls = fakeFully();
+  const cold = sensorTile('t-cold', 'device-13', 'measure_temperature', { limits: { measure_temperature: { alarm: { below: 1000 } } } });
+  const layout = hubLayout([overview([ownSection('own:a', [cold])])]);
+  const s = await launch({ layout, wall: { ...ON, screen: { ...ON.screen, rest: 25, night: 'dim' } } });
+  await s.wait(2 * MINUTE);
+  await s.wait(30 * MINUTE);
+  expect(s.rest()!.night).toBe(true);
   expect(calls.at(-1)).toBe('level 64');
 });
 
@@ -729,7 +799,7 @@ test('without Fully Kiosk nothing of the screen is touched, and the panel tells 
 test('with Fully Kiosk, arranging or a window as narrow as a phone at night is not dimmed: there is no rest screen there', async () => {
   vi.setSystemTime(at('23:00'));
   const calls = fakeFully();
-  const s = await launch({ layout: two(), wall: { ...ON, screen: { rest: 25, night: 'dim' } } });
+  const s = await launch({ layout: two(), wall: { ...ON, screen: { ...ON.screen, rest: 25, night: 'dim' } } });
   // used at night on the wall: as bright as its rest screen
   expect(calls).toEqual(['level 64']);
   s.dashboard().dispatchEvent(new CustomEvent('toggle-edit'));
@@ -743,4 +813,766 @@ test('with Fully Kiosk, arranging or a window as narrow as a phone at night is n
   for (const listener of [...phoneListeners]) listener();
   await settle(s.app);
   expect(calls).toEqual(['level 64', 'level 200', 'level 64', 'level 200']);
+});
+
+// ----- the screen off at night -----
+
+/** Off chosen, and tried on this tablet with success. */
+const OFF: WallSettings = { ...ON, screen: { ...ON.screen, rest: 25, night: 'dim', off: true, offTried: { at: 1, ok: true } } };
+
+/** Fully Kiosk that can switch the screen too; what was bound runs in the page when it happens, as Fully does. */
+function switchingFully(brightness = 200) {
+  const calls: string[] = [];
+  const bound = new Map<string, string>();
+  const screen = { on: true };
+  /** What was kept of a trial on this device when the screen went off. */
+  const kept: (string | null)[] = [];
+  const fire = (event: string): void => { const code = bound.get(event); if (code !== undefined) new Function('window', code)(window); };
+  vi.stubGlobal('fully', {
+    getScreenBrightness: () => brightness,
+    setScreenBrightness: (level: number) => { calls.push(`level ${level}`); },
+    getScreenOn: () => { calls.push('ask'); return screen.on; },
+    turnScreenOff: (keepAlive: boolean) => { calls.push(`off ${keepAlive}`); kept.push(window.localStorage.getItem(TRIED_KEY)); screen.on = false; },
+    turnScreenOn: () => { calls.push('on'); screen.on = true; fire('screenOn'); },
+    bind: (event: string, code: string) => { calls.push(`bind ${event}`); bound.set(event, code); },
+  });
+  /** What switched, without the brightness and the bindings. */
+  const switched = () => calls.filter((call) => call === 'on' || call.startsWith('off '));
+  return { calls, screen, switched, kept, press: () => { screen.on = true; fire('screenOn'); } };
+}
+
+test('with Off the screen goes off on the night image, and comes on for a flow and in the morning', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const s = servedLaunch({ wall: OFF });
+  await settle(s.app);
+  // used at night: on, as bright as its rest screen
+  expect([f.calls, f.screen.on]).toEqual([['level 64'], true]);
+  await s.wait(30_000);
+  expect([s.rest()!.night, f.calls.slice(1)]).toEqual([true, ['level 1', 'bind screenOn', 'off true']]);
+  // it tells the hub, and listens on out of sight
+  expect(s.told.at(-1)).toEqual({ rest: true, fully: true, dark: true });
+  // a flow wakes it: first the brightness, then on
+  expect(await s.does({ do: 'wake' })).toBe(true);
+  expect([s.rest(), f.calls.slice(4), s.told.at(-1)]).toEqual([null, ['level 64', 'on'], { rest: true, fully: true, dark: false }]);
+  await s.wait(30_000);
+  expect([s.rest()!.night, f.switched()]).toEqual([true, ['off true', 'on', 'off true']]);
+  // the morning: on, as bright as the rest screen of the day
+  vi.setSystemTime(at('07:29'));
+  await s.wait(2 * MINUTE);
+  expect([s.rest()!.night, f.calls.slice(-2)]).toEqual([false, ['level 64', 'on']]);
+});
+
+test('a message at night lights the screen a minute at the most, and stays', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const s = servedLaunch({ wall: OFF });
+  await settle(s.app);
+  await s.wait(30_000);
+  expect(await s.does({ do: 'message', text: 'De deur', for: 'ok' })).toBe(true);
+  expect([s.rest()!.message?.text, f.switched()]).toEqual(['De deur', ['off true', 'on']]);
+  await s.wait(59_000);
+  expect(f.switched()).toEqual(['off true', 'on']);
+  await s.wait(1000);
+  expect([s.rest()!.message?.text, f.switched()]).toEqual(['De deur', ['off true', 'on', 'off true']]);
+  // one that goes sooner lights it as long as it stands
+  await s.does({ do: 'message', text: 'De was', for: 10 });
+  await s.wait(10_000);
+  expect([s.rest()!.message, f.switched().length]).toEqual([null, 5]);
+});
+
+test('OK on a message at night is a touch: the night image stays half a minute, then the screen goes off', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const s = servedLaunch({ wall: OFF });
+  await settle(s.app);
+  await s.wait(30_000);
+  await s.does({ do: 'message', text: 'De deur', for: 'ok' });
+  s.rest()!.dispatchEvent(new CustomEvent('message-ok', { bubbles: true, composed: true }));
+  await s.wait(29_000);
+  expect([s.rest()!.message, f.switched()]).toEqual([null, ['off true', 'on']]);
+  await s.wait(1000);
+  expect(f.switched()).toEqual(['off true', 'on', 'off true']);
+});
+
+test('the power button at night shows the night image for half a minute; its own switching on is no touch', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const s = servedLaunch({ wall: OFF });
+  await settle(s.app);
+  await s.wait(30_000);
+  f.press();
+  await settle(s.app);
+  expect([s.rest()!.night, f.switched()]).toEqual([true, ['off true']]);
+  await s.wait(29_000);
+  expect(f.switched()).toEqual(['off true']);
+  await s.wait(1000);
+  expect([s.rest()!.night, f.switched()]).toEqual([true, ['off true', 'off true']]);
+});
+
+test('an alarm at night switches it on as long as it is there, as bright as the rest screen of the day', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const cold = sensorTile('t-cold', 'device-13', 'measure_temperature', { limits: { measure_temperature: { alarm: { below: 1000 } } } });
+  const s = servedLaunch({ layout: hubLayout([overview([ownSection('own:a', [cold])])]), wall: OFF });
+  await settle(s.app);
+  await s.wait(30_000);
+  expect([s.rest()!.night, f.switched(), f.calls.at(-1)]).toEqual([true, [], 'level 64']);
+  s.hub.emit({ type: 'capability', deviceId: 'device-13', capabilityId: 'measure_temperature', value: 2000, at: null });
+  // an alarm of a limit stays a minute after it is over
+  await s.wait(59_000);
+  expect(f.switched()).toEqual([]);
+  await s.wait(2000);
+  expect([f.switched(), f.calls.slice(-3)]).toEqual([['off true'], ['level 1', 'bind screenOn', 'off true']]);
+  s.hub.emit({ type: 'capability', deviceId: 'device-13', capabilityId: 'measure_temperature', value: 3, at: null });
+  await s.wait(1000);
+  expect(f.calls.slice(-2)).toEqual(['level 64', 'on']);
+});
+
+test('never off while somebody has a look at the night, arranges, or in a window as narrow as a phone', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const s = servedLaunch({ layout: two(), wall: OFF });
+  await settle(s.app);
+  s.app.panel = 'wall';
+  await settle(s.app);
+  wallPanel(s.app).dispatchEvent(new CustomEvent('preview', { detail: { look: 'night' } }));
+  await s.wait(1000);
+  expect([s.rest()!.night, f.switched()]).toEqual([true, []]);
+  touchOnce();
+  await s.wait(1000);
+  s.app.panel = 'none';
+  s.dashboard().dispatchEvent(new CustomEvent('toggle-edit'));
+  await s.wait(3 * MINUTE);
+  expect([s.app.state.editing, s.rest(), f.switched()]).toEqual([true, null, []]);
+  // done arranging in a window as narrow as a phone
+  phone.matches = true;
+  for (const listener of [...phoneListeners]) listener();
+  await settle(s.app);
+  s.dashboard().dispatchEvent(new CustomEvent('done'));
+  await s.wait(3 * MINUTE);
+  expect([s.rest(), f.switched()]).toEqual([null, []]);
+});
+
+test('without Off, on a page with its own key, or without a trial that worked: nothing new is asked of Fully', async () => {
+  vi.setSystemTime(at('23:00'));
+  for (const wall of [{ ...OFF, screen: { ...OFF.screen, off: false } }, { ...OFF, screen: { ...OFF.screen, offTried: { at: 1, ok: false } } }]) {
+    const f = switchingFully();
+    const s = servedLaunch({ wall });
+    await settle(s.app);
+    await s.wait(2 * MINUTE);
+    expect([s.rest()!.night, f.calls.every((call) => call.startsWith('level '))]).toEqual([true, true]);
+    s.app.remove();
+  }
+  const f = switchingFully();
+  const s = await launch({ wall: OFF });
+  await s.wait(2 * MINUTE);
+  expect([s.rest()!.night, f.calls.every((call) => call.startsWith('level '))]).toEqual([true, true]);
+});
+
+test('a page that starts in the night with Off and the screen off begins with the night image, and leaves it off', async () => {
+  vi.setSystemTime(at('23:30'));
+  const f = switchingFully();
+  f.screen.on = false;
+  const s = servedLaunch({ wall: OFF, peek: true });
+  await settle(s.app);
+  expect([s.rest()?.night, f.screen.on, f.switched()]).toEqual([true, false, ['off true']]);
+  // it is taken as its own: a flow switches it on
+  await s.does({ do: 'wake' });
+  expect([f.screen.on, f.switched()]).toEqual([true, ['off true', 'on']]);
+});
+
+// ----- the trial -----
+
+/** Off chosen, not tried yet. */
+const UNTRIED: WallSettings = { ...ON, screen: { ...ON.screen, rest: 25, night: 'dim', off: true } };
+
+async function trying(options: Parameters<typeof servedLaunch>[0] = {}) {
+  const f = switchingFully();
+  const s = servedLaunch({ wall: UNTRIED, ...options });
+  await settle(s.app);
+  s.app.panel = 'wall';
+  await settle(s.app);
+  const begun = Date.now();
+  wallPanel(s.app).dispatchEvent(new CustomEvent('try-off'));
+  await settle(s.app);
+  const tried = () => s.app.state.wall.screen.offTried;
+  const keptNow = () => JSON.parse(window.localStorage.getItem(TRIED_KEY) ?? 'null') as unknown;
+  return { ...s, f, begun, tried, keptNow };
+}
+
+test('a trial: the mark is kept before the screen goes off, the app wakes it after ninety seconds, and then Off works', async () => {
+  const s = await trying();
+  expect([s.f.switched(), s.trials.asked, s.told.at(-1)]).toEqual([['off true'], [90], { rest: true, fully: true, dark: true }]);
+  expect(s.f.kept.map((text) => JSON.parse(text!) as unknown)).toEqual([{ at: s.begun, ok: false }]);
+  expect(s.tried()).toEqual({ at: s.begun, ok: false });
+  await s.wait(90_000);
+  // nothing comes in between, not the rest screen either
+  expect([s.f.switched(), s.rest(), s.app.panel]).toEqual([['off true'], null, 'wall']);
+  expect(await s.does({ do: 'wake', try: true })).toBe(true);
+  // on at once; it counts once the screen is seen to be on a moment later
+  expect([s.f.switched(), s.tried(), s.app.panel]).toEqual([['off true', 'on'], { at: s.begun, ok: false }, 'wall']);
+  await s.wait(5000);
+  expect([s.tried(), s.keptNow(), s.app.panel]).toEqual([{ at: s.begun, ok: true }, { at: s.begun, ok: true }, 'wall']);
+});
+
+test('after a trial the rest screen waits its whole time again, so that how it went can be read', async () => {
+  const s = await trying({ wall: { ...UNTRIED, after: 1 } });
+  await s.wait(90_000);
+  expect(await s.does({ do: 'wake', try: true })).toBe(true);
+  // not while the screen is looked at either
+  await s.wait(5000);
+  expect([s.tried()?.ok, s.rest(), s.app.panel]).toEqual([true, null, 'wall']);
+  // the silence starts anew once it is over
+  await s.wait(MINUTE - 1000);
+  expect([s.rest(), s.app.panel]).toEqual([null, 'wall']);
+  await s.wait(2000);
+  expect(s.rest()).not.toBeNull();
+});
+
+test('a flow’s wake during a trial wakes and breaks it off; the wake of that trial, when it comes, does nothing', async () => {
+  const s = await trying();
+  await s.wait(30_000);
+  expect(await s.does({ do: 'wake' })).toBe(true);
+  expect([s.f.switched(), s.tried()]).toEqual([['off true', 'on'], null]);
+  s.app.panel = 'none';
+  await settle(s.app);
+  await s.wait(2 * MINUTE);
+  expect(s.rest()).not.toBeNull();
+  // the wake the app on the hub still sends at the time of the trial
+  expect(await s.does({ do: 'wake', try: true })).toBe(true);
+  expect([s.rest() === null, s.tried(), s.f.switched()]).toEqual([false, null, ['off true', 'on']]);
+});
+
+test('an alarm during a trial switches the screen on and breaks the trial off', async () => {
+  const hot = sensorTile('t-hot', 'device-13', 'measure_temperature', { limits: { measure_temperature: { alarm: { above: 1000 } } } });
+  const s = await trying({ layout: hubLayout([overview([ownSection('own:a', [hot])])]) });
+  expect(s.f.switched()).toEqual(['off true']);
+  s.hub.emit({ type: 'capability', deviceId: 'device-13', capabilityId: 'measure_temperature', value: 2000, at: null });
+  await s.wait(1000);
+  expect([s.f.switched(), s.tried()]).toEqual([['off true', 'on'], null]);
+});
+
+test('Fully that will not switch the screen off: the trial did not work, at once', async () => {
+  const f = switchingFully();
+  (window as unknown as { fully: { turnScreenOff(): void } }).fully.turnScreenOff = () => { throw new Error('refused'); };
+  const s = servedLaunch({ wall: UNTRIED });
+  await settle(s.app);
+  s.app.panel = 'wall';
+  await settle(s.app);
+  wallPanel(s.app).dispatchEvent(new CustomEvent('try-off'));
+  await s.wait(1000);
+  expect([s.app.state.wall.screen.offTried?.ok, wallPanel(s.app).trying, f.switched()]).toEqual([false, false, []]);
+  await s.wait(90_000);
+  expect(await s.does({ do: 'wake', try: true })).toBe(true);
+  expect(s.app.state.wall.screen.offTried?.ok).toBe(false);
+});
+
+test('a trial without the wake of the app: the page switches the screen on itself, and Off did not work', async () => {
+  const s = await trying();
+  await s.wait(101_000);
+  expect(s.f.switched()).toEqual(['off true']);
+  await s.wait(1000);
+  expect([s.f.switched(), s.tried(), s.keptNow()]).toEqual([['off true', 'on'], { at: s.begun, ok: false }, { at: s.begun, ok: false }]);
+});
+
+test('the power button during a trial: it did not work, and the screen is left on', async () => {
+  const s = await trying();
+  await s.wait(40_000);
+  s.f.press();
+  await settle(s.app);
+  expect([s.f.switched(), s.tried(), s.f.screen.on]).toEqual([['off true'], { at: s.begun, ok: false }, true]);
+  await s.wait(MINUTE);
+  expect(s.f.switched()).toEqual(['off true']);
+});
+
+test('a flow or a touch during a trial breaks it off: it counts for nothing, and what came of the flow is done', async () => {
+  const before = { at: 5, ok: true };
+  const s = await trying({ wall: { ...UNTRIED, screen: { ...UNTRIED.screen, offTried: before } } });
+  expect(await s.does({ do: 'message', text: 'De deur', for: 30 })).toBe(true);
+  expect([s.f.switched(), s.tried(), s.keptNow(), s.app.wallMessage?.text]).toEqual([['off true', 'on'], before, before, 'De deur']);
+  wallPanel(s.app).dispatchEvent(new CustomEvent('try-off'));
+  await settle(s.app);
+  touchOnce();
+  await settle(s.app);
+  expect([s.f.switched(), s.tried()]).toEqual([['off true', 'on', 'off true', 'on'], before]);
+});
+
+test('the app that does not take the trial: over at once, and Off did not work', async () => {
+  const f = switchingFully();
+  const s = servedLaunch({ wall: UNTRIED });
+  s.trials.taken = false;
+  await settle(s.app);
+  s.app.panel = 'wall';
+  await settle(s.app);
+  wallPanel(s.app).dispatchEvent(new CustomEvent('try-off'));
+  await settle(s.app);
+  expect([f.switched(), s.app.state.wall.screen.offTried?.ok]).toEqual([['off true', 'on'], false]);
+});
+
+test('a page that starts and finds a trial that did not end on this device says that Off did not work', async () => {
+  const mark = { at: Date.now() - 30_000, ok: false };
+  window.localStorage.setItem(TRIED_KEY, JSON.stringify(mark));
+  switchingFully();
+  const s = servedLaunch({ wall: { ...UNTRIED, screen: { ...UNTRIED.screen, offTried: { at: 5, ok: true } } }, peek: true });
+  await settle(s.app);
+  expect(s.app.state.wall.screen.offTried).toEqual(mark);
+  // what is kept that is not newer changes nothing
+  document.body.replaceChildren();
+  window.localStorage.setItem(TRIED_KEY, JSON.stringify({ at: 4, ok: false }));
+  const older = servedLaunch({ wall: { ...UNTRIED, screen: { ...UNTRIED.screen, offTried: { at: 5, ok: true } } }, peek: true });
+  await settle(older.app);
+  expect(older.app.state.wall.screen.offTried).toEqual({ at: 5, ok: true });
+});
+
+test('no trial where the screen cannot be switched off: on a page with its own key, or with Fully that cannot', async () => {
+  const f = switchingFully();
+  const s = await launch({ wall: UNTRIED });
+  s.app.panel = 'wall';
+  await settle(s.app);
+  wallPanel(s.app).dispatchEvent(new CustomEvent('try-off'));
+  await s.wait(2 * MINUTE);
+  expect([f.switched(), s.app.state.wall.screen.offTried]).toEqual([[], null]);
+  s.app.remove();
+  const calls = fakeFully();
+  const plain = servedLaunch({ wall: UNTRIED });
+  await settle(plain.app);
+  plain.app.panel = 'wall';
+  await settle(plain.app);
+  wallPanel(plain.app).dispatchEvent(new CustomEvent('try-off'));
+  await settle(plain.app);
+  expect([plain.trials.asked, plain.app.state.wall.screen.offTried, calls.every((call) => call.startsWith('level '))]).toEqual([[], null, true]);
+});
+
+test('the panel knows whether Off can be there, whether a trial is under way, and what the tablet is called in the flows', async () => {
+  const s = await trying();
+  const panel = wallPanel(s.app);
+  expect([panel.canOff, panel.trying, panel.tabletName]).toEqual([true, true, null]);
+  await s.name('Tablet in de hal');
+  await s.wait(90_000);
+  await s.does({ do: 'wake', try: true });
+  // busy until the screen was seen to be on again
+  expect(panel.trying).toBe(true);
+  await s.wait(5000);
+  expect([panel.canOff, panel.trying, panel.tabletName]).toEqual([true, false, 'Tablet in de hal']);
+  s.app.remove();
+  fakeFully();
+  const plain = servedLaunch({ wall: UNTRIED });
+  await settle(plain.app);
+  await plain.name('Tablet in de hal');
+  expect([wallPanel(plain.app).canOff, wallPanel(plain.app).tabletName]).toEqual([false, 'Tablet in de hal']);
+  plain.app.remove();
+  switchingFully();
+  const own = await launch({ wall: UNTRIED });
+  expect([wallPanel(own.app).canOff, wallPanel(own.app).tabletName]).toEqual([false, null]);
+});
+
+// ----- kiosk mode -----
+
+const confirm = (app: MhApp) => app.shadowRoot!.querySelector('mh-dialog.confirm') as HTMLElement & { open: boolean; heading: string };
+const snackbar = (app: MhApp): string => app.shadowRoot!.querySelector('mh-snackbar')?.shadowRoot?.textContent ?? '';
+const answer = async (app: MhApp, label: string) => {
+  [...confirm(app).querySelectorAll<HTMLElement>('mh-button')].find((b) => b.textContent!.trim() === label)!.click();
+  await settle(app);
+};
+
+test('kiosk mode: a short tap on the lock says how; held, it asks, and switched off everything is back', async () => {
+  const KIOSK: WallSettings = { ...ON, kiosk: true };
+  const s = await launch({ wall: KIOSK });
+  const rail = () => deep(s.app, 'mh-rail') as HTMLElement & { kiosk: boolean };
+  expect(rail().kiosk).toBe(true);
+  const lock = () => deep(rail(), 'mh-kiosk-lock');
+  lock().dispatchEvent(new CustomEvent('kiosk-hint', { bubbles: true, composed: true }));
+  await settle(s.app);
+  expect(snackbar(s.app)).toContain('Houd het slotje vijf seconden vast om de kioskstand uit te zetten.');
+  expect(confirm(s.app)?.open ?? false).toBe(false);
+  lock().dispatchEvent(new CustomEvent('kiosk-held', { bubbles: true, composed: true }));
+  await settle(s.app);
+  expect([confirm(s.app).open, confirm(s.app).heading]).toEqual([true, 'Kioskstand uitzetten?']);
+  expect(confirm(s.app).textContent).toContain('Bewerken, Thema en Instellingen komen terug op deze tablet. Zet hem weer aan bij Instellingen → Wandtablet.');
+  await answer(s.app, 'Annuleren');
+  expect([confirm(s.app).open, s.configStore.stored().wall.kiosk, rail().kiosk]).toEqual([false, true, true]);
+  lock().dispatchEvent(new CustomEvent('kiosk-held', { bubbles: true, composed: true }));
+  await settle(s.app);
+  await answer(s.app, 'Uitzetten');
+  // the rest of what this tablet does stays as it was
+  expect([confirm(s.app).open, s.configStore.stored().wall, rail().kiosk]).toEqual([false, ON, false]);
+});
+
+test('kiosk mode: the theme and the settings do not open by any way; one that is open closes when another tab switches it on', async () => {
+  const s = await launch({ wall: { ...ON, kiosk: true } });
+  await s.go('settings');
+  await s.go('theme');
+  expect(s.app.panel).toBe('none');
+  document.body.replaceChildren();
+  const other = await launch({ wall: ON });
+  await other.go('settings');
+  expect(other.app.panel).toBe('settings');
+  other.configStore.stored().wall = { ...ON, kiosk: true };
+  await other.outside();
+  expect(other.app.panel).toBe('none');
+});
+
+test('a flow wakes the wall tablet as a touch does: the rest screen goes, and the time of silence starts anew', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  await s.wait(2 * MINUTE);
+  expect(s.rest()).not.toBeNull();
+  expect(await s.does({ do: 'wake' })).toBe(true);
+  expect(s.rest()).toBeNull();
+  // the rest screen comes after two minutes; a wake in between starts them anew
+  await s.wait(MINUTE + 50 * 1000);
+  expect(s.rest()).toBeNull();
+  expect(await s.does({ do: 'wake' })).toBe(true);
+  await s.wait(30 * 1000);
+  expect(s.rest()).toBeNull();
+  await s.wait(2 * MINUTE);
+  expect(s.rest()).not.toBeNull();
+});
+
+test('a flow shows a dashboard: at the top, without windows, without the rest screen; one that is not there is refused', async () => {
+  const s = servedLaunch({ layout: two() });
+  await settle(s.app);
+  const id = Object.keys((await s.hub.connect()).devices)[0]!;
+  (s.dashboard() as unknown as { ctx: { actions: { openDevice(id: string): void } } }).ctx.actions.openDevice(id);
+  await settle(s.app);
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  expect(await s.does({ do: 'show', board: 'd-1' })).toBe(true);
+  expect([s.dashboard().boardName, s.app.state.openDeviceId, scroll.mock.calls.length > 0]).toEqual(['Buiten', null, true]);
+  scroll.mockRestore();
+  await s.wait(2 * MINUTE);
+  expect(s.rest()).not.toBeNull();
+  const room = (await s.hub.connect()).devices[id]!.zoneId!;
+  expect(await s.does({ do: 'show', board: roomBoardId(room) })).toBe(true);
+  expect([s.rest(), s.app.state.boardId]).toEqual([null, roomBoardId(room)]);
+  for (const board of ['nowhere', roomBoardId('nowhere')]) expect(await s.does({ do: 'show', board })).toBe(false);
+  expect(s.app.state.boardId).toBe(roomBoardId(room));
+});
+
+test('a question about something dangerous goes the way of Cancel, never of the answer', async () => {
+  const s = servedLaunch({ layout: two() });
+  await settle(s.app);
+  for (const action of [{ do: 'wake' }, { do: 'show', board: 'd-1' }] as const) {
+    const run = vi.fn();
+    (s.app as unknown as { ask(question: { heading: string; text: string; ok: string; run(): void }): void }).ask({ heading: 'Voordeur ontgrendelen?', text: '', ok: 'Ontgrendelen', run });
+    await settle(s.app);
+    expect(confirm(s.app).open).toBe(true);
+    expect(await s.does(action)).toBe(true);
+    expect([confirm(s.app).open, run.mock.calls.length]).toEqual([false, 0]);
+  }
+});
+
+test('a tablet that is being arranged does not jump to another dashboard', async () => {
+  const s = servedLaunch({ layout: two() });
+  await settle(s.app);
+  s.dashboard().dispatchEvent(new CustomEvent('toggle-edit'));
+  await settle(s.app);
+  expect(s.app.state.editing).toBe(true);
+  // it came: the tablet chose to stay
+  expect(await s.does({ do: 'show', board: 'd-1' })).toBe(true);
+  expect([s.app.state.editing, s.app.state.boardId]).toEqual([true, 'overview']);
+});
+
+const messageCard = (app: MhApp) => app.shadowRoot!.querySelector('mh-wall-message') as (HTMLElement & { look: string; message: unknown }) | null;
+/** What a message over the dashboard says; null when none stands there. */
+const messageOver = (app: MhApp): string | null => messageCard(app)?.shadowRoot?.querySelector('.card .text')?.textContent ?? null;
+/** What has the focus, through every shadow root. */
+const deepFocus = (): Element | null => {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active;
+};
+
+test('a flow shows a message over the dashboard: the focus stays where it is, and it goes when its time is over', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  expect(messageOver(s.app)).toBeNull();
+  const lamp = lampFace(s.app) as HTMLElement;
+  lamp.focus();
+  const focus = deepFocus();
+  expect(await s.does({ do: 'message', text: 'De wasmachine is klaar.', for: 30 })).toBe(true);
+  expect([messageOver(s.app), messageCard(s.app)!.look, deepFocus() === focus]).toEqual(['De wasmachine is klaar.', 'over', true]);
+  // it wakes nothing and closes nothing
+  expect([s.rest(), s.app.state.boardId]).toEqual([null, 'overview']);
+  await s.wait(29_000);
+  expect(messageOver(s.app)).toBe('De wasmachine is klaar.');
+  await s.wait(1000);
+  expect(messageOver(s.app)).toBeNull();
+});
+
+test('a new message takes the place of the one before; the same again stays longer; OK closes it', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  await s.does({ do: 'message', text: 'De deur', for: 10 });
+  await s.wait(5000);
+  await s.does({ do: 'message', text: 'De deur', for: 30 });
+  await s.wait(20_000);
+  expect(messageOver(s.app)).toBe('De deur');
+  await s.does({ do: 'message', text: 'De was', for: 'ok' });
+  expect(messageOver(s.app)).toBe('De was');
+  await s.wait(MINUTE);
+  expect(messageOver(s.app)).toBe('De was');
+  const ok = messageCard(s.app)!.shadowRoot!.querySelector<HTMLElement>('mh-button')!;
+  ok.focus();
+  ok.click();
+  await settle(s.app);
+  expect(messageOver(s.app)).toBeNull();
+  // the focus was on OK: it goes to the dashboard, not to nowhere
+  expect(deepFocus()).not.toBe(document.body);
+});
+
+test('a message never stands above a question about something dangerous, and leaves it be', async () => {
+  const s = servedLaunch({ layout: two() });
+  await settle(s.app);
+  const run = vi.fn();
+  (s.app as unknown as { ask(question: { heading: string; text: string; ok: string; run(): void }): void }).ask({ heading: 'Voordeur ontgrendelen?', text: '', ok: 'Ontgrendelen', run });
+  await settle(s.app);
+  expect(await s.does({ do: 'message', text: 'De deur', for: 30 })).toBe(true);
+  expect([confirm(s.app).open, run.mock.calls.length, messageOver(s.app)]).toEqual([true, 0, 'De deur']);
+  const layer = (name: string) => Number(document.documentElement.style.getPropertyValue(`--layer-${name}`));
+  expect(layer('wall-message')).toBeGreaterThan(layer('sheet'));
+  expect(layer('wall-message')).toBeLessThan(layer('dialog-scrim'));
+});
+
+test('a tablet that is being arranged gets the message too', async () => {
+  const s = servedLaunch({ layout: two() });
+  await settle(s.app);
+  s.dashboard().dispatchEvent(new CustomEvent('toggle-edit'));
+  await settle(s.app);
+  expect(await s.does({ do: 'message', text: 'De deur', for: 30 })).toBe(true);
+  expect([s.app.state.editing, messageOver(s.app)]).toEqual([true, 'De deur']);
+});
+
+/** The message on the rest screen; null when none stands there. */
+const restMessage = (s: { rest(): MhRestScreen | null }) => {
+  const card = s.rest()?.shadowRoot?.querySelector('mh-wall-message') as (HTMLElement & { look: string; message: unknown }) | null ?? null;
+  return card?.message ? card : null;
+};
+/** What reads a message out on the rest screen, with or without one. */
+const restRegion = (s: { rest(): MhRestScreen | null }) => s.rest()?.shadowRoot?.querySelector('mh-wall-message')?.shadowRoot?.querySelector('[role="status"]') ?? null;
+
+test('a message that comes while the rest screen is there is read out: what reads it out was there before it came', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  await s.wait(2 * MINUTE);
+  const region = restRegion(s);
+  expect([s.rest() !== null, region?.isConnected, region?.textContent?.trim()]).toEqual([true, true, '']);
+  expect(await s.does({ do: 'message', text: 'Er staat iemand aan de voordeur.', for: 'ok' })).toBe(true);
+  expect(restRegion(s)).toBe(region);
+  expect(region!.textContent).toContain('Er staat iemand aan de voordeur.');
+});
+
+test('on the rest screen a message stands in it; a tap on it closes it, and the rest screen stays', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  await s.wait(2 * MINUTE);
+  expect(await s.does({ do: 'message', text: 'Er staat iemand aan de voordeur.', for: 'ok' })).toBe(true);
+  expect([restMessage(s)?.look, messageOver(s.app)]).toEqual(['rest', null]);
+  tap(restMessage(s)!.shadowRoot!.querySelector('.text')!);
+  await s.wait(1000);
+  expect([s.rest() !== null, restMessage(s), messageOver(s.app)]).toEqual([true, null, null]);
+});
+
+test('a tap beside it wakes, and the message is then over the dashboard until its time is over', async () => {
+  const s = servedLaunch();
+  await settle(s.app);
+  await s.wait(2 * MINUTE);
+  await s.does({ do: 'message', text: 'De wasmachine is klaar.', for: 60 });
+  tap(s.rest()!.shadowRoot!.querySelector('.clock')!);
+  await s.wait(1000);
+  expect([s.rest(), messageOver(s.app)]).toEqual([null, 'De wasmachine is klaar.']);
+  await s.wait(MINUTE);
+  expect(messageOver(s.app)).toBeNull();
+});
+
+test('a message that stands when the rest screen comes goes along into it; at night it stands under the clock', async () => {
+  vi.setSystemTime(at('23:30'));
+  const s = servedLaunch();
+  await settle(s.app);
+  await s.does({ do: 'message', text: 'Het tuinhek staat nog open.', for: 'ok' });
+  expect(messageOver(s.app)).toBe('Het tuinhek staat nog open.');
+  await s.wait(MINUTE);
+  expect([restMessage(s)?.look, messageOver(s.app)]).toEqual(['night', null]);
+});
+
+/** A house with a doorbell with two lenses beside what the camper has. */
+const doorbellHub = () => {
+  const camper = camperSnapshot();
+  const door = cameraDevices.doorbellDual({ name: 'Voordeur' });
+  return fakeHub({ ...camper, devices: { ...camper.devices, [door.id]: door } });
+};
+const DOOR = { do: 'camera', deviceId: 'doorbell-front', for: 30 } as const;
+const cameraCard = (app: MhApp) => app.shadowRoot!.querySelector('mh-wall-camera') as (HTMLElement & { look: string; camera: { until: number | null } | null }) | null;
+/** The name of the camera over the dashboard; null when none stands there. */
+const cameraOver = (app: MhApp): string | null => cameraCard(app)?.shadowRoot?.querySelector('.card .name')?.textContent ?? null;
+/** The camera on the rest screen; null when none stands there. */
+const restCamera = (s: { rest(): MhRestScreen | null }) => s.rest()?.shadowRoot?.querySelector('mh-wall-camera') as (HTMLElement & { look: string }) | null ?? null;
+const restCameraName = (s: { rest(): MhRestScreen | null }) => restCamera(s)?.shadowRoot?.querySelector('.card .name')?.textContent ?? null;
+const ask = (app: MhApp, type: 'camera-close' | 'camera-longer') => {
+  cameraCard(app)!.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true }));
+};
+
+test('a flow shows a camera over the dashboard: the focus stays where it is, nothing else changes, and it goes when its time is over', async () => {
+  const s = servedLaunch({ hub: doorbellHub() });
+  await settle(s.app);
+  expect(cameraOver(s.app)).toBeNull();
+  const lamp = lampFace(s.app) as HTMLElement;
+  lamp.focus();
+  const focus = deepFocus();
+  expect(await s.does(DOOR)).toBe(true);
+  expect([cameraOver(s.app), cameraCard(s.app)!.look, deepFocus() === focus]).toEqual(['Voordeur', 'over', true]);
+  expect([s.rest(), s.app.state.boardId, s.app.state.openDeviceId]).toEqual([null, 'overview', null]);
+  // the picture comes the way of every camera
+  const view = cameraCard(s.app)!.shadowRoot!.querySelector('mh-camera-view')!;
+  expect(view.shadowRoot!.querySelector('img.layer')!.getAttribute('src')).toMatch(/^api\/camera\/doorbell-front\/img-front\?/);
+  await s.wait(29_000);
+  expect(cameraOver(s.app)).toBe('Voordeur');
+  await s.wait(1000);
+  expect(cameraOver(s.app)).toBeNull();
+});
+
+test('not without the right to view cameras, nor a camera the page does not know, nor a device that is no camera', async () => {
+  const s = servedLaunch({ hub: doorbellHub(), cameras: false });
+  await settle(s.app);
+  expect(await s.does(DOOR)).toBe(false);
+  await s.see(true);
+  const lamp = Object.values((await s.hub.connect()).devices).find((device) => device.deviceClass === 'light')!;
+  for (const deviceId of ['gone', lamp.id]) expect(await s.does({ ...DOOR, deviceId })).toBe(false);
+  expect(cameraOver(s.app)).toBeNull();
+  expect(await s.does(DOOR)).toBe(true);
+  expect(cameraOver(s.app)).toBe('Voordeur');
+});
+
+test('longer gives it half a minute more; the same camera again stays longer; Close closes it, and the focus goes to what is there', async () => {
+  const s = servedLaunch({ hub: doorbellHub() });
+  await settle(s.app);
+  await s.does(DOOR);
+  await s.wait(20_000);
+  ask(s.app, 'camera-longer');
+  await settle(s.app);
+  await s.wait(30_000);
+  expect(cameraOver(s.app)).toBe('Voordeur');
+  await s.does({ ...DOOR, for: 'ok' });
+  expect([cameraOver(s.app), cameraCard(s.app)!.camera!.until]).toEqual(['Voordeur', null]);
+  const close = [...cameraCard(s.app)!.shadowRoot!.querySelectorAll<HTMLElement>('mh-button')].find((one) => one.textContent!.trim() === 'Sluiten')!;
+  close.focus();
+  close.click();
+  await settle(s.app);
+  expect(cameraOver(s.app)).toBeNull();
+  expect(deepFocus()).not.toBe(document.body);
+  // until somebody taps Close it stays, also on the rest screen that comes meanwhile
+  await s.does({ ...DOOR, for: 'ok' });
+  await s.wait(5 * MINUTE);
+  expect([s.rest() !== null, restCameraName(s)]).toEqual([true, 'Voordeur']);
+});
+
+test('taking away the right to view cameras closes it at once; so does a camera that goes from the hub', async () => {
+  const s = servedLaunch({ hub: doorbellHub() });
+  await settle(s.app);
+  await s.does({ ...DOOR, for: 'ok' });
+  expect(cameraOver(s.app)).toBe('Voordeur');
+  await s.see(false);
+  expect(cameraOver(s.app)).toBeNull();
+  await s.see(true);
+  expect(cameraOver(s.app)).toBeNull();
+  await s.does({ ...DOOR, for: 'ok' });
+  s.hub.emit({ type: 'deviceRemoved', deviceId: 'doorbell-front' });
+  await s.wait(100);
+  expect(cameraOver(s.app)).toBeNull();
+  expect(cameraCard(s.app)?.camera ?? null).toBeNull();
+});
+
+test('a camera breaks a trial off and a question about something dangerous goes the way of Cancel; a tablet being arranged stays so', async () => {
+  const s = servedLaunch({ hub: doorbellHub(), layout: two() });
+  await settle(s.app);
+  const run = vi.fn();
+  (s.app as unknown as { ask(question: { heading: string; text: string; ok: string; run(): void }): void }).ask({ heading: 'Voordeur ontgrendelen?', text: '', ok: 'Ontgrendelen', run });
+  await settle(s.app);
+  expect(await s.does(DOOR)).toBe(true);
+  expect([confirm(s.app).open, run.mock.calls.length, cameraOver(s.app)]).toEqual([false, 0, 'Voordeur']);
+  const layer = (name: string) => Number(document.documentElement.style.getPropertyValue(`--layer-${name}`));
+  expect(layer('wall-camera')).toBeGreaterThan(layer('wall-message'));
+  expect(layer('wall-camera')).toBeLessThan(layer('dialog-scrim'));
+  ask(s.app, 'camera-close');
+  s.dashboard().dispatchEvent(new CustomEvent('toggle-edit'));
+  await settle(s.app);
+  expect(await s.does(DOOR)).toBe(true);
+  expect([s.app.state.editing, cameraOver(s.app)]).toEqual([true, 'Voordeur']);
+});
+
+test('on the rest screen it stands in it, and the rest screen stays; at night in the colours of the night', async () => {
+  const s = servedLaunch({ hub: doorbellHub() });
+  await settle(s.app);
+  await s.wait(2 * MINUTE);
+  expect(s.rest()).not.toBeNull();
+  expect(await s.does(DOOR)).toBe(true);
+  expect([s.rest() !== null, restCameraName(s), restCamera(s)!.look, cameraOver(s.app)]).toEqual([true, 'Voordeur', 'rest', null]);
+  expect(restCamera(s)!.hasAttribute('data-rest-through')).toBe(true);
+  // a tap on it is its own: the rest screen stays
+  const card = restCamera(s)!.shadowRoot!.querySelector('.card')!;
+  for (const type of ['pointerdown', 'pointerup', 'click']) card.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true, pointerType: 'touch' }));
+  await s.wait(1000);
+  expect([s.rest() !== null, restCameraName(s)]).toEqual([true, 'Voordeur']);
+  restCamera(s)!.dispatchEvent(new CustomEvent('camera-close', { bubbles: true, composed: true }));
+  await settle(s.app);
+  expect([s.rest() !== null, restCameraName(s)]).toEqual([true, null]);
+  vi.setSystemTime(at('23:30'));
+  await s.wait(MINUTE);
+  expect(s.rest()!.night).toBe(true);
+  await s.does(DOOR);
+  expect(restCamera(s)!.look).toBe('night');
+});
+
+test('a camera at night lights the screen a minute at the most, as a message does', async () => {
+  vi.setSystemTime(at('23:00'));
+  const f = switchingFully();
+  const s = servedLaunch({ hub: doorbellHub(), wall: OFF });
+  await settle(s.app);
+  await s.wait(30_000);
+  expect(await s.does({ ...DOOR, for: 'ok' })).toBe(true);
+  expect([restCameraName(s), f.switched()]).toEqual(['Voordeur', ['off true', 'on']]);
+  await s.wait(59_000);
+  expect(f.switched()).toEqual(['off true', 'on']);
+  await s.wait(1000);
+  expect([restCameraName(s), f.switched()]).toEqual(['Voordeur', ['off true', 'on', 'off true']]);
+});
+
+/** Whether the picture of the camera on the rest screen or over the dashboard is live; null when no camera stands there. */
+const livePicture = (card: HTMLElement | null): boolean | null => {
+  const view = card?.shadowRoot?.querySelector('.card mh-camera-view') as (HTMLElement & { active: boolean }) | null | undefined;
+  return view ? view.active : null;
+};
+
+test('on the rest screen the picture is live while the screen is lit for it and after a touch on it; over the dashboard all the time', async () => {
+  const s = servedLaunch({ hub: doorbellHub() });
+  await settle(s.app);
+  await s.does({ ...DOOR, for: 'ok' });
+  await s.wait(110_000);
+  expect([s.rest(), livePicture(cameraCard(s.app))]).toEqual([null, true]);
+  await s.wait(10_000);
+  expect([s.rest() !== null, restCameraName(s), livePicture(restCamera(s))]).toEqual([true, 'Voordeur', false]);
+  // somebody touches it: live for half a minute, and the rest screen stays
+  restCamera(s)!.shadowRoot!.querySelector('.card')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerType: 'touch' }));
+  await settle(s.app);
+  expect([s.rest() !== null, livePicture(restCamera(s))]).toEqual([true, true]);
+  await s.wait(30_000);
+  expect(livePicture(restCamera(s))).toBe(false);
+  // it comes again: live for a minute
+  await s.does({ ...DOOR, for: 'ok' });
+  expect(livePicture(restCamera(s))).toBe(true);
+  await s.wait(60_000);
+  expect([restCameraName(s), livePicture(restCamera(s))]).toEqual(['Voordeur', false]);
+});
+
+test('a camera that is not in the house the hub tells anew, as after the connection was away, closes', async () => {
+  const s = servedLaunch({ hub: doorbellHub() });
+  await settle(s.app);
+  await s.does({ ...DOOR, for: 'ok' });
+  expect(cameraOver(s.app)).toBe('Voordeur');
+  const store = (s.app as unknown as { store: { load(snapshot: unknown): void; getSnapshot(): { devices: Record<string, unknown> } | null } }).store;
+  const house = store.getSnapshot()!;
+  delete house.devices['doorbell-front'];
+  store.load(house);
+  await s.wait(100);
+  expect([cameraOver(s.app), cameraCard(s.app)?.camera ?? null]).toEqual([null, null]);
 });

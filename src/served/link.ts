@@ -1,5 +1,7 @@
 // The way to the app on the hub that served this page: requests to its own address, and one live stream.
 
+import { wallMessage, type WallMessage } from '../wall/message';
+
 /** The part of EventSource that is used. */
 export interface EventStream {
   readonly readyState: number;
@@ -22,10 +24,10 @@ export type LinkEvents = {
   /**
    * The stream is there: again, or for the first time. `looks`: the number of the looks of the house, null from a hub
    * that has none; `rescue`: how often the owner put every device back in Rustig, absent where that is not counted;
-   * `stream`: the number the hub gave this stream; `gap`: how long in ms nothing came from the hub before it, absent
-   * the first time.
+   * `stream`: the number the hub gave this stream; `name`: what this device is called in the flow cards; `gap`: how long
+   * in ms nothing came from the hub before it, absent the first time.
    */
-  open: { revision: number; role: Role | null; looks: number | null; rescue?: number; widgets?: number; stream?: string; gap?: number };
+  open: { revision: number; role: Role | null; looks: number | null; rescue?: number; widgets?: number; stream?: string; name?: string; gap?: number; cameras?: boolean };
   /** The stream went, or did not come; it is tried again by itself. */
   lost: null;
   hub: unknown;
@@ -40,12 +42,18 @@ export type LinkEvents = {
   build: string;
   /** What this device may do from now on. */
   role: Role;
+  /** Camera viewing access changed for this device. */
+  access: { cameras: boolean };
   /** This device was taken away by the owner. */
   unpaired: null;
   /** A piece of news of an app on the hub, for its widgets. */
   'app-event': { app: string; event: string; data: unknown };
   /** The hub missed news of an app for a while: its widgets start anew. */
   'app-gap': { app: string };
+  /** A flow on the hub has this wall tablet do something. */
+  wall: WallMessage;
+  /** This device is called otherwise in the flow cards from now on. */
+  name: string;
 };
 
 /** Without any sign of life for this long the stream counts as gone: the server sends one every twenty seconds. */
@@ -70,7 +78,7 @@ export class RequestError extends Error {
 }
 
 export function createLink(deps: LinkDeps) {
-  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), night: new Set(), build: new Set(), role: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set() };
+  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), night: new Set(), build: new Set(), role: new Set(), access: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set(), wall: new Set(), name: new Set() };
   /** Who needs the stream: it is open, or tried again, as long as there is one. */
   const holders = new Set<object>();
   let stream: EventStream | null = null;
@@ -144,6 +152,8 @@ export function createLink(deps: LinkDeps) {
         ...(typeof data['rescue'] === 'number' ? { rescue: data['rescue'] } : {}),
         ...(typeof data['widgets'] === 'number' ? { widgets: data['widgets'] } : {}),
         ...(typeof data['stream'] === 'string' ? { stream: data['stream'] } : {}),
+        ...(typeof data['name'] === 'string' ? { name: data['name'] } : {}),
+        ...(typeof data['cameras'] === 'boolean' ? { cameras: data['cameras'] } : {}),
         ...(signBefore !== null && heardAt >= signBefore ? { gap: heardAt - signBefore } : {}),
       });
       if (data['night'] !== undefined) night(data['night']);
@@ -156,11 +166,17 @@ export function createLink(deps: LinkDeps) {
     on('widgets', (data) => emit('widgets', { revision: Number(data['revision']) || 0 }));
     on('night', night);
     on('role', ({ role }) => { if (role === 'use' || role === 'edit') emit('role', role); });
+    on('access', (data) => { if (typeof data['cameras'] === 'boolean') emit('access', { cameras: data['cameras'] }); });
     on('unpaired', unpaired);
     on('app-event', (data) => {
       if (typeof data['app'] === 'string' && typeof data['event'] === 'string') emit('app-event', { app: data['app'], event: data['event'], data: data['data'] });
     });
     on('app-gap', (data) => { if (typeof data['app'] === 'string') emit('app-gap', { app: data['app'] }); });
+    on('name', ({ name }) => { if (typeof name === 'string') emit('name', name); });
+    on('wall', (data) => {
+      const message = wallMessage(data);
+      if (message) emit('wall', message);
+    });
     own.addEventListener('error', () => {
       if (stream !== own) return;
       // refused (not paired any more), or the server is away: the browser gives up on the first, and tries the second again

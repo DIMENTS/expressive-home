@@ -5,6 +5,7 @@ import type { MhNavBar } from '../../../src/ui/screens/nav-bar';
 import type { RailBoard } from '../../../src/ui/screens/rail';
 import type { MhMenu } from '../../../src/ui/parts/menu';
 import { mount, record, settle } from '../../helpers/mount';
+import { ROOMS_ID } from '../../../src/layout/types';
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
@@ -153,4 +154,16 @@ test('"Meer" has "Tegels breder of smaller" first, only where tiles can be made 
   host.canSize = false;
   await settle(host);
   expect(labels(host)).toEqual(['Thema', 'Instellingen']);
+});
+
+test('in kiosk mode the lock stands at the end of the bar; "Meer" only stays for the rooms that do not fit', async () => {
+  const host = await bar({ kiosk: true });
+  expect(buttons(host).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Buiten']);
+  const lock = host.shadowRoot!.querySelector('mh-kiosk-lock')!;
+  expect([lock.getAttribute('exportparts'), lock.getAttribute('bar')]).toEqual(['kiosk-lock', 'nav']);
+  const rooms = await bar({ kiosk: true, boards: [...boards('Overzicht', 'Buiten'), { id: ROOMS_ID, name: 'Kamers', icon: 'meeting_room', badge: false }] });
+  rooms.tight = true;
+  await settle(rooms);
+  expect(buttons(rooms).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Buiten', 'Meer']);
+  expect(menu(rooms).groups.flatMap((g) => (g.kind === 'items' ? g.items.map((i) => i.label) : []))).toEqual(['Kamers']);
 });

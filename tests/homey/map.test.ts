@@ -64,3 +64,23 @@ test('the flags of Homey Energy for a charge point and an electric car are kept;
   expect(toDevice({ id: 'a', name: 'Auto', class: 'car', energyObj: { electricCar: true } }).energy).toEqual({ cumulative: false, homeBattery: false, electricCar: true });
   expect(toDevice({ id: 'x', name: 'Iets', class: 'other', energyObj: { evCharger: null, electricCar: null } }).energy).toEqual({ cumulative: false, homeBattery: false });
 });
+
+test('maps device images safely without leaking url or ownerUri, and omits images when absent', () => {
+  const cam = toDevice({
+    id: 'cam1', name: 'Front', class: 'camera',
+    images: [
+      { id: 'front', title: 'Front door', type: 'camera', imageObj: { id: 'obj-1', url: 'https://secret.local/img?token=abc', ownerUri: 'homey:device:cam1', lastUpdated: '2026-12-19T12:00:00.000Z' } },
+      { id: 'front', title: 'Duplicate', type: 'camera', imageObj: { id: 'obj-dup', url: 'https://secret.local/dup' } },
+      { id: 'flat', title: 'Package', type: 'camera', lastUpdated: '2026-12-19T12:01:00.000Z' },
+    ],
+  });
+  expect(cam.images).toEqual([
+    { id: 'front', title: 'Front door', type: 'camera', lastUpdated: '2026-12-19T12:00:00.000Z' },
+    { id: 'flat', title: 'Package', type: 'camera', lastUpdated: '2026-12-19T12:01:00.000Z' },
+  ]);
+  expect(JSON.stringify(cam)).not.toContain('secret.local');
+  expect(JSON.stringify(cam)).not.toContain('ownerUri');
+  expect(toDevice({ id: 'plain', name: 'Plain', class: 'camera', images: [] }).images).toBeUndefined();
+  expect(toDevice({ id: 'lamp', name: 'Lamp', class: 'light' }).images).toBeUndefined();
+});
+

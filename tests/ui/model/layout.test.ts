@@ -39,5 +39,12 @@ test('the count line', () => {
 });
 
 test('every kind of section has its icon', () => {
-  expect(SECTION_ORDER.map(sectionIcon)).toEqual(['lightbulb', 'power', 'thermostat', 'blinds', 'speaker', 'local_laundry_service', 'ev_station', 'water_drop', 'shield', 'category', 'play_circle']);
+  expect(SECTION_ORDER.map(sectionIcon)).toEqual(['lightbulb', 'power', 'thermostat', 'blinds', 'speaker', 'local_laundry_service', 'ev_station', 'water_drop', 'videocam', 'shield', 'category', 'play_circle']);
+});
+
+test('heightOf accounts for multi-row tiles', async () => {
+  const { heightOf } = await import('../../../src/ui/model/layout');
+  const oneRow = section('cameras', [{ kind: 'camera', id: 'c1', deviceId: 'cam1', size: 'wide', rows: 1 }]);
+  const twoRows = section('cameras', [{ kind: 'camera', id: 'c1', deviceId: 'cam1', size: 'wide', rows: 2 }]);
+  expect(heightOf(twoRows, 'right')).toBeGreaterThan(heightOf(oneRow, 'right'));
 });

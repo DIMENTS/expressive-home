@@ -83,7 +83,7 @@ export class MhCalendarPanel extends LitElement {
         ${days.map((day) => html`<span class="day">${dayName(t, day, true)}</span>${wholeDays(calendar, day.allDay, t, show)}
           ${day.timed.length > 0 ? html`<ul aria-label=${dayName(t, day, true)}>${day.timed.map((event) => eventRow(calendar, event, t, show, { range: true }))}</ul>`
             : day.allDay.length === 0 ? html`<span class="none">${t('calendar.nothing')}</span>` : nothing}`)}
-      </div>` : html`<p class="none">${this.read?.error === 'none' ? t('widget.homeOnly') : this.read?.error === 'update' ? t('widget.updateApp') : t('calendar.loading')}</p>`}
+      </div>` : html`<p class="none">${this.read?.error === 'none' || this.read?.error === 'app-may-not' ? t('widget.homeOnly') : this.read?.error === 'update' ? t('widget.updateApp') : t('calendar.loading')}</p>`}
     </mh-sheet>`;
   }
 }

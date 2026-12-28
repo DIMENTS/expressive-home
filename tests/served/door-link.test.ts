@@ -65,7 +65,7 @@ test('saving carries the shape of the documents; a save that came too late is a 
 test('every no of the door becomes the answer the store knows from home', async () => {
   const table: [string, number, unknown][] = [
     ['not-paired', 401, { error: 'not-paired' }], ['role', 403, { error: 'use-only' }], ['too-big', 413, { error: 'too-big' }],
-    ['bad', 400, { error: 'bad' }], ['busy', 503, { error: 'busy' }], ['not-running', 503, { error: 'not-running' }], ['format', 412, { error: 'format' }],
+    ['bad', 400, { error: 'bad' }], ['at-home', 403, { error: 'at-home' }], ['busy', 503, { error: 'busy' }], ['not-running', 503, { error: 'not-running' }], ['format', 412, { error: 'format' }],
   ];
   for (const [error, status, body] of table) {
     const s = setup(() => ({ error }));

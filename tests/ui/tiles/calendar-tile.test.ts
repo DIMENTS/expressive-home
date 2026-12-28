@@ -66,6 +66,7 @@ test('only "busy": no title anywhere on the screen, also not for a screen reader
 
 test('with the days ahead it takes two rows, and shows the days that have something', async () => {
   const s = await setup(spec('wide', { days: true }));
+  expect(s.tile.hasAttribute('data-rows')).toBe(false);
   expect(s.tile.style.getPropertyValue('grid-row')).toBe('span 2');
   expect(s.texts('.day')).toEqual(['Vandaag', 'Morgen', 'Woensdag 2 december', 'Donderdag 3 december']);
 });
@@ -73,6 +74,10 @@ test('with the days ahead it takes two rows, and shows the days that have someth
 test('without the app it says the calendar is only shown at home; without calendars where to add one', async () => {
   const away = await setup(spec('single'), { value: null, at: null, error: 'none' });
   expect(away.texts('.none')).toEqual(['Alleen thuis te zien']);
+  document.body.replaceChildren();
+  // the app on the hub has no key for the calendar: as it was
+  const noKey = await setup(spec('single'), { value: null, at: null, error: 'app-may-not' });
+  expect(noKey.texts('.none')).toEqual(['Alleen thuis te zien']);
   document.body.replaceChildren();
   // paired from outside with an app of before
   const old = await setup(spec('single'), { value: null, at: null, error: 'update' });

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { PROTECTED_NAMES } from '../../src/theme/bases';
 import { computeTokens } from '../../src/theme/engine';
 import { rustigExpressive } from '../../src/theme/rustig-expressive';
 
@@ -41,4 +42,25 @@ test('every value the theme adds is declared in the mockup too, so the two never
     ...Object.keys(rustigExpressive.system), ...Object.keys(rustigExpressive.density.comfortable), ...Object.keys(rustigExpressive.components),
   ].map((name) => `--${name}`);
   expect(names.filter((name) => !declared.has(name))).toEqual([]);
+});
+
+test('flexible layout tokens exist in the theme, stay protected where layered, and match tokens.css', () => {
+  expect(rustigExpressive.system['layer-tile-resize']).toBe('3');
+  expect(PROTECTED_NAMES).toContain('--layer-tile-resize');
+  const expected: Record<string, string> = {
+    'page-wide-max-width': '1800px',
+    'hero-narrow-number-size': '56px',
+    'section-frameless-pad': '4px 0',
+    'tile-frameless-bg': 'var(--section-bg)',
+    'tile-frameless-inner-bg': 'var(--page-bg)',
+    'resize-handle-size': '16px',
+    'resize-handle-inset': '6px',
+    'resize-handle-stroke': '2px',
+    'resize-badge-pad': '2px 8px',
+    'widget-note-tall-lines': '8',
+    'widget-note-extra-lines': '14',
+  };
+  for (const [name, value] of Object.entries(expected)) {
+    expect(rustigExpressive.components[name], name).toBe(value);
+  }
 });

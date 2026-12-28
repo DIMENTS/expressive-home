@@ -234,6 +234,14 @@ import i_motion_sensor_active from '@material-symbols/svg-400/rounded/motion_sen
 import i_motion_sensor_active_fill from '@material-symbols/svg-400/rounded/motion_sensor_active-fill.svg?raw';
 import i_videocam from '@material-symbols/svg-400/rounded/videocam.svg?raw';
 import i_videocam_fill from '@material-symbols/svg-400/rounded/videocam-fill.svg?raw';
+import i_videocam_off from '@material-symbols/svg-400/rounded/videocam_off.svg?raw';
+import i_videocam_off_fill from '@material-symbols/svg-400/rounded/videocam_off-fill.svg?raw';
+import i_eco from '@material-symbols/svg-400/rounded/eco.svg?raw';
+import i_eco_fill from '@material-symbols/svg-400/rounded/eco-fill.svg?raw';
+import i_open_in_full from '@material-symbols/svg-400/rounded/open_in_full.svg?raw';
+import i_open_in_full_fill from '@material-symbols/svg-400/rounded/open_in_full-fill.svg?raw';
+import i_close_fullscreen from '@material-symbols/svg-400/rounded/close_fullscreen.svg?raw';
+import i_close_fullscreen_fill from '@material-symbols/svg-400/rounded/close_fullscreen-fill.svg?raw';
 import i_doorbell from '@material-symbols/svg-400/rounded/doorbell.svg?raw';
 import i_doorbell_fill from '@material-symbols/svg-400/rounded/doorbell-fill.svg?raw';
 import i_notifications from '@material-symbols/svg-400/rounded/notifications.svg?raw';
@@ -459,6 +467,14 @@ import i_door_open from '@material-symbols/svg-400/rounded/door_open.svg?raw';
 import i_door_open_fill from '@material-symbols/svg-400/rounded/door_open-fill.svg?raw';
 import i_calendar_add_on from '@material-symbols/svg-400/rounded/calendar_add_on.svg?raw';
 import i_calendar_add_on_fill from '@material-symbols/svg-400/rounded/calendar_add_on-fill.svg?raw';
+import i_visibility_off from '@material-symbols/svg-400/rounded/visibility_off.svg?raw';
+import i_visibility_off_fill from '@material-symbols/svg-400/rounded/visibility_off-fill.svg?raw';
+import i_show_chart from '@material-symbols/svg-400/rounded/show_chart.svg?raw';
+import i_show_chart_fill from '@material-symbols/svg-400/rounded/show_chart-fill.svg?raw';
+import i_grid_view from '@material-symbols/svg-400/rounded/grid_view.svg?raw';
+import i_grid_view_fill from '@material-symbols/svg-400/rounded/grid_view-fill.svg?raw';
+import i_backspace from '@material-symbols/svg-400/rounded/backspace.svg?raw';
+import i_backspace_fill from '@material-symbols/svg-400/rounded/backspace-fill.svg?raw';
 
 export const ICON_NAMES = [
   'tablet', 'bedtime',
@@ -473,19 +489,19 @@ export const ICON_NAMES = [
   'meeting_room', 'chair', 'table_restaurant', 'cottage', 'cabin', 'camping', 'rv_hookup', 'airport_shuttle', 'directions_car', 'sailing',
   'anchor', 'emoji_objects', 'floor_lamp', 'table_lamp', 'wall_lamp', 'light_group', 'highlight', 'outlet', 'power_settings_new', 'battery_full',
   'ev_station', 'charger', 'electric_meter', 'device_thermostat', 'ac_unit', 'heat', 'local_fire_department', 'water', 'waves', 'water_heater',
-  'water_pump', 'faucet', 'propane_tank', 'gas_meter', 'oil_barrel', 'lock_open', 'sensor_door', 'sensor_window', 'motion_sensor_active', 'videocam',
+  'water_pump', 'faucet', 'propane_tank', 'gas_meter', 'oil_barrel', 'lock_open', 'sensor_door', 'sensor_window', 'motion_sensor_active', 'videocam', 'videocam_off', 'eco', 'open_in_full', 'close_fullscreen',
   'doorbell', 'notifications', 'detector_alarm', 'group', 'family_restroom', 'pets', 'tv', 'speaker', 'music_note', 'radio',
   'router', 'wifi', 'cell_tower', 'devices', 'computer', 'mobile', 'park', 'forest', 'grass', 'sunny',
   'partly_cloudy_day', 'partly_cloudy_night', 'weather_snowy', 'thunderstorm', 'foggy', 'rainy', 'umbrella', 'beach_access', 'local_gas_station', 'navigation', 'explore', 'map', 'widgets', 'star',
   'favorite', 'schedule', 'alarm', 'calendar_month', 'local_cafe', 'coffee_maker', 'microwave', 'blender', 'local_laundry_service', 'spa',
   'fitness_center', 'tune',
   'edit', 'add', 'add_circle', 'undo', 'redo', 'search', 'delete', 'drag_indicator', 'drive_file_move', 'arrow_back', 'arrow_forward', 'arrow_upward', 'arrow_downward', 'download', 'upload', 'restart_alt', 'check_box', 'check_box_outline_blank',
-  'blinds', 'curtains', 'vertical_shades', 'roller_shades', 'remove', 'keyboard_arrow_up', 'keyboard_arrow_down', 'stop', 'skip_previous', 'pause', 'skip_next', 'volume_up', 'volume_off', 'shuffle', 'repeat', 'repeat_one', 'garage_home', 'notifications_active', 'countertops', 'shield_lock', 'refresh',
+  'blinds', 'curtains', 'vertical_shades', 'roller_shades', 'remove', 'keyboard_arrow_up', 'keyboard_arrow_down', 'backspace', 'stop', 'skip_previous', 'pause', 'skip_next', 'volume_up', 'volume_off', 'shuffle', 'repeat', 'repeat_one', 'garage_home', 'notifications_active', 'countertops', 'shield_lock', 'refresh',
   'share', 'content_copy', 'history', 'contrast', 'verified_user',
   'sticky_note_2', 'block', 'code', 'apps', 'speed', 'hourglass_top', 'open_in_new',
   'cleaning_services', 'dishwasher', 'electric_car', 'swap_horiz', 'home_pin',
   'oven_gen', 'skillet_cooktop', 'range_hood', 'humidity_low', 'humidity_high', 'door_open', 'calendar_add_on',
-  'fit_width',
+  'fit_width', 'visibility_off', 'show_chart', 'grid_view',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -511,6 +527,9 @@ export const ICONS: Readonly<Record<IconName, { outline: string; fill: string }>
   door_open: { outline: i_door_open, fill: i_door_open_fill },
   calendar_add_on: { outline: i_calendar_add_on, fill: i_calendar_add_on_fill },
   fit_width: { outline: i_fit_width, fill: i_fit_width_fill },
+  visibility_off: { outline: i_visibility_off, fill: i_visibility_off_fill },
+  show_chart: { outline: i_show_chart, fill: i_show_chart_fill },
+  grid_view: { outline: i_grid_view, fill: i_grid_view_fill },
   cloud: { outline: i_cloud, fill: i_cloud_fill },
   cloud_off: { outline: i_cloud_off, fill: i_cloud_off_fill },
   progress_activity: { outline: i_progress_activity, fill: i_progress_activity_fill },
@@ -623,6 +642,10 @@ export const ICONS: Readonly<Record<IconName, { outline: string; fill: string }>
   sensor_window: { outline: i_sensor_window, fill: i_sensor_window_fill },
   motion_sensor_active: { outline: i_motion_sensor_active, fill: i_motion_sensor_active_fill },
   videocam: { outline: i_videocam, fill: i_videocam_fill },
+  videocam_off: { outline: i_videocam_off, fill: i_videocam_off_fill },
+  eco: { outline: i_eco, fill: i_eco_fill },
+  open_in_full: { outline: i_open_in_full, fill: i_open_in_full_fill },
+  close_fullscreen: { outline: i_close_fullscreen, fill: i_close_fullscreen_fill },
   doorbell: { outline: i_doorbell, fill: i_doorbell_fill },
   notifications: { outline: i_notifications, fill: i_notifications_fill },
   detector_alarm: { outline: i_detector_alarm, fill: i_detector_alarm_fill },
@@ -708,6 +731,7 @@ export const ICONS: Readonly<Record<IconName, { outline: string; fill: string }>
   countertops: { outline: i_countertops, fill: i_countertops_fill },
   shield_lock: { outline: i_shield_lock, fill: i_shield_lock_fill },
   refresh: { outline: i_refresh, fill: i_refresh_fill },
+  backspace: { outline: i_backspace, fill: i_backspace_fill },
   share: { outline: i_share, fill: i_share_fill },
   content_copy: { outline: i_content_copy, fill: i_content_copy_fill },
   history: { outline: i_history, fill: i_history_fill },

@@ -3,6 +3,7 @@ import { toSnapshot } from '../homey/map';
 import type { Capability, CapabilityValue, Device, HomeySnapshot, RawHomey } from '../homey/types';
 import { findCapability } from '../recognition/recognize';
 import { mockEnergy, mockWeather } from './weather-energy';
+import type { ExampleWidgets } from './widgets';
 
 /** The devices of the mock, and the way to let them say something. */
 export interface LifeHub { readonly devices: Readonly<Record<string, Device>>; report(deviceId: string, capabilityId: string, value: CapabilityValue): void }
@@ -22,6 +23,8 @@ export interface MockClientOptions {
   history?: (source: HistorySource, period: HistoryPeriod, now: number) => HistorySeries | null;
   /** The calendars of this hub, as the app on it would answer; without it there are none to read. */
   calendar?: (now: number) => unknown;
+  /** Its moods, variables, users and notifications, as the hub would answer; without them they cannot be read. */
+  widgets?: (now: number) => ExampleWidgets;
 }
 
 const STEP_MS = 300_000;
@@ -29,6 +32,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** The step and the length of each period, as the hub gives them. */
 const PERIODS: Record<Exclude<HistoryPeriod, 'today'>, { step: number; length: number }> = {
+  lastHour: { step: 5_000, length: HOUR_MS },
   last24Hours: { step: STEP_MS, length: DAY_MS },
   last7Days: { step: HOUR_MS, length: 7 * DAY_MS },
   last31Days: { step: 6 * HOUR_MS, length: 31 * DAY_MS },
@@ -149,22 +153,60 @@ export function createMockClient(raw: RawHomey, options: MockClientOptions = {})
 
   const hub: LifeHub = { devices: state.devices, report: emitCapability };
 
+  /** A command to one value, as from a tile. */
+  async function command(deviceId: string, capabilityId: string, value: CapabilityValue): Promise<void> {
+    const device = state.devices[deviceId];
+    if (!device) throw new Error(`Unknown device: ${deviceId}`);
+    const capability = device.capabilities[capabilityId];
+    if (!capability) throw new Error(`Unknown capability: ${deviceId}/${capabilityId}`);
+    if (!capability.setable) throw new Error(`Capability is read-only: ${deviceId}/${capabilityId}`);
+    if (options.failControl?.(deviceId, capabilityId)) throw new Error(`Control failed: ${deviceId}/${capabilityId}`);
+    if (simulating && options.life?.set(hub, deviceId, capabilityId, value)) return;
+    // what only can be told never says how it is
+    if (capability.getable) emitCapability(deviceId, capabilityId, value);
+  }
+
+  const status = (statusCode: number, message: string): Error => Object.assign(new Error(message), { statusCode });
+  /** What a variable was set to, over what the example has. */
+  const setValues = new Map<string, boolean | number>();
+  const widgetsNow = (): ExampleWidgets => {
+    const widgets = options.widgets!(Date.now());
+    const variables = Object.fromEntries(Object.entries(widgets.variables).map(([id, variable]) =>
+      [id, setValues.has(id) ? { ...(variable as object), value: setValues.get(id) } : variable]));
+    return { ...widgets, variables };
+  };
+  const moodOf = (id: string): { devices: Record<string, { state: Record<string, CapabilityValue> }> } => {
+    const mood = Object.hasOwn(widgetsNow().moods, id) ? widgetsNow().moods[id] : undefined;
+    if (!mood) throw status(404, `Unknown mood: ${id}`);
+    return mood as { devices: Record<string, { state: Record<string, CapabilityValue> }> };
+  };
+  const widgetReads: Partial<HomeyClient> = options.widgets ? {
+    readMoods: async () => widgetsNow().moods,
+    readMood: async (id) => moodOf(id),
+    async setMood(id) {
+      for (const [deviceId, { state: values }] of Object.entries(moodOf(id).devices)) {
+        for (const [capabilityId, value] of Object.entries(values)) await command(deviceId, capabilityId, value);
+      }
+    },
+    readVariables: async () => widgetsNow().variables,
+    async setVariable(id, value) {
+      const variable = Object.hasOwn(widgetsNow().variables, id) ? widgetsNow().variables[id] as { type?: unknown } : undefined;
+      if (!variable) throw status(404, `Unknown variable: ${id}`);
+      if (variable.type !== typeof value) throw status(400, `Not a ${String(variable.type)}: ${id}`);
+      setValues.set(id, value);
+    },
+    readPeople: async () => widgetsNow().users,
+    readTimeline: async () => widgetsNow().notifications,
+    readTimelineOwners: async () => widgetsNow().owners,
+  } : {};
+
   return {
     async connect() {
       emit({ type: 'route', route: 'local' });
       return structuredClone(state);
     },
-    async setCapability(deviceId, capabilityId, value) {
-      const device = state.devices[deviceId];
-      if (!device) throw new Error(`Unknown device: ${deviceId}`);
-      const capability = device.capabilities[capabilityId];
-      if (!capability) throw new Error(`Unknown capability: ${deviceId}/${capabilityId}`);
-      if (!capability.setable) throw new Error(`Capability is read-only: ${deviceId}/${capabilityId}`);
-      if (options.failControl?.(deviceId, capabilityId)) throw new Error(`Control failed: ${deviceId}/${capabilityId}`);
-      if (simulating && options.life?.set(hub, deviceId, capabilityId, value)) return;
-      // what only can be told never says how it is
-      if (capability.getable) emitCapability(deviceId, capabilityId, value);
-    },
+    setCapability: command,
+    ...widgetReads,
     async startFlow(flow) {
       if (!state.flows.some((f) => f.id === flow.id)) throw new Error(`Unknown flow: ${flow.id}`);
     },

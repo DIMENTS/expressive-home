@@ -1,7 +1,10 @@
 import { calendarView, type CalendarsRead } from './calendars';
+import { cameraOf, withoutCameraDetails } from '../controls/camera';
+import { parseCameraTimestamp } from '../controls/camera-image';
+import { CameraError, type CameraService } from './cameras';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { can, FEATURE_SCOPES } from '../homey/permissions';
+import { can, FEATURE_SCOPES, WIDGET_SCOPES } from '../homey/permissions';
 import { isButton } from '../homey/buttons';
 import type { HistoryPeriod, HistorySource } from '../homey/client';
 import type { CapabilityValue, Flow, FlowAccess } from '../homey/types';
@@ -10,15 +13,20 @@ import type { Buttons } from './buttons';
 import type { FlowKey } from './flow-key';
 import { FRESH_MS, STRUCTURE_MS, withoutSecrets, type HubEvent, type HubLink } from './hub-link';
 import type { Night } from './night';
-import type { PairedDevice, Pairing } from './pairing';
+import { canViewCameras, type PairedDevice, type Pairing } from './pairing';
 import type { SharedLayouts } from './shared-layouts';
 import type { SharedLooks } from './shared-looks';
 import type { SharedWidgets } from './shared-widgets';
 import type { AppWidgets } from './app-widgets';
 import { parseWants, placedAppWidgets, type HubLive } from './app-live';
 import { slimWeather } from '../widgets/weather';
+import { moodPlaced, slimMoods, slimPeople, slimTimeline, slimVariables, variablePlaced } from './widget-reads';
+import { moodGuards } from '../controls/mood-guards';
+import { variableChange } from '../widgets/logic';
 import { ENERGY_PERIODS, periodArgs, slimEnergy, type EnergyPeriod } from '../widgets/energy';
 import { createDocuments, type Refusal } from './documents';
+import { createWallTablets, knownBoard, type WallAction, type WallResult } from './wall-tablets';
+import { cleanMessage } from '../wall/message';
 
 export interface HomeServerDeps {
   pairing: Pairing;
@@ -33,6 +41,8 @@ export interface HomeServerDeps {
   appLive?: HubLive;
   /** The calendars the app reads for the calendar widget; the links stay inside, only appointments come out. */
   calendars?: { read(): CalendarsRead };
+  /** Still camera image proxy; absent where cameras are disabled. */
+  cameras?: CameraService;
   /** What a flow said of the night of the wall tablets. */
   night: Night;
   /** The key with which flows are started, when the app itself may not. */
@@ -56,10 +66,16 @@ export interface HomeServerDeps {
 }
 
 /** How long the weather and a report of Homey Energy are kept before the hub is asked again. */
-export const READ_KEPT_MS = { weather: 10 * 60_000, day: 5 * 60_000, week: 30 * 60_000, month: 30 * 60_000 } as const;
+export const READ_KEPT_MS = {
+  weather: 10 * 60_000, day: 5 * 60_000, week: 30 * 60_000, month: 30 * 60_000,
+  moods: 30_000, people: 30_000, variables: 10_000, timeline: 10_000,
+} as const;
+/** How many variables one device may change in a while. */
+export const LOGIC_MOST = 5;
+export const LOGIC_WINDOW_MS = 10_000;
 
 /** The periods a page may ask history for, and the changes of on and off. */
-const PERIODS: readonly string[] = ['today', 'last24Hours', 'last7Days', 'last31Days', 'year'];
+const PERIODS: readonly string[] = ['lastHour', 'today', 'last24Hours', 'last7Days', 'last31Days', 'year'];
 /** The list of logs changes seldom: it is read again after this long. */
 const SOURCES_MS = 60_000;
 
@@ -178,6 +194,12 @@ async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<s
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+/** The status of an answer of the hub that failed; null when it has none. */
+function hubStatus(error: unknown): number | null {
+  const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
+  return typeof statusCode === 'number' ? statusCode : typeof status === 'number' ? status : null;
+}
+
 /**
  * The server of the app on the hub: the files of the dashboard, pairing, and for paired devices what the
  * hub has, its live reports, controlling, and the shared layouts. The browser only ever talks to this server.
@@ -187,15 +209,33 @@ export function createHomeServer(deps: HomeServerDeps) {
   const documents = createDocuments(deps);
   /** Streams that got their last word; what a browser does not take by the next ping is cut off. */
   const ending = new Set<ServerResponse>();
+  /** From a flow to the page of a wall tablet: only over the streams of devices at home. */
+  const wall = createWallTablets({
+    streams: () => [...streams],
+    send: (streamId, data) => {
+      for (const stream of streams) if (stream.id === streamId) send(stream, 'wall', data);
+    },
+    paired: (deviceId) => deps.pairing.list().some((one) => one.id === deviceId && one.via !== 'cloud'),
+    mayViewCameras: (deviceId) => deps.pairing.list().some((one) => one.id === deviceId && canViewCameras(one)),
+    seenAsWall: (deviceId) => deps.pairing.seenAsWall(deviceId),
+    now: () => (deps.now ?? Date.now)(),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    id: () => randomBytes(9).toString('hex'),
+  });
 
   function json(response: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}): void {
     response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
     response.end(JSON.stringify(value));
   }
 
-  /** What may be done: what the app may, and starting flows when there is a key for that. */
+  /**
+   * What may be done: what the app may; starting flows when there is a key for that; and what the widgets of moods,
+   * Logic, who is home and the timeline need, as the app reads and sets that for the pages itself.
+   */
   function scopes(own: string[]): string[] {
-    return deps.flowKey.usable() && !can(own, FEATURE_SCOPES.startFlows) ? [...own, FEATURE_SCOPES.startFlows] : own;
+    const flows = deps.flowKey.usable() && !can(own, FEATURE_SCOPES.startFlows) ? [FEATURE_SCOPES.startFlows] : [];
+    return [...own, ...flows, ...Object.values(WIDGET_SCOPES).filter((scope) => !can(own, scope))];
   }
 
   /** How flows that are no buttons can be started. */
@@ -225,7 +265,8 @@ export function createHomeServer(deps: HomeServerDeps) {
   }
 
   function openStream(request: IncomingMessage, response: ServerResponse): void {
-    const { id, role } = device(request);
+    const paired = device(request);
+    const { id, role, name } = paired;
     if (streams.size >= MAX_STREAMS) throw new HttpError(503, 'busy');
     response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     const stream = { response, deviceId: id, id: randomBytes(12).toString('hex'), missed: new Set<string>() };
@@ -234,9 +275,10 @@ export function createHomeServer(deps: HomeServerDeps) {
       streams.delete(stream);
       ending.delete(response);
       deps.appLive?.drop(stream.id);
+      wall.drop(stream.id);
     });
     const looks = deps.looks.get();
-    send(stream, 'hello', { revision: deps.layouts.get().revision, looks: looks.revision, rescue: looks.rescue, widgets: deps.widgets.get().revision, role, route: deps.hub.route(), ready: deps.hub.snapshot() !== null, night: deps.night.get(), build: deps.build(), ...(deps.appLive ? { stream: stream.id } : {}) });
+    send(stream, 'hello', { revision: deps.layouts.get().revision, looks: looks.revision, rescue: looks.rescue, widgets: deps.widgets.get().revision, role, route: deps.hub.route(), ready: deps.hub.snapshot() !== null, night: deps.night.get(), build: deps.build(), stream: stream.id, name, cameras: canViewCameras(paired) });
   }
 
   async function control(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -310,19 +352,43 @@ export function createHomeServer(deps: HomeServerDeps) {
    * One answer per kind, with what it is of: the report of another day takes the place of the one before.
    */
   const kept = new Map<string, { at: number; of: string; value: unknown }>();
+  /** Counts the changes of a slot: a read that began before one is not kept after it. */
+  const changed = new Map<string, number>();
   async function keptRead(slot: string, of: string, maxAge: number, read: () => Promise<unknown>, slim: (raw: unknown) => unknown): Promise<unknown> {
     const hit = kept.get(slot);
     if (hit && hit.of === of && Math.abs(now() - hit.at) < maxAge) return hit.value;
+    const begun = changed.get(slot) ?? 0;
+    const value = slim(await readHub(read));
+    if ((changed.get(slot) ?? 0) === begun) kept.set(slot, { at: now(), of, value });
+    return value;
+  }
+  /** What was kept of a slot is old now, and so is what is being read of it. */
+  function forget(slot: string): void {
+    kept.delete(slot);
+    changed.set(slot, (changed.get(slot) ?? 0) + 1);
+  }
+  /**
+   * What the hub answers, read now; what it refuses is said as such. A 401 is the app renewing its own right: no answer,
+   * so a page keeps what it had.
+   */
+  async function readHub(read: () => Promise<unknown>): Promise<unknown> {
     try {
-      const value = slim(await read());
-      kept.set(slot, { at: now(), of, value });
-      return value;
+      return await read();
     } catch (error) {
-      const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
-      const code = typeof statusCode === 'number' ? statusCode : typeof status === 'number' ? status : null;
-      if (code === 401 || code === 403) throw new HttpError(403, 'no-right');
+      const code = hubStatus(error);
+      if (code === 403) throw new HttpError(403, 'no-right');
       if (code === 404) throw new HttpError(404, 'none');
       deps.log?.(`Not read: ${withoutSecrets(error)}`);
+      throw new HttpError(502, 'hub-refused');
+    }
+  }
+  /** Sets something of a widget on the hub: what the hub refuses is said as a no of the right, the rest as not done. */
+  async function setOnHub(act: () => Promise<void>): Promise<void> {
+    try {
+      await act();
+    } catch (error) {
+      if (hubStatus(error) === 403) throw new HttpError(403, 'no-right');
+      deps.log?.(`Not done: ${withoutSecrets(error)}`);
       throw new HttpError(502, 'hub-refused');
     }
   }
@@ -333,6 +399,68 @@ export function createHomeServer(deps: HomeServerDeps) {
     const weather = await keptRead('weather', '', READ_KEPT_MS.weather, () => deps.hub.readWeather(), slimWeather);
     device(request);
     json(response, 200, { weather });
+  }
+
+  /** What the widgets of moods, Logic, who is home and the timeline show, read once for every tablet. */
+  async function readForWidgets(request: IncomingMessage, response: ServerResponse, kind: 'moods' | 'variables' | 'people' | 'timeline'): Promise<void> {
+    device(request);
+    const value = kind === 'moods' ? { moods: await keptRead('moods', '', READ_KEPT_MS.moods, () => deps.hub.readMoods(), slimMoods) }
+      : kind === 'variables' ? { variables: await keptRead('variables', '', READ_KEPT_MS.variables, () => deps.hub.readVariables(), slimVariables) }
+        : kind === 'people' ? { people: await keptRead('people', '', READ_KEPT_MS.people, () => deps.hub.readPeople(), slimPeople) }
+          // who sends is only for choosing: without it the timeline still shows
+          : await keptRead('timeline', '', READ_KEPT_MS.timeline,
+            async () => Promise.all([deps.hub.readTimeline(), deps.hub.readTimelineOwners().catch(() => null)]),
+            (raw) => slimTimeline((raw as [unknown, unknown])[0], (raw as [unknown, unknown])[1]));
+    device(request);
+    json(response, 200, value);
+  }
+
+  /**
+   * Sets a mood, read afresh: only one that can stand in a moods widget of the house, and one that sets something guarded,
+   * or something the app does not know, only after the question was asked on the page (`confirmed`).
+   */
+  async function setMood(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    device(request);
+    const body = await bodyOf(request, SMALL_BODY);
+    counted(moodSets, device(request));
+    const id = text(body['id']);
+    const moods = slimMoods(await readHub(() => deps.hub.readMoods()));
+    const mood = moods.find((one) => one.id === id);
+    if (!mood) throw new HttpError(404, 'unknown-mood');
+    if (!moodPlaced(deps.layouts.get(), deps.homeyId(), moods, id)) throw new HttpError(404, 'not-placed');
+    const known = deps.hub.snapshot()?.devices ?? {};
+    const guards = moodGuards(mood, (deviceId) => (Object.hasOwn(known, deviceId) ? known[deviceId] : undefined));
+    if (guards.length > 0 && body['confirmed'] !== true) throw new HttpError(409, 'confirm');
+    // unpaired while the hub was read: nothing is set
+    device(request);
+    await setOnHub(() => deps.hub.setMood(id));
+    json(response, 200, {});
+  }
+
+  /** When each device last asked to set a mood or change a variable, for at most five of each in ten seconds. */
+  const [moodSets, changes] = [new Map<string, number[]>(), new Map<string, number[]>()];
+  /** Counts a question to set something, before the hub is asked anything: one too many is refused, whatever it asks. */
+  function counted(asked: Map<string, number[]>, paired: PairedDevice): void {
+    const recent = (asked.get(paired.id) ?? []).filter((at) => Math.abs(now() - at) < LOGIC_WINDOW_MS);
+    if (recent.length >= LOGIC_MOST) throw new HttpError(429, 'too-many');
+    asked.set(paired.id, [...recent, now()]);
+  }
+  /** Changes a variable, read afresh: only to a value of its own kind, never text, and only one in a Logic widget of the house with Adjust on. */
+  async function setVariable(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    device(request);
+    const body = await bodyOf(request, SMALL_BODY);
+    counted(changes, device(request));
+    const id = text(body['id']);
+    const variable = slimVariables(await readHub(() => deps.hub.readVariables())).find((one) => one.id === id);
+    if (!variable) throw new HttpError(404, 'unknown-variable');
+    const value = variableChange(variable, body['value']);
+    if (value === null) throw new HttpError(400, 'bad-value');
+    if (!variablePlaced(deps.layouts.get(), deps.homeyId(), id)) throw new HttpError(404, 'not-placed');
+    device(request);
+    await setOnHub(() => deps.hub.setVariable(id, value));
+    // what was kept is old now
+    forget('variables');
+    json(response, 200, {});
   }
 
   /** The calendars as the page reads them: the calendars, and their appointments in one list with the calendar they are of. */
@@ -372,6 +500,7 @@ export function createHomeServer(deps: HomeServerDeps) {
   /** A refusal of the shared documents as an answer of this server. */
   function refused(refusal: Refusal, bad: string): never {
     if (refusal.error === 'role') throw new HttpError(403, 'use-only');
+    if (refusal.error === 'at-home') throw new HttpError(403, 'at-home');
     if (refusal.error === 'too-big') throw new HttpError(413, 'too-big');
     throw new HttpError(400, bad);
   }
@@ -432,6 +561,29 @@ export function createHomeServer(deps: HomeServerDeps) {
     json(response, 200, {});
   }
 
+  /** A page of a device says of one of its own streams whether it is a wall tablet, or that what was sent came, or asks for the wake of a trial. */
+  async function wallPost(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    device(request);
+    const body = await bodyOf(request, SMALL_BODY);
+    const { id } = device(request);
+    if (Object.hasOwn(body, 'ack')) {
+      if (typeof body['ack'] !== 'string') throw new HttpError(400, 'bad-ack');
+      if (!wall.ack(id, body['ack'])) throw new HttpError(404, 'unknown-ack');
+      json(response, 200, {});
+      return;
+    }
+    const streamId = text(body['stream']);
+    if (![...streams].some((one) => one.id === streamId && one.deviceId === id)) throw new HttpError(404, 'unknown-stream');
+    if (Object.hasOwn(body, 'try')) {
+      // a trial of switching the screen off: woken over this stream when it is over; nothing else beside it
+      if (Object.keys(body).length !== 2 || !wall.tryWake(streamId, body['try'])) throw new HttpError(400, 'bad-try');
+      json(response, 200, {});
+      return;
+    }
+    if (!wall.report(streamId, body)) throw new HttpError(400, 'bad-report');
+    json(response, 200, {});
+  }
+
   /** A file of a widget of another app, from the hub's own web server, kept in its sandbox. */
   /** A file Homey adds to every widget page: read by a page without an origin of its own, so open to it. */
   async function homeyWidgetFile(method: string, path: string, response: ServerResponse): Promise<void> {
@@ -473,10 +625,74 @@ export function createHomeServer(deps: HomeServerDeps) {
     const token = cookieOf(request);
     const found = deps.pairing.find(token);
     if (!found) json(response, 200, { paired: false });
-    else json(response, 200, { paired: true, device: { name: found.name, role: found.role }, homeyId: deps.homeyId() }, { 'set-cookie': cookie(token) });
+    else json(response, 200, { paired: true, device: { name: found.name, role: found.role, cameras: canViewCameras(found) }, homeyId: deps.homeyId() }, { 'set-cookie': cookie(token) });
+  }
+
+  async function readCamera(method: string, path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (method !== 'GET') throw new HttpError(405, 'method');
+    const fetchSite = request.headers['sec-fetch-site'];
+    if (typeof fetchSite === 'string' && fetchSite !== 'same-origin') throw new HttpError(403, 'fetch-site');
+
+    const rawParts = path.slice('/api/camera/'.length).split('/');
+    if (rawParts.length !== 2 || rawParts.some((part) => part === '' || /%2f|%5c/i.test(part))) {
+      throw new HttpError(400, 'bad-camera-path');
+    }
+    let deviceId: string;
+    let imageId: string;
+    try {
+      deviceId = decodeURIComponent(rawParts[0]!);
+      imageId = decodeURIComponent(rawParts[1]!);
+    } catch {
+      throw new HttpError(400, 'bad-camera-path');
+    }
+    const badSegment = (value: string): boolean => value === '' || value === '.' || value === '..' || value.includes('..') || value.includes('/') || value.includes('\\') || value.includes('\0');
+    if (badSegment(deviceId) || badSegment(imageId)) throw new HttpError(400, 'bad-camera-path');
+
+    const caller = device(request);
+    if (!canViewCameras(caller)) throw new HttpError(403, 'camera-forbidden');
+
+    const devices = deps.hub.snapshot()?.devices;
+    const target = devices && Object.hasOwn(devices, deviceId) ? devices[deviceId] : undefined;
+    const camera = target ? cameraOf(target) : null;
+    const image = camera?.images.find((entry) => entry.id === imageId);
+    if (!camera || !image || !deps.cameras) throw new HttpError(404, 'camera-not-found');
+
+    const query = new URL(request.url ?? '/', 'http://local').searchParams;
+    const fresh = query.get('fresh') === '1';
+    const priority = query.get('priority') === 'high' ? 'high' : 'normal';
+
+    let result;
+    try {
+      result = await deps.cameras.fetch(deviceId, imageId, { fresh, priority, isBattery: camera.isBattery, updatedAt: image.lastUpdated });
+    } catch (error) {
+      if (error instanceof CameraError) {
+        throw new HttpError(error.status, error.code === 'budget' ? 'camera-budget' : error.code);
+      }
+      throw error;
+    }
+
+    // Re-check device pairing and camera permission after await to close revocation races.
+    const after = device(request);
+    if (!canViewCameras(after)) throw new HttpError(403, 'camera-forbidden');
+
+    const updated = parseCameraTimestamp(result.updatedAt);
+    response.writeHead(200, {
+      'content-type': result.type,
+      'content-length': String(result.bytes.byteLength),
+      'cache-control': 'no-store, private',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'x-camera-source': result.source,
+      ...(updated === null ? {} : { 'x-camera-updated': updated }),
+    });
+    response.end(result.bytes);
   }
 
   async function api(method: string, path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (path.startsWith('/api/camera/')) {
+      await readCamera(method, path, request, response);
+      return;
+    }
     switch (`${method} ${path}`) {
       case 'GET /api/session': session(request, response); return;
       case 'POST /api/pair': await pair(request, response); return;
@@ -488,10 +704,11 @@ export function createHomeServer(deps: HomeServerDeps) {
       case 'GET /api/snapshot': {
         device(request);
         await Promise.all([deps.hub.refresh(FRESH_MS), deps.buttons.refresh(FRESH_MS)]);
-        device(request);
+        const caller = device(request);
         const snapshot = deps.hub.snapshot();
         if (!snapshot) throw new HttpError(503, 'hub-unreachable');
-        json(response, 200, { snapshot: { ...snapshot, scopes: scopes(snapshot.scopes), flowAccess: flowAccess(snapshot.scopes), flows: flowsOf(snapshot.flows) }, route: deps.hub.route() });
+        const devices = canViewCameras(caller) ? snapshot.devices : Object.fromEntries(Object.entries(snapshot.devices).map(([id, one]) => [id, withoutCameraDetails(one)]));
+        json(response, 200, { snapshot: { ...snapshot, devices, scopes: scopes(snapshot.scopes), flowAccess: flowAccess(snapshot.scopes), flows: flowsOf(snapshot.flows) }, route: deps.hub.route() });
         return;
       }
       case 'GET /api/events': openStream(request, response); return;
@@ -506,11 +723,18 @@ export function createHomeServer(deps: HomeServerDeps) {
       case 'GET /api/weather': await readWeather(request, response); return;
       case 'GET /api/calendar': readCalendars(request, response); return;
       case 'GET /api/energy': await readEnergy(request, response); return;
+      case 'GET /api/moods': await readForWidgets(request, response, 'moods'); return;
+      case 'GET /api/logic': await readForWidgets(request, response, 'variables'); return;
+      case 'POST /api/mood': await setMood(request, response); return;
+      case 'POST /api/logic': await setVariable(request, response); return;
+      case 'GET /api/people': await readForWidgets(request, response, 'people'); return;
+      case 'GET /api/timeline': await readForWidgets(request, response, 'timeline'); return;
       case 'GET /api/widgets': device(request); json(response, 200, deps.widgets.get()); return;
       case 'POST /api/widgets': await postWidgets(request, response); return;
       case 'GET /api/app-widgets': device(request); json(response, 200, deps.appWidgets ? await deps.appWidgets.list() : { state: 'no-key', widgets: [] }); return;
       case 'POST /api/app-widget-api': await appWidgetApi(request, response); return;
       case 'POST /api/app-live': await appLivePost(request, response); return;
+      case 'POST /api/wall': await wallPost(request, response); return;
       case 'GET /api/app-widget-autocomplete': {
         // choosing a setting is arranging
         if (device(request).role !== 'edit') throw new HttpError(403, 'use-only');
@@ -567,7 +791,27 @@ export function createHomeServer(deps: HomeServerDeps) {
   const tell = (event: HubEvent): void => { for (const stream of [...streams]) send(stream, 'hub', event); };
   const stopHub = deps.hub.subscribe((event) => {
     // a new connection of this app with the hub: the live news of apps begins anew too
-    if (event.type === 'reset') deps.appLive?.restart();
+    if (event.type === 'reset') {
+      deps.appLive?.restart();
+      deps.cameras?.reset();
+    }
+    // the names and times of camera pictures only go to a device that may view them
+    if (event.type === 'device') {
+      const hidden = withoutCameraDetails(event.device);
+      if (hidden !== event.device) {
+        const allowed = new Set(deps.pairing.list().filter(canViewCameras).map((entry) => entry.id));
+        for (const stream of [...streams]) send(stream, 'hub', allowed.has(stream.deviceId) ? event : { type: 'device', device: hidden });
+        return;
+      }
+    }
+    if (event.type === 'cameraImage') {
+      deps.cameras?.invalidate(event.deviceId, event.imageId);
+      const allowed = new Set(deps.pairing.list().filter(canViewCameras).map((entry) => entry.id));
+      for (const stream of [...streams]) {
+        if (allowed.has(stream.deviceId)) send(stream, 'hub', event);
+      }
+      return;
+    }
     tell(event.type === 'structure' ? { ...event, flows: flowsOf(event.flows) } : event);
   });
   const stopButtons = deps.buttons.subscribe(() => {
@@ -594,8 +838,20 @@ export function createHomeServer(deps: HomeServerDeps) {
       ending.add(stream.response);
       stream.response.end();
     }
+    deps.cameras?.revoke(deps.pairing.list().some(canViewCameras));
   });
   const stopRole = deps.pairing.onRole((id, role) => { for (const stream of [...streams]) if (stream.deviceId === id) send(stream, 'role', { role }); });
+  const stopCameras = deps.pairing.onCameras((id, allowed) => {
+    // with the right come the names and times of the pictures; without it they go
+    const cameraDevices = Object.values(deps.hub.snapshot()?.devices ?? {}).map((one) => ({ one, hidden: withoutCameraDetails(one) })).filter(({ one, hidden }) => hidden !== one);
+    for (const stream of [...streams]) {
+      if (stream.deviceId !== id) continue;
+      send(stream, 'access', { cameras: allowed });
+      for (const { one, hidden } of cameraDevices) send(stream, 'hub', { type: 'device', device: allowed ? one : hidden });
+    }
+    if (!allowed) deps.cameras?.revoke(deps.pairing.list().some(canViewCameras));
+  });
+  const stopName = deps.pairing.onName((id, name) => { for (const stream of [...streams]) if (stream.deviceId === id) send(stream, 'name', { name }); });
   const stopAppLive = deps.appLive?.subscribe((ids, event, text, app) => {
     const wanted = new Set(ids);
     for (const stream of [...streams]) if (wanted.has(stream.id)) writeNews(stream, app, event, text);
@@ -619,6 +875,26 @@ export function createHomeServer(deps: HomeServerDeps) {
     server,
     /** How many browsers are listening now. */
     streams: (): number => streams.size,
+    wall: {
+      /** The devices that are wall tablets now. */
+      walls: (): string[] => wall.walls(),
+      /** To one device at home, or to all wall tablets ('all'); settles when a page said it came, or why not. */
+      async send(target: string, action: WallAction): Promise<WallResult> {
+        if (action.do === 'show' && !knownBoard(deps.layouts.get().layouts[deps.homeyId() ?? ''] ?? null, deps.hub.snapshot(), action.board)) {
+          return { ok: false, why: 'unknown-board' };
+        }
+        if (action.do === 'camera') {
+          // before the hub answered no page knows of any camera either
+          const snapshot = deps.hub.snapshot();
+          if (!snapshot) return { ok: false, why: 'not-arrived' };
+          const device = snapshot.devices[action.deviceId];
+          return device && cameraOf(device) !== null ? wall.send(target, action) : { ok: false, why: 'unknown-camera' };
+        }
+        if (action.do !== 'message') return wall.send(target, action);
+        const text = cleanMessage(action.text);
+        return text === '' ? { ok: false, why: 'empty' } : wall.send(target, { ...action, text });
+      },
+    },
     async close(): Promise<void> {
       stopHub();
       stopButtons();
@@ -629,8 +905,11 @@ export function createHomeServer(deps: HomeServerDeps) {
       stopFlowKey();
       stopPairing();
       stopRole();
+      stopCameras();
+      stopName();
       stopAppLive?.();
       deps.clearInterval(ping);
+      wall.stop();
       for (const stream of [...streams]) {
         streams.delete(stream);
         stream.response.end();

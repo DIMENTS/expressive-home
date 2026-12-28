@@ -31,3 +31,13 @@ export function reduce(points: readonly Point[], width: number): Point[] {
   flush();
   return result;
 }
+
+/**
+ * A series made thinner for `width` pixels, drawn as one line: what is kept may stand up to two pixels apart, so its
+ * step grows to that, and only an empty point (or a longer jump) still breaks the line.
+ */
+export function reduceSeries(series: HistorySeries, width: number): HistorySeries {
+  const slots = Math.max(1, Math.floor(width));
+  if (series.points.length <= slots * 2) return series;
+  return { ...series, step: Math.max(series.step, (2 * (series.end - series.start)) / slots), points: reduce(series.points, width) };
+}

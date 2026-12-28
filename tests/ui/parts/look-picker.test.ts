@@ -3,8 +3,7 @@ import { afterEach, expect, test } from 'vitest';
 import { BUILT_IN } from '../../../src/theme/look';
 import { computeLook, styleOf } from '../../../src/theme/styles';
 import { applyThemeTo } from '../../../src/ui/apply-theme';
-import '../../../src/ui/parts/look-picker';
-import type { LookOption, MhLookPicker } from '../../../src/ui/parts/look-picker';
+import { MhLookPicker, type LookOption } from '../../../src/ui/parts/look-picker';
 
 afterEach(() => { document.body.innerHTML = ''; });
 
@@ -41,6 +40,22 @@ test('each little dashboard is drawn with the values of its own theme, not those
     expect(previews[index]!.getAttribute('aria-hidden')).toBe('true');
   }
   expect(document.documentElement.style.getPropertyValue('--tile-on-bg')).toBe('var(--c-primary-container)');
+});
+
+test('a little dashboard carries only the values its parts read, each from its own theme', async () => {
+  const element = await picker();
+  const readIn = (text: string) => [...text.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]!);
+  const styles = MhLookPicker.styles.map((sheet) => sheet.cssText).join('\n');
+  for (const [index, file] of BUILT_IN.entries()) {
+    const tokens = computeLook(styleOf(file), { seed: '#3a5ba9', mode: 'light', density: 'comfortable' }, false);
+    const preview = element.shadowRoot!.querySelectorAll<HTMLElement>('.preview')[index]!;
+    const carried = Array.from({ length: preview.style.length }, (_, at) => preview.style.item(at));
+    // what its parts read, and what those values read in turn, is there, with the value of its own theme
+    const read = readIn(styles).concat(carried.flatMap((name) => readIn(preview.style.getPropertyValue(name)))).filter((name) => name in tokens);
+    expect(read.filter((name) => preview.style.getPropertyValue(name) !== tokens[name])).toEqual([]);
+    // and not the whole look: setting hundreds of values on every card made the panel slow with many themes
+    expect(carried.length).toBeLessThan(Object.keys(tokens).length / 4);
+  }
 });
 
 test('arrow keys move and choose, a click chooses, and the choice is told', async () => {

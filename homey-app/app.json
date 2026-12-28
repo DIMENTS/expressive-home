@@ -1,6 +1,6 @@
 {
   "id": "app.expressive.home",
-  "version": "1.7.1",
+  "version": "1.8.2",
   "compatibility": ">=12.2.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -155,6 +155,81 @@
             ]
           }
         ]
+      },
+      {
+        "id": "wall_show",
+        "title": { "en": "Show a dashboard on a wall tablet", "nl": "Toon een dashboard op een wandtablet" },
+        "titleFormatted": { "en": "Show [[board]] on [[tablet]]", "nl": "Toon [[board]] op [[tablet]]" },
+        "hint": {
+          "en": "The tablet opens that dashboard at the top, with its windows closed, and the rest screen goes. A tablet in Edit stays where it is. For tablets at home that show the dashboard of this app.",
+          "nl": "De tablet opent dat dashboard bovenaan, met de vensters dicht, en het rustbeeld gaat weg. Een tablet in Bewerken blijft waar hij is. Voor tablets thuis die het dashboard van deze app tonen."
+        },
+        "args": [
+          { "name": "tablet", "type": "autocomplete", "title": { "en": "Wall tablet", "nl": "Wandtablet" }, "placeholder": { "en": "All wall tablets", "nl": "Alle wandtablets" } },
+          { "name": "board", "type": "autocomplete", "title": { "en": "Dashboard", "nl": "Dashboard" }, "placeholder": { "en": "Overview", "nl": "Overzicht" } }
+        ]
+      },
+      {
+        "id": "wall_wake",
+        "title": { "en": "Wake a wall tablet", "nl": "Maak een wandtablet wakker" },
+        "titleFormatted": { "en": "Wake [[tablet]]", "nl": "Maak [[tablet]] wakker" },
+        "hint": {
+          "en": "As a touch does: the rest screen goes and the screen comes on; at night as dim as Very faint. For tablets at home that show the dashboard of this app.",
+          "nl": "Zoals aanraken: het rustbeeld gaat weg en het scherm gaat aan; ’s nachts zo zwak als Heel zwak. Voor tablets thuis die het dashboard van deze app tonen."
+        },
+        "args": [
+          { "name": "tablet", "type": "autocomplete", "title": { "en": "Wall tablet", "nl": "Wandtablet" }, "placeholder": { "en": "All wall tablets", "nl": "Alle wandtablets" } }
+        ]
+      },
+      {
+        "id": "wall_message",
+        "title": { "en": "Show a message on a wall tablet", "nl": "Toon een bericht op een wandtablet" },
+        "titleFormatted": { "en": "Show [[text]] on [[tablet]] [[for]]", "nl": "Toon [[text]] op [[tablet]], [[for]]" },
+        "hint": {
+          "en": "A message over the dashboard, on the rest screen or at night, without sound. A new message replaces the one before. At most 200 characters. For tablets at home that show the dashboard of this app.",
+          "nl": "Een bericht over het dashboard, op het rustbeeld of in de nacht, zonder geluid. Een nieuw bericht vervangt het vorige. Hooguit 200 tekens. Voor tablets thuis die het dashboard van deze app tonen."
+        },
+        "args": [
+          { "name": "tablet", "type": "autocomplete", "title": { "en": "Wall tablet", "nl": "Wandtablet" }, "placeholder": { "en": "All wall tablets", "nl": "Alle wandtablets" } },
+          { "name": "text", "type": "text", "title": { "en": "Message", "nl": "Bericht" }, "placeholder": { "en": "Someone is at the door", "nl": "Er staat iemand bij de deur" } },
+          {
+            "name": "for",
+            "type": "dropdown",
+            "title": { "en": "How long", "nl": "Hoe lang" },
+            "values": [
+              { "id": "10", "title": { "en": "for 10 seconds", "nl": "10 seconden lang" } },
+              { "id": "30", "title": { "en": "for 30 seconds", "nl": "30 seconden lang" } },
+              { "id": "60", "title": { "en": "for 1 minute", "nl": "1 minuut lang" } },
+              { "id": "300", "title": { "en": "for 5 minutes", "nl": "5 minuten lang" } },
+              { "id": "ok", "title": { "en": "until someone taps OK", "nl": "tot iemand Oké tikt" } }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wall_camera",
+        "title": { "en": "Show a camera on a wall tablet", "nl": "Toon een camera op een wandtablet" },
+        "titleFormatted": { "en": "Show [[camera]] on [[tablet]] [[for]]", "nl": "Toon [[camera]] op [[tablet]], [[for]]" },
+        "hint": {
+          "en": "The picture of a camera or doorbell over the dashboard, on the rest screen or at night, without sound, with Close and Watch longer. Only on wall tablets at home that may view cameras; you choose that per device in the settings of this app.",
+          "nl": "Het beeld van een camera of deurbel over het dashboard, op het rustbeeld of in de nacht, zonder geluid, met Sluiten en Langer bekijken. Alleen op wandtablets thuis die camera’s mogen bekijken; dat kies je per apparaat in de instellingen van deze app."
+        },
+        "args": [
+          { "name": "tablet", "type": "autocomplete", "title": { "en": "Wall tablet", "nl": "Wandtablet" }, "placeholder": { "en": "All wall tablets", "nl": "Alle wandtablets" } },
+          { "name": "camera", "type": "autocomplete", "title": { "en": "Camera", "nl": "Camera" }, "placeholder": { "en": "Front door", "nl": "Voordeur" } },
+          {
+            "name": "for",
+            "type": "dropdown",
+            "title": { "en": "How long", "nl": "Hoe lang" },
+            "values": [
+              { "id": "10", "title": { "en": "for 10 seconds", "nl": "10 seconden lang" } },
+              { "id": "30", "title": { "en": "for 30 seconds", "nl": "30 seconden lang" } },
+              { "id": "60", "title": { "en": "for 1 minute", "nl": "1 minuut lang" } },
+              { "id": "300", "title": { "en": "for 5 minutes", "nl": "5 minuten lang" } },
+              { "id": "ok", "title": { "en": "until someone taps Close", "nl": "tot iemand Sluiten tikt" } }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -170,6 +245,14 @@
     "setRole": {
       "method": "PUT",
       "path": "/devices/:id"
+    },
+    "renameDevice": {
+      "method": "PUT",
+      "path": "/devices/:id/name"
+    },
+    "setCameras": {
+      "method": "PUT",
+      "path": "/devices/:id/cameras"
     },
     "removeDevice": {
       "method": "DELETE",

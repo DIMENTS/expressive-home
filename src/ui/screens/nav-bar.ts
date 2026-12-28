@@ -1,4 +1,4 @@
-import { LitElement, css, html, type PropertyValues } from 'lit';
+import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { t as dutch, type Translate } from '../../i18n';
 import type { IconName } from '../icons/icons';
@@ -8,6 +8,7 @@ import { pixels } from '../pixels';
 import { ROOMS_ID } from '../../layout/types';
 import type { RailBoard, RailTarget } from './rail';
 import '../parts/icon';
+import '../parts/kiosk-lock';
 import '../parts/menu';
 
 /** The bar whose room the page keeps now: only that one gives it back. */
@@ -30,6 +31,7 @@ export class MhNavBar extends LitElement {
     tight: { state: true },
     ownCss: { type: Boolean, attribute: 'own-css', reflect: true },
     canSize: { type: Boolean },
+    kiosk: { type: Boolean },
   };
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
@@ -44,6 +46,8 @@ export class MhNavBar extends LitElement {
   declare ownCss: boolean;
   /** "Tegels breder of smaller" is first in the menu: this phone may arrange, and a dashboard of its own is open. */
   declare canSize: boolean;
+  /** Kiosk mode: no theme and no settings; the lock out of it at the end of the bar, as a hold does not fit in a menu. */
+  declare kiosk: boolean;
   private resized: ResizeObserver | null = null;
   /** Follows the height of the bar, with the edge of the phone and own CSS. */
   private measured: ResizeObserver | null = null;
@@ -55,6 +59,7 @@ export class MhNavBar extends LitElement {
     this.activeBoard = '';
     this.panel = 'none';
     this.canSize = false;
+    this.kiosk = false;
     this.open = false;
     this.tight = false;
     this.ownCss = false;
@@ -170,8 +175,10 @@ export class MhNavBar extends LitElement {
     return [{ kind: 'items', id: 'more', title: '', items: [
       ...(this.canSize ? [{ id: 'sizing', label: t('sizing.title'), checked: null, icon: 'fit_width' as const }] : []),
       ...(rooms && this.tight ? [{ id: 'rooms', label: rooms.name, checked: null, icon: rooms.icon }] : []),
-      { id: 'theme', label: t('nav.theme'), checked: null, icon: 'palette' },
-      { id: 'settings', label: t('nav.settings'), checked: null, icon: 'settings' },
+      ...(this.kiosk ? [] : [
+        { id: 'theme', label: t('nav.theme'), checked: null, icon: 'palette' as const },
+        { id: 'settings', label: t('nav.settings'), checked: null, icon: 'settings' as const },
+      ]),
     ] }];
   }
 
@@ -197,13 +204,15 @@ export class MhNavBar extends LitElement {
     const { t } = this;
     const shown = this.tight ? this.boards.filter((board) => board.id !== ROOMS_ID) : this.boards;
     const more = this.panel !== 'none' || (this.tight && this.activeBoard === ROOMS_ID);
+    const groups = this.groups();
     return html`<nav part="nav-bar" aria-label=${t('nav.label')}>
       <div class="boards">${repeat(shown, (board) => board.id, (board) => this.board(board))}</div>
-      <div class="more">
+      ${groups.some((group) => group.kind === 'items' && group.items.length > 0) ? html`<div class="more">
         <button class=${more ? 'active kept' : 'kept'} aria-haspopup="menu" aria-expanded=${this.open ? 'true' : 'false'} @click=${() => { this.open = !this.open; }}>${this.face('more_vert', t('nav.more'), more)}</button>
-        <div class="anchor"><mh-menu .t=${t} .open=${this.open} label=${t('nav.more')} .groups=${this.groups()} .anchor=${this.trigger}
+        <div class="anchor"><mh-menu .t=${t} .open=${this.open} label=${t('nav.more')} .groups=${groups} .anchor=${this.trigger}
           @select=${(e: CustomEvent<{ id: string }>) => this.onSelect(e)} @close=${(e: Event) => this.onClose(e)}></mh-menu></div>
-      </div>
+      </div>` : nothing}
+      ${this.kiosk ? html`<mh-kiosk-lock exportparts="kiosk-lock" bar="nav" .t=${t}></mh-kiosk-lock>` : nothing}
     </nav>`;
   }
 }

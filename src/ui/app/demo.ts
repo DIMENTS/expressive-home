@@ -1,5 +1,10 @@
 import camperRaw from '../../mock/fixtures/camper.raw.json';
 import type { RawHomey } from '../../homey/types';
+import type { Language } from '../../i18n/index';
+import { mockCalendar } from '../../mock/calendar';
+import { houseLife, houseRaw } from '../../mock/house';
+import { createMockClient, type MockClient } from '../../mock/mock-client';
+import { exampleWidgets } from '../../mock/widgets';
 
 /** Which example hub: a house, or a camper. */
 export type Demo = 'house' | 'camper';
@@ -51,4 +56,12 @@ export function simulationRate(search: string): number | undefined {
   const value = Number(new URLSearchParams(search).get('simulatie') ?? Number.NaN);
   if (!Number.isFinite(value) || value <= 0) return undefined;
   return Math.min(value, MAX_RATE);
+}
+
+/** The example hub, not yet moving: the house with its life and calendar, or the camper; both with the widgets of the hub. */
+export function createDemoMock(which: Demo, language: Language): MockClient {
+  const widgets = (now: number) => exampleWidgets(which, language, now);
+  return which === 'house'
+    ? createMockClient(houseRaw(language), { life: houseLife(), calendar: (now) => mockCalendar(now, language), widgets })
+    : createMockClient(demoRaw(), { widgets });
 }

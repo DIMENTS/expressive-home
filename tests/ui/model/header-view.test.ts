@@ -17,6 +17,13 @@ test('the route chip comes first, then at most three danger alarms and a counter
   ]);
 });
 
+test('an alarm of a limit has a chip as an alarm of a device has', () => {
+  const limits = [{ id: 'limit:fr/t', deviceId: 'fr', level: 'alarm' as const, name: 'Vriezer', what: 'boven -12 °C', full: 'Temperatuur boven -12 °C' }];
+  expect(headerChips({ ...base, devices: [], limits }, t)).toEqual([
+    { kind: 'route', route: 'local', connecting: false }, { kind: 'alarm', deviceId: 'fr', text: 'Vriezer · boven -12 °C' },
+  ]);
+});
+
 test('activity and status flags make no chip', () => {
   const devices = [device({ id: 'm', name: 'Melder', caps: [cap('alarm_motion', { type: 'boolean', value: true }), cap('alarm_no_ac_input', { type: 'boolean', value: true })] })];
   expect(headerChips({ ...base, devices }, t)).toEqual([{ kind: 'route', route: 'local', connecting: false }]);

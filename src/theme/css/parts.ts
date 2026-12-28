@@ -11,13 +11,16 @@ export const PART_NAMES: readonly string[] = Object.freeze([
   'tile', 'tile-icon', 'tile-name', 'tile-state', 'tile-value',
   'slider', 'slider-fill', 'slider-track', 'flow',
   'chart', 'chart-line', 'chart-area',
+  'mood', 'person', 'variable', 'timeline-item', 'chart-strip',
   'rest', 'rest-clock', 'rest-date', 'rest-weather', 'rest-stat',
+  'kiosk-lock', 'wall-message',
+  'camera', 'camera-badge', 'camera-meta',
 ]);
 
-export const STATE_NAMES: readonly string[] = Object.freeze(['on', 'off', 'alert', 'unavailable', 'wide', 'active', 'own-colour', 'night']);
+export const STATE_NAMES: readonly string[] = Object.freeze(['on', 'off', 'alert', 'warn', 'unavailable', 'wide', 'active', 'own-colour', 'night', 'frameless', 'panel']);
 
 /** The parts that hold other parts: no letter sizes and no decoration with ::before/::after, which would add up over or push away what they hold. */
-export const CONTAINER_PARTS: readonly string[] = Object.freeze(['page', 'rail', 'nav-bar', 'header', 'section', 'hero', 'tile', 'slider', 'chart', 'rest']);
+export const CONTAINER_PARTS: readonly string[] = Object.freeze(['page', 'rail', 'nav-bar', 'header', 'section', 'hero', 'tile', 'slider', 'chart', 'rest', 'camera']);
 
 /** The parts a picture (`url(data:…)`) may lie on: large surfaces, never a tile, so a picture cannot pass for a state. */
 export const PICTURE_PARTS: readonly string[] = Object.freeze(['page', 'section', 'hero', 'rest']);

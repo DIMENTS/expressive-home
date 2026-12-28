@@ -4,7 +4,8 @@ import { offeredFlows } from '../homey/flows';
 import { missingFeatures } from '../homey/permissions';
 import type { HomeySnapshot } from '../homey/types';
 import { heroRefs, tileRefs, valueCapability } from './refs';
-import { fitSize, followDevice, waitsForValue } from './tiles';
+import { ruleValue } from './smart';
+import { fitCols, fitRows, fitSize, followDevice, waitsForValue } from './tiles';
 import { flowRef, OVERVIEW_ID, valueRef, type DashboardLayout, type HubLayout, type TileLayout } from './types';
 
 export interface NewItem { ref: string; kind: 'device' | 'flow'; name: string; zoneName: string | null; suggest: SectionKind; /** The section of the Overzicht that is of its room. */ room?: { sectionId: string; name: string } }
@@ -33,7 +34,18 @@ const tilesOf = (dashboard: DashboardLayout): TileLayout[] => (dashboard.section
 function adaptedTile(tile: TileLayout, tiles: readonly TileLayout[], snapshot: HomeySnapshot): TileLayout {
   if (!isDeviceTile(tile.spec) || waitsForValue(tile, tiles, snapshot.devices)) return tile;
   const spec = followDevice(tile, snapshot.devices[tile.spec.deviceId]);
-  return spec === null || spec === tile.spec ? tile : { ...tile, spec, size: fitSize(spec.kind, tile.size) };
+  if (spec === null || spec === tile.spec) return tile;
+  const size = fitSize(spec.kind, tile.size);
+  const cols = fitCols(spec.kind, tile.cols, size);
+  const rows = fitRows(spec.kind, tile.rows);
+  const { cols: _oldCols, rows: _oldRows, ...rest } = tile;
+  return {
+    ...rest,
+    spec,
+    size,
+    ...(cols === undefined ? {} : { cols }),
+    ...(rows === undefined ? {} : { rows }),
+  };
 }
 
 /** The value of a tile made from one value, when its device is there but the value is not. */
@@ -95,6 +107,14 @@ function currentNames(layout: HubLayout, snapshot: HomeySnapshot, hub: HubView):
       if (value !== undefined && isDeviceTile(tile.spec)) names.set(value, snapshot.devices[tile.spec.deviceId]?.capabilities[valueCapability(tile) ?? '']?.title);
     }
     for (const { hero } of dashboard.sections ?? []) if (hero) for (const ref of heroRefs(hero)) names.set(ref.deviceId, hub.nameOf(ref.deviceId));
+    // what the conditions look at: kept by name, so that a gone one can still be called by it
+    const rules = (dashboard.sections ?? []).flatMap((s) => [...(s.show ?? []), ...s.tiles.flatMap((tile) => tile.show ?? [])]);
+    for (const rule of rules) {
+      const value = ruleValue(rule);
+      if (!value) continue;
+      names.set(value.deviceId, hub.nameOf(value.deviceId));
+      names.set(valueRef(value.deviceId, value.capabilityId), snapshot.devices[value.deviceId]?.capabilities[value.capabilityId]?.title);
+    }
   }
   return names;
 }

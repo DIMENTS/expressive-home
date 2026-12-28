@@ -90,6 +90,17 @@ test('a room with everything', () => {
   expect(card(everything)).toMatchObject({ lit: true, lamps: { on: 2, ids: ['a', 'b', 'c'] } });
 });
 
+test('an alarm of a limit on a device of the room is told as an alarm, in full; attention and other rooms are not', () => {
+  const s = hub([sensor('fr', { measure_temperature: -8 }), sensor('k', { measure_temperature: 20 })].map((d) => ({ ...d, zoneId: 'z' })), [zone('z', 'Kamer')]);
+  const notes = [
+    { id: 'limit:fr/measure_temperature', deviceId: 'fr', level: 'alarm' as const, name: 'Vriezer', what: 'boven -12 °C', full: 'Temperatuur boven -12 °C' },
+    { id: 'limit:k/measure_temperature', deviceId: 'k', level: 'warn' as const, name: 'Kelder', what: 'boven 18 °C', full: 'Temperatuur boven 18 °C' },
+    { id: 'limit:x/measure_temperature', deviceId: 'elsewhere', level: 'alarm' as const, name: 'Elders', what: 'boven 1 °C', full: 'Temperatuur boven 1 °C' },
+  ];
+  expect(roomCard(roomsOf(s, nl)[0]!, s, nl, notes).facts[0]).toEqual({ icon: 'error', text: 'Temperatuur boven -12 °C', danger: true });
+  expect(roomCard(roomsOf(s, nl)[0]!, s, nl, notes).facts.filter((f) => f.danger)).toHaveLength(1);
+});
+
 test('a room with only lamps that are off says nothing, and has a switch', () => {
   expect(card([lamp('a', false), lamp('b', null)])).toEqual({ lit: false, lamps: { on: 0, ids: ['a', 'b'] }, facts: [] });
 });

@@ -26,7 +26,7 @@ export const HERO_ROWS = 2.2;
 /** About how high a section is in a column, in rows of tiles. */
 export function heightOf(section: Section, side: Side): number {
   const flows = section.tiles.filter((tile) => tile.kind === 'flow').length;
-  const places = section.tiles.reduce((sum, tile) => sum + (tile.kind === 'flow' ? 0 : tile.size === 'wide' ? 2 : 1), 0);
+  const places = section.tiles.reduce((sum, tile) => sum + (tile.kind === 'flow' ? 0 : (tile.size === 'wide' ? 2 : 1) * (tile.rows ?? 1)), 0);
   return HEAD_ROWS + Math.ceil(places / ACROSS[side]) + Math.ceil(flows / 2) * FLOW_ROW;
 }
 
@@ -108,7 +108,7 @@ export function sectionCount(section: Section, getDevice: (id: string) => Device
 }
 
 const SECTION_ICONS: Record<SectionLayoutKind, IconName> = {
-  lights: 'lightbulb', switches: 'power', climate: 'thermostat', covers: 'blinds', media: 'speaker', household: 'local_laundry_service', vehicles: 'ev_station', water: 'water_drop', security: 'shield', other: 'category', flows: 'play_circle', own: 'view_agenda',
+  lights: 'lightbulb', switches: 'power', climate: 'thermostat', covers: 'blinds', media: 'speaker', household: 'local_laundry_service', vehicles: 'ev_station', water: 'water_drop', cameras: 'videocam', security: 'shield', other: 'category', flows: 'play_circle', own: 'view_agenda',
 };
 
 export function sectionIcon(kind: SectionLayoutKind): IconName {

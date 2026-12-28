@@ -1,3 +1,4 @@
+import { WARN_ROLES } from './engine';
 import type { Knobs, ThemeBase } from './look';
 import { rustigExpressive } from './rustig-expressive';
 
@@ -56,8 +57,11 @@ export const PROTECTED_NAMES: readonly string[] = Object.freeze([
   '--rest-night-shift-x', '--rest-night-shift-y', '--motion-drift', '--ramp-hue', '--ramp-temperature',
   // a warning on the rest screen never looks like an alarm
   '--rest-warn-bg', '--rest-warn-fg',
+  // attention at a limit reads the same everywhere too
+  '--tile-warn-bg', '--tile-warn-fg', '--tile-icon-warn-bg', '--tile-icon-warn-fg', '--tile-cell-warn-bg', '--tile-cell-warn-fg',
+  '--tank-warn-fill', '--tank-warn-track', '--tank-alert-fill', '--tank-alert-track',
 ]);
 
 /** The colour roles that always stay the dashboard's. */
-export const DASHBOARD_ROLES = new Set(['--c-error', '--c-on-error', '--c-error-container', '--c-on-error-container']);
+export const DASHBOARD_ROLES = new Set(['--c-error', '--c-on-error', '--c-error-container', '--c-on-error-container', ...WARN_ROLES.map((role) => `--c-${role}`)]);
 

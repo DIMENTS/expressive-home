@@ -85,6 +85,8 @@ test('the oven goes on after the question and off with one tap; the mower starts
   const oven = page.locator('mh-section:has-text("Keuken en tuin") mh-cooking-tile');
   await oven.locator('mh-hold-button').click();
   await expect(page.getByRole('alertdialog', { name: 'Oven aanzetten?' })).toBeVisible();
+  // a question about something dangerous takes no answer the moment it comes, which would be the second tap of a double one
+  await page.waitForTimeout(700);
   await page.getByRole('button', { name: 'Aanzetten', exact: true }).last().click();
   await expect(oven.locator('.state')).toHaveText(/^(Aan|Opwarmen)/);
   // on: its temperature and its off button side by side, the number between the steps
@@ -94,6 +96,7 @@ test('the oven goes on after the question and off with one tap; the mower starts
   const mower = page.locator('mh-section:has-text("Keuken en tuin") mh-mower-tile');
   await mower.locator('mh-hold-button').click();
   await expect(page.getByRole('alertdialog', { name: 'Grasmaaier starten?' })).toBeVisible();
+  await page.waitForTimeout(700);
   await page.getByRole('button', { name: 'Starten', exact: true }).last().click();
   await expect(mower.locator('.state')).toHaveText(/^Maait/);
   await mower.getByRole('button', { name: 'Grasmaaier pauzeren' }).click();

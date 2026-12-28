@@ -7,6 +7,8 @@ module.exports = {
   async getState({ homey }) { return homey.app.getState(); },
   async getCode({ homey, body }) { return homey.app.getCode(body); },
   async setRole({ homey, params, body }) { return homey.app.setRole(params.id, body && body.role); },
+  async renameDevice({ homey, params, body }) { return homey.app.renameDevice(params.id, body && body.name); },
+  async setCameras({ homey, params, body }) { return homey.app.setCameras(params.id, body && body.cameras); },
   async removeDevice({ homey, params }) { return homey.app.removeDevice(params.id); },
   async setFlowKey({ homey, body }) { return homey.app.setFlowKey(body && body.key); },
   async removeFlowKey({ homey }) { return homey.app.removeFlowKey(); },
@@ -16,6 +18,7 @@ module.exports = {
   async resetLooks({ homey }) { return homey.app.resetLooks(); },
   async setRecording({ homey, body }) { return homey.app.setRecording(body && body.on); },
   async wipeRecording({ homey }) { return homey.app.wipeRecording(); },
+  // for a test version only: what the app may read for the new widgets, as shapes and counts
   // Open to anyone, without a key: only the body goes on, never the rest of the request.
   async sync({ homey, body }) { return homey.app.sync(body); },
 };

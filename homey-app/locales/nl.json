@@ -27,6 +27,9 @@
     "devices": "Gekoppelde apparaten",
     "seen": "Laatst gezien",
     "roleOf": "Wat mag __name__?",
+    "cameras": "Mag camera’s bekijken",
+    "camerasOf": "Mag __name__ camera’s bekijken?",
+    "nameOf": "Naam van __name__ in flows",
     "remove": "Ontkoppelen",
     "removeName": "__name__ ontkoppelen",
     "confirm": "__name__ ontkoppelen? Het apparaat heeft daarna een nieuwe code nodig.",
@@ -81,7 +84,7 @@
     "help": "Als er iets mis is",
     "helpText": "Is een dashboard onleesbaar of onbruikbaar geworden door een thema? Zet dan alles terug: het huis en elk dashboard krijgen Rustig, en elk apparaat volgt het huis weer. De thema’s zelf blijven bewaard. Op één apparaat kan het ook door #veilig achter het adres te zetten.",
     "away": "Een telefoon voor onderweg koppelen",
-    "awayIntro": "Open op die telefoon het dashboard dat met een API-sleutel verbindt, ga naar Instellingen → Gelijk met je Homey → Koppelen met je Homey, en typ daar deze code. Daarna zijn de dashboards daar en hier gelijk, ook onderweg, via de Homey-cloud. Widgets van apps op je dashboards werken daar dan ook, en de Agenda toont er de titels en tijden van je afspraken.",
+    "awayIntro": "Open op die telefoon het dashboard dat met een API-sleutel verbindt, ga naar Instellingen → Gelijk met je Homey → Koppelen met je Homey, en typ daar deze code. Daarna zijn de dashboards daar en hier gelijk, ook onderweg, via de Homey-cloud. Widgets van apps op je dashboards werken daar dan ook, de Agenda toont er de titels en tijden van je afspraken, en Wie is thuis toont er per persoon de naam en of die thuis is. Wie die telefoon in handen heeft, ziet dus ook wanneer iedereen weg is.",
     "awayUse": "Alleen gebruiken",
     "awayEdit": "Ook bewerken",
     "awayUntil": "Werkt één keer, tot __time__.",
@@ -117,6 +120,16 @@
   },
   "flow": {
     "notRunning": "Het dashboard op de Homey draait nu niet. Herstart de app Expressive Home.",
-    "themeGone": "Dit thema is er niet meer. Kies in de flow een ander thema."
+    "themeGone": "Dit thema is er niet meer. Kies in de flow een ander thema.",
+    "wall-not-arrived": "Kwam niet aan op deze wandtablet.",
+    "wall-older": "Op deze wandtablet staat nog een oudere versie van het dashboard.",
+    "wall-too-many": "Te veel voor deze wandtablet.",
+    "wall-unpaired": "Deze wandtablet is niet meer gekoppeld.",
+    "wall-not-wall": "Dit apparaat is geen wandtablet.",
+    "wall-none-arrived": "Kwam bij geen enkele wandtablet aan.",
+    "wall-unknown-board": "Dit dashboard is er niet (meer). Kies in de flow een ander dashboard.",
+    "wall-empty": "Het bericht is leeg.",
+    "wall-no-camera-access": "Geen camerarecht: zet bij de wandtablet ‘Mag camera’s bekijken’ aan in de instellingen van deze app.",
+    "wall-unknown-camera": "Deze camera is er niet (meer). Kies in de flow een andere camera."
   }
 }

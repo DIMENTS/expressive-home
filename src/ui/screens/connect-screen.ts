@@ -130,6 +130,7 @@ export class MhConnectScreen extends LitElement {
         <li><div>${richText(this.t('connect.step2'))}
           <ul class="rights">${RIGHTS.map((right) => html`<li><mh-icon name="check_circle" filled></mh-icon>${this.t(`rights.${right}` as MessageKey)}</li>`)}</ul>
           <p class="rights-more">${richText(this.t('connect.rightsMore'))}</p>
+          <p class="rights-more">${richText(this.t('connect.rightsWidgets'))}</p>
         </div></li>
         <li><div>${richText(this.t('connect.step3'))}</div></li>
       </ol>

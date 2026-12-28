@@ -37,6 +37,9 @@ test('at most seven days; a day before that goes; older days are named by weekda
 test('the words of the moments and the sentences, in both languages', () => {
   const moment = at('2026-11-24T13:20:00Z');
   expect(momentText('last24Hours', moment, ZONE, nl)).toBe('14:20');
+  expect(momentText('lastHour', moment, ZONE, nl)).toBe('14:20');
+  expect(seriesSentence({ name: 'Stroom', period: 'lastHour', now: '120 W', low: '80 W', lowAt: '14:05', high: '2.100 W', highAt: '14:12' }, nl))
+    .toBe('Stroom, laatste uur: nu 120 W, laagste 80 W om 14:05, hoogste 2.100 W om 14:12.');
   expect(momentText('last7Days', moment, ZONE, nl)).toBe('di 14:20');
   expect(momentText('last31Days', moment, ZONE, nl)).toBe('24 nov');
   expect(momentText('year', moment, ZONE, en)).toBe('24 Nov');

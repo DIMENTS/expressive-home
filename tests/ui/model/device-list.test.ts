@@ -51,16 +51,16 @@ test('an own hero counts what it shows, and two sections are both named', () => 
   expect(rows.map((r) => [r.id, r.where, r.inHero])).toEqual([['o1', [], true], ['s1', ['Binnen', 'Buiten'], true]]);
 });
 
-test('the values of a device, the main ones first', () => {
+test('the values of a device, the main ones first; which a condition can look at', () => {
   const hub = snapshot([device({ id: 'd', name: 'D', caps: [
     cap('rssi', { title: 'Signaal', value: -60 }), cap('measure_temperature', { title: 'Temperatuur', units: '°C', value: 20.5 }), cap('state', { title: 'Stand', type: 'enum', value: 'a', options: [{ id: 'a', title: 'Online' }] }),
     cap('button.reset', { title: 'Opnieuw', type: 'boolean', getable: false, setable: true }), cap('hidden', { getable: false }),
   ] })]);
   expect(deviceList(hub, empty, '', t)[0]!.devices[0]!.values).toEqual([
-    { capabilityId: 'measure_temperature', title: 'Temperatuur', value: '20,5 °C', icon: 'thermostat', numeric: true, readable: true },
-    { capabilityId: 'state', title: 'Stand', value: 'Online', icon: 'category', numeric: false, readable: true },
-    { capabilityId: 'button.reset', title: 'Opnieuw', value: 'Indrukken', icon: 'touch_app', numeric: false, readable: false },
-    { capabilityId: 'rssi', title: 'Signaal', value: '-60', icon: 'category', numeric: true, readable: true },
+    { capabilityId: 'measure_temperature', title: 'Temperatuur', value: '20,5 °C', icon: 'thermostat', numeric: true, readable: true, rule: true },
+    { capabilityId: 'state', title: 'Stand', value: 'Online', icon: 'category', numeric: false, readable: true, rule: true },
+    { capabilityId: 'button.reset', title: 'Opnieuw', value: 'Indrukken', icon: 'touch_app', numeric: false, readable: false, rule: false },
+    { capabilityId: 'rssi', title: 'Signaal', value: '-60', icon: 'category', numeric: true, readable: true, rule: true },
   ]);
 });
 

@@ -15,9 +15,11 @@ import type { ThemeSettings } from '../theme/types';
 import { renderDashboard } from './dashboard';
 import { describeShore, probeHistory } from './history-probe';
 import { probeWeatherEnergy } from './weather-energy-probe';
+import { probeNewWidgets } from './widgets-probe';
 import { insightsText, measureInsights } from './insights';
 import { probeAppDoor } from './app-door-probe';
 import { probeAppWidgets, type ProbeFrame } from './app-widget-probe';
+import { probeWall, WALL_PAGES, type WallFrame, type WallPage } from './wall-probe';
 import { awayPairing } from '../ui/app/synced';
 import { addRouteChange, structureText } from './structure';
 import { applyTheme } from './theme';
@@ -233,6 +235,7 @@ function refreshHeader(): void {
   const labels = statusLabels(devices, store.getRoute()).map((label) => {
     if (label.kind === 'route') return `route: ${label.route ?? 'onbekend'}`;
     if (label.kind === 'more') return `+${label.count} meer`;
+    if (label.kind === 'limit') return `grens: ${label.name} / ${label.what}`;
     const device = store.getDevice(label.deviceId);
     return `alarm: ${device?.name ?? '?'} / ${device?.capabilities[label.capabilityId]?.title ?? label.capabilityId}`;
   });
@@ -340,6 +343,19 @@ function setupCopy(): void {
       showResult();
     })();
   });
+  $('measure-new-widgets').addEventListener('click', () => {
+    const area = $<HTMLTextAreaElement>('structure');
+    const measured = client;
+    if (source === 'connecting' || !measured) { area.value = 'nog bezig met verbinden'; return; }
+    if (!measured.rawManagers) { area.value = 'nieuwe widgets: niet te meten op deze Homey'; return; }
+    area.value = 'Nieuwe widgets meten… dit duurt ruim twee minuten. Zet intussen in de Homey-app iemand op slapen en een ja/nee-variabele om, en weer terug.';
+    void (async () => {
+      const text = await probeNewWidgets(measured.rawManagers!, NEW_WIDGETS_LISTEN_MS);
+      if (measured !== client) return;
+      insightsResult = text;
+      showResult();
+    })();
+  });
   $('measure-app-door').addEventListener('click', () => {
     const area = $<HTMLTextAreaElement>('structure');
     if (source === 'connecting') { area.value = 'nog bezig met verbinden'; return; }
@@ -364,6 +380,41 @@ function setupCopy(): void {
       showResult();
     })();
   });
+  $('measure-wall').addEventListener('click', () => {
+    const area = $<HTMLTextAreaElement>('structure');
+    area.value = 'Wandtablet meten… hooguit tien seconden.';
+    void (async () => {
+      insightsResult = await probeWall({
+        top: window, frame: wallFrame,
+        setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (handle) => window.clearTimeout(handle as number),
+      });
+      showResult();
+    })();
+  });
+}
+
+/** A sandboxed frame as the dashboard makes them: a plain one, as for the widget of an app, or the frame of an own widget. */
+function wallFrame(page: WallPage): WallFrame {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.width = '120';
+  frame.height = '40';
+  frame.title = page === 'plain' ? 'Proefframe' : 'Proefframe van een eigen widget';
+  let listener: (data: unknown) => void = () => {};
+  const onMessage = (event: MessageEvent): void => {
+    if (event.source !== null && event.source === frame.contentWindow) listener(event.data);
+  };
+  window.addEventListener('message', onMessage);
+  frame.src = new URL(WALL_PAGES[page], document.baseURI).href;
+  $('app-widget-frames').append(frame);
+  return {
+    onMessage(fn) { listener = fn; },
+    onLoad(fn) { frame.addEventListener('load', fn, { once: true }); },
+    // a sandboxed frame has no address of its own; it takes messages of its parent at this address only
+    post(message) { frame.contentWindow?.postMessage(message, '*'); },
+    remove() { window.removeEventListener('message', onMessage); frame.remove(); },
+  };
 }
 
 /** A sandboxed frame of a widget page on the inspection page, as a tile shows it: its messages only, kept until they are listened to. */
@@ -392,6 +443,8 @@ function probeFrame(url: string): ProbeFrame {
 
 /** How long the measurement listens for news of the energy and the weather of the hub, each. */
 const WEATHER_ENERGY_LISTEN_MS = 60_000;
+/** Two minutes, so someone can put a person to sleep and a variable over in the Homey app meanwhile. */
+const NEW_WIDGETS_LISTEN_MS = 120_000;
 
 /** Puts the structure, and the Insights measurement when there is one, in the result field and on the clipboard. */
 function showResult(): void {

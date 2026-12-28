@@ -1,9 +1,14 @@
 import { GALLERY_CODE_LIMIT } from '../theme/theme-file';
 
-/** The theme gallery. The dashboard never fetches anything from it: it only opens the address in a new tab. */
-export const GALLERY_URL = 'https://github.com/DIMENTS/expressive-home-themes';
+/** The theme gallery repository on GitHub, used for submitting themes via the issue form. */
+export const GALLERY_REPO_URL = 'https://github.com/DIMENTS/expressive-home-themes';
+/**
+ * The theme gallery website, where themes are looked at and copied. The dashboard never fetches anything from it: it
+ * only opens the address in a new tab.
+ */
+export const GALLERY_URL = 'https://diments.github.io/expressive-home-themes/';
 /** The gallery's address as people can type it over. */
-export const GALLERY_TEXT = 'github.com/DIMENTS/expressive-home-themes';
+export const GALLERY_TEXT = 'diments.github.io/expressive-home-themes';
 /** The dashboard on the internet, for looking in from away: only opened in a new tab, never fetched. */
 export const PAGES_URL = 'https://diments.github.io/expressive-home/';
 /** That address as people can type it over. */
@@ -19,5 +24,5 @@ export function galleryForm(name: string, code: string): GalleryForm {
   const query = new URLSearchParams({ template: 'theme.yml', name });
   const filled = code.length <= FORM_CODE_LIMIT;
   if (filled) query.set('code', code);
-  return { kind: filled ? 'filled' : 'name-only', url: `${GALLERY_URL}/issues/new?${query.toString().replace(/\+/g, '%20')}` };
+  return { kind: filled ? 'filled' : 'name-only', url: `${GALLERY_REPO_URL}/issues/new?${query.toString().replace(/\+/g, '%20')}` };
 }

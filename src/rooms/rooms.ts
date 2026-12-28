@@ -9,6 +9,7 @@ import { sectionsByKind } from '../dashboard/by-kind';
 import { HOUSE_KINDS, NO_ROOM, type Dashboard, type TileSpec } from '../dashboard/types';
 import type { Capability, Device, HomeySnapshot } from '../homey/types';
 import type { Translate } from '../i18n/index';
+import type { LimitNote } from '../smart/past';
 import { dangerAlarms, firstByBaseId } from '../recognition/recognize';
 import type { IconName } from '../ui/icons/icons';
 import { coverText, partly } from '../ui/model/cover-view';
@@ -65,8 +66,8 @@ export interface RoomCard { lit: boolean; lamps: { on: number; ids: string[] } |
 
 const devicesOf = (room: Pick<Room, 'deviceIds'>, snapshot: HomeySnapshot): Device[] => room.deviceIds.flatMap((id) => snapshot.devices[id] ?? []);
 
-/** What a room says of itself on its card. */
-export function roomCard(room: Room, snapshot: HomeySnapshot, t: Translate): RoomCard {
+/** What a room says of itself on its card; an alarm of a limit on one of its devices counts as an alarm, attention does not. */
+export function roomCard(room: Room, snapshot: HomeySnapshot, t: Translate, limits: readonly LimitNote[] = []): RoomCard {
   const devices = devicesOf(room, snapshot);
   const here = devices.filter((device) => device.available);
   const lamps = lampsOf(devices);
@@ -76,6 +77,8 @@ export function roomCard(room: Room, snapshot: HomeySnapshot, t: Translate): Roo
     const alarm = dangerAlarms(device).find((cap) => cap.baseId !== 'alarm_battery');
     if (alarm) facts.push({ icon: iconForCapability(alarm, device), text: alarm.title, danger: true });
   }
+  const ids = new Set(here.map((device) => device.id));
+  for (const note of limits) if (note.level === 'alarm' && ids.has(note.deviceId)) facts.push({ icon: 'error', text: note.full, danger: true });
   if (on > 0) facts.push({ icon: 'lightbulb', text: t('count.on', { n: on }) });
   const temperature = roomTemperature(devices);
   if (temperature) facts.push({ icon: 'thermostat', text: degrees(temperature.value, t) });

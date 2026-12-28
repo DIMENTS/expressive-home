@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { applyEdit, newLayoutId, type LayoutEdit } from '../../src/layout/edit';
 import { defaultHubLayout, flowRef, LIMITS, valueRef, type HeroChoice, type HubLayout } from '../../src/layout/types';
+import type { TileSpec } from '../../src/dashboard/types';
 import { board, column, deepFreeze, flowTile, heroSection, hubLayout, overview, ownSection, sensorTile, tileIds } from '../helpers/layout';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -266,4 +267,57 @@ test('a width on a phone changes only the phone, follows what the kind can be, a
   const same = sample();
   expect(applyEdit(same, { type: 'set-phone-size', dashboardId: 'overview', tileId: 'nope', size: 'wide' })).toBe(same);
   expect(applyEdit(same, { type: 'set-phone-size', dashboardId: 'nope', tileId: 't-1', size: 'wide' })).toBe(same);
+});
+
+const window = [{ value: ref('raam', 'alarm_contact'), is: true }];
+const smartTile = (sample: HubLayout) => sample.dashboards[0]!.sections![1]!.tiles[0]!;
+
+test('set-tile sets conditions, an own tap and limits, and null takes them away', () => {
+  const set = applyEdit(sample(), { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { show: window, tap: { do: 'rooms' }, limits: { measure_temperature: { warn: { above: 25 } } } } });
+  expect(smartTile(set)).toMatchObject({ show: window, tap: { do: 'rooms' }, limits: { measure_temperature: { warn: { above: 25 } } } });
+  const gone = applyEdit(set, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { show: null, tap: null, limits: null } });
+  expect(gone).toEqual(sample());
+  expect(applyEdit(set, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { show: [] } }).dashboards[0]!.sections![1]!.tiles[0]).not.toHaveProperty('show');
+});
+
+test('another main value, or a value taken off the tile, takes its limits along', () => {
+  const limits = { measure_temperature: { warn: { above: 25 } }, measure_humidity: { alarm: { above: 80 } } };
+  const set = applyEdit(sample(), { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { limits } });
+  expect(smartTile(set).limits).toEqual({ measure_temperature: limits.measure_temperature });
+  const spec = { ...sensorTile('t-1', 'd1').spec, capabilityId: 'measure_humidity' } as TileSpec;
+  expect(smartTile(applyEdit(set, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { spec } }))).not.toHaveProperty('limits');
+  const multi: TileSpec = { kind: 'multi', id: 't-1', deviceId: 'd1', size: 'wide', capabilityIds: ['measure_temperature', 'measure_humidity'] };
+  const both = applyEdit(applyEdit(sample(), { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { spec: multi } }), { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { limits } });
+  expect(smartTile(both).limits).toEqual(limits);
+  const one = applyEdit(both, { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { spec: { ...multi, capabilityIds: ['measure_humidity'] } } });
+  expect(smartTile(one).limits).toEqual({ measure_humidity: limits.measure_humidity });
+});
+
+test('a flow or widget never gets a tap of its own', () => {
+  const flow = applyEdit(sample(), { type: 'set-tile', dashboardId: 'overview', tileId: 't-4', patch: { tap: { do: 'rooms' }, show: window } });
+  expect(flow.dashboards[0]!.sections![2]!.tiles[0]).toMatchObject({ show: window });
+  expect(flow.dashboards[0]!.sections![2]!.tiles[0]).not.toHaveProperty('tap');
+});
+
+test('set-section-show sets and takes away the conditions of a section, never of the hero, never on the tile itself', () => {
+  const show = (layout: HubLayout, at: number) => layout.dashboards[0]!.sections![at]!.show;
+  const set = applyEdit(sample(), { type: 'set-section-show', dashboardId: 'overview', sectionId: 'own:s-a', show: [{ self: 'active' }, ...window] });
+  expect(show(set, 1)).toEqual(window);
+  expect(applyEdit(set, { type: 'set-section-show', dashboardId: 'overview', sectionId: 'own:s-a', show: null })).toEqual(sample());
+  const plain = sample();
+  expect(applyEdit(plain, { type: 'set-section-show', dashboardId: 'overview', sectionId: 'hero:main', show: window })).toBe(plain);
+  const automatic = deepFreeze(defaultHubLayout());
+  expect(applyEdit(automatic, { type: 'set-section-show', dashboardId: 'overview', sectionId: 'own:s-a', show: window })).toBe(automatic);
+});
+
+test('forget-gone takes the conditions on a gone device, and a tap of a gone flow, but not the tile', () => {
+  const tapped = applyEdit(applyEdit(sample(), { type: 'set-tile', dashboardId: 'overview', tileId: 't-1', patch: { show: [...window, { self: 'active' }], tap: { do: 'flow', flowId: 'f1', flowKind: 'flow' } } }),
+    { type: 'set-section-show', dashboardId: 'overview', sectionId: 'own:s-a', show: window });
+  const forgot = applyEdit(tapped, { type: 'forget-gone', refs: ['raam'] });
+  expect(smartTile(forgot).show).toEqual([{ self: 'active' }]);
+  expect(forgot.dashboards[0]!.sections![1]).not.toHaveProperty('show');
+  expect(smartTile(applyEdit(tapped, { type: 'forget-gone', refs: [valueRef('raam', 'alarm_contact')] })).show).toEqual([{ self: 'active' }]);
+  const flowGone = applyEdit(tapped, { type: 'forget-gone', refs: [flowRef('f1')] });
+  expect(smartTile(flowGone)).not.toHaveProperty('tap');
+  expect(tileIds(flowGone, 'overview', 'own:s-a')).toEqual(['t-1', 't-2', 't-3']);
 });

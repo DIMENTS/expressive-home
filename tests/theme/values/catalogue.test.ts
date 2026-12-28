@@ -32,8 +32,8 @@ test('the list holds about 150 names, none of them fixed, each with words in bot
   for (const group of GROUPS) for (const language of texts) expect([group, typeof language[`values.group.${group}`]]).toEqual([group, 'string']);
 });
 
-test('nothing protected, no error role and nothing against burn-in can be set', () => {
-  for (const name of [...PROTECTED_NAMES.map((full) => full.slice(2)), 'c-error', 'c-on-error', 'c-error-container', 'c-on-error-container', 'rest-night-shift-x', 'rest-night-shift-y', 'motion-drift', 'ramp-hue', 'ramp-temperature', 'rest-warn-bg', 'rest-warn-fg']) {
+test('nothing protected, no error or attention role and nothing against burn-in can be set', () => {
+  for (const name of [...PROTECTED_NAMES.map((full) => full.slice(2)), 'c-error', 'c-on-error', 'c-error-container', 'c-on-error-container', 'c-warn', 'c-on-warn', 'c-warn-container', 'c-on-warn-container', 'rest-night-shift-x', 'rest-night-shift-y', 'motion-drift', 'ramp-hue', 'ramp-temperature', 'rest-warn-bg', 'rest-warn-fg']) {
     expect([name, entryOf(name)?.kind.kind ?? 'fixed']).toEqual([name, 'fixed']);
   }
 });

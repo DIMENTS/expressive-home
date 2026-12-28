@@ -205,10 +205,10 @@ test('from outside no widget of an app is put on a dashboard, and none gets othe
   s.place([appTile('w-1', RELAY, { channel: 1 })]);
   const edit = await s.pair('edit');
   const save = async (tiles: ReturnType<typeof tileLayout>[]) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts: withTiles(tiles), sectionSeeds: {}, knows: [...KNOWN_KINDS] });
-  expect(await save([appTile('w-1', RELAY, { channel: 1 }), appTile('w-2', OTHER)])).toEqual({ error: 'role' });
-  expect(await save([appTile('w-1', RELAY, { channel: 1 }), appTile('w-2', RELAY)])).toEqual({ error: 'role' });
-  expect(await save([appTile('w-1', RELAY, { channel: 2 })])).toEqual({ error: 'role' });
-  expect(await save([appTile('w-1', OTHER, { channel: 1 })])).toEqual({ error: 'role' });
+  expect(await save([appTile('w-1', RELAY, { channel: 1 }), appTile('w-2', OTHER)])).toEqual({ error: 'at-home' });
+  expect(await save([appTile('w-1', RELAY, { channel: 1 }), appTile('w-2', RELAY)])).toEqual({ error: 'at-home' });
+  expect(await save([appTile('w-1', RELAY, { channel: 2 })])).toEqual({ error: 'at-home' });
+  expect(await save([appTile('w-1', OTHER, { channel: 1 })])).toEqual({ error: 'at-home' });
   // narrower, and moved to another dashboard before a sensor there
   const narrow = tileLayout({ kind: 'widget', id: 'w-1', size: 'single', widget: RELAY, settings: { channel: 1 } });
   const moved = { [ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13')])]), board('d-2', [ownSection('own:b', [narrow, sensorTile('t-2', 'device-13')])])]) };
@@ -231,7 +231,7 @@ test('from outside a widget of an app is not copied into the layout of another h
   s.layouts.put(s.layouts.get().revision, { layouts: both([], [appTile('w-1', RELAY)]), sectionSeeds: {}, knows: [...KNOWN_KINDS] });
   const edit = await s.pair('edit');
   const save = async (layouts: ReturnType<typeof both>) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts, sectionSeeds: {}, knows: [...KNOWN_KINDS] });
-  expect(await save(both([appTile('w-1', RELAY)], [appTile('w-1', RELAY)]))).toEqual({ error: 'role' });
+  expect(await save(both([appTile('w-1', RELAY)], [appTile('w-1', RELAY)]))).toEqual({ error: 'at-home' });
   expect(await save(both([], [appTile('w-1', RELAY)]))).toMatchObject({ ok: true });
 });
 
@@ -269,4 +269,57 @@ test('news of apps through the door: per tab, only paired, in a bucket of its ow
   expect(dropped).toEqual([`door:${device!.id}:tab00001`]);
   door.stop();
   expect(say).toBeNull();
+});
+
+test('from outside no Who’s home is put on a dashboard and none shows others; asleep, width, moving and removing may', async () => {
+  const s = setup();
+  const who = (id: string, settings: Record<string, string | boolean>, size: 'single' | 'wide' = 'wide') => tileLayout({ kind: 'widget', id, size, widget: 'people', settings });
+  s.place([who('p-1', { who: 'u1,u2', sleep: true })]);
+  const edit = await s.pair('edit');
+  const save = async (tiles: ReturnType<typeof tileLayout>[]) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts: withTiles(tiles), sectionSeeds: {}, knows: [...KNOWN_KINDS] });
+  expect(await save([who('p-1', { who: 'u1,u2', sleep: true }), who('p-2', { who: 'u1' })])).toEqual({ error: 'at-home' });
+  expect(await save([who('p-1', { who: 'u1,u2,u3', sleep: true })])).toEqual({ error: 'at-home' });
+  expect(await save([who('p-1', { who: '', sleep: true })])).toEqual({ error: 'at-home' });
+  expect(await save([who('p-9', { who: 'u1,u2', sleep: true })])).toEqual({ error: 'at-home' });
+  // asleep, the order of the same people, and the width may change; and then it may go
+  expect(await save([who('p-1', { who: 'u2,u1', sleep: false }, 'single')])).toMatchObject({ ok: true });
+  expect(await save([])).toMatchObject({ ok: true });
+  expect(await save([who('p-1', { who: 'u1,u2', sleep: true })])).toEqual({ error: 'at-home' });
+});
+
+test('from outside no Logic is made to change variables: not a new one, not by turning that on, not with other variables', async () => {
+  const s = setup();
+  const logic = (id: string, settings: Record<string, string | boolean>) => tileLayout({ kind: 'widget', id, size: 'wide', widget: 'logic', settings });
+  s.place([logic('l-1', { variables: 'v1,v2', adjust: true }), logic('l-2', { variables: 'v3', adjust: false })]);
+  const edit = await s.pair('edit');
+  const save = async (tiles: ReturnType<typeof tileLayout>[]) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts: withTiles(tiles), sectionSeeds: {}, knows: [...KNOWN_KINDS] });
+  const l2 = logic('l-2', { variables: 'v3', adjust: false });
+  expect(await save([logic('l-1', { variables: 'v1,v2', adjust: true }), l2, logic('l-3', { variables: 'v4', adjust: true })])).toEqual({ error: 'at-home' });
+  expect(await save([logic('l-1', { variables: 'v1,v2', adjust: true }), logic('l-2', { variables: 'v3', adjust: true })])).toEqual({ error: 'at-home' });
+  expect(await save([logic('l-1', { variables: 'v1,v2,v5', adjust: true }), l2])).toEqual({ error: 'at-home' });
+  expect(await save([logic('l-1', { variables: 'v1', adjust: true }), l2])).toEqual({ error: 'at-home' });
+  // a Logic that only shows may be placed and changed; turning changing off may
+  expect(await save([logic('l-1', { variables: 'v1,v2', adjust: true }), logic('l-2', { variables: 'v3,v6', adjust: false }), logic('l-4', { variables: 'v7' })])).toMatchObject({ ok: true });
+  expect(await save([logic('l-1', { variables: 'v1,v2,v8', adjust: false })])).toMatchObject({ ok: true });
+  expect(await save([logic('l-1', { variables: 'v1,v2,v8', adjust: true })])).toEqual({ error: 'at-home' });
+});
+
+test('from outside a Who’s home or a changing Logic is not copied into the layout of another hub; at home it may', async () => {
+  const s = setup();
+  const ID2 = '5f2a00000000000000000c82';
+  const who = tileLayout({ kind: 'widget', id: 'p-1', size: 'wide', widget: 'people', settings: { who: 'u1' } });
+  const logic = tileLayout({ kind: 'widget', id: 'l-1', size: 'wide', widget: 'logic', settings: { variables: 'v1', adjust: true } });
+  const both = (here: ReturnType<typeof tileLayout>[], there: ReturnType<typeof tileLayout>[]) => ({
+    [ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', here)])]),
+    [ID2]: hubLayout([overview(null), board('d-1', [ownSection('own:a', there)])]),
+  });
+  s.layouts.put(s.layouts.get().revision, { layouts: both([who, logic], []), sectionSeeds: {}, knows: [...KNOWN_KINDS] });
+  const edit = await s.pair('edit');
+  const save = async (layouts: ReturnType<typeof both>) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts, sectionSeeds: {}, knows: [...KNOWN_KINDS] });
+  expect(await save(both([who, logic], [who]))).toEqual({ error: 'at-home' });
+  expect(await save(both([who, logic], [logic]))).toEqual({ error: 'at-home' });
+  expect(await save(both([who, logic], []))).toMatchObject({ ok: true });
+  // a tablet at home that may arrange puts them anywhere
+  const home = createDocuments({ layouts: s.layouts, looks: createSharedLooks({ load: () => undefined, save: () => {} }), widgets: createSharedWidgets({ load: () => undefined, save: () => {} }) });
+  expect(home.putLayouts('edit', { base: s.layouts.get().revision, layouts: both([who, logic], [who, logic]), sectionSeeds: {}, knows: [...KNOWN_KINDS] })).toMatchObject({ ok: true });
 });

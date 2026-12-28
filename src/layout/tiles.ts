@@ -1,9 +1,10 @@
 import { isGuarded } from '../controls/danger';
 import { houseKind, plainTilesFor, tilesFor } from '../dashboard/classify';
-import { HOUSE_KINDS, isDeviceTile, type DeviceTileSpec, type TileSize, type TileSpec } from '../dashboard/types';
+import { HOUSE_KINDS, isDeviceTile, type DeviceTileSpec, type TileCols, type TileRows, type TileSize, type TileSpec } from '../dashboard/types';
 import type { Capability, Device } from '../homey/types';
 import { isTank, mainValues } from '../recognition/recognize';
 import { valueCapability } from './refs';
+import { smartOf } from './smart';
 import type { TileLayout } from './types';
 
 const caps = (device: Device): Capability[] => device.capabilityOrder.map((id) => device.capabilities[id]).filter((c): c is Capability => c !== undefined);
@@ -18,6 +19,43 @@ const toggles = (device: Device): Capability[] => caps(device).filter((c) => c.b
 export function fitSize(kind: TileSpec['kind'], size: TileSize): TileSize {
   if (kind === 'multi') return 'wide';
   return kind === 'flow' ? 'single' : size;
+}
+
+/** The legacy TileSize corresponding to a chosen column span for this kind. */
+export function sizeForCols(kind: TileSpec['kind'], cols: TileCols): TileSize {
+  if (kind === 'flow') return 'single';
+  if (kind === 'multi') return 'wide';
+  return cols >= 2 ? 'wide' : 'single';
+}
+
+/**
+ * Normalizes a stored column width for a tile kind.
+ * Flow tiles keep explicit widths 1..4 because absent means default half-width; other tiles omit 1 and 2 since those
+ * are represented by `size` alone.
+ */
+export function fitCols(kind: TileSpec['kind'], cols: TileCols | undefined, size: TileSize): TileCols | undefined {
+  if (cols === undefined) return undefined;
+  if (kind === 'flow') return cols;
+  if (kind === 'multi') return cols >= 3 ? cols : undefined;
+  return size === 'wide' && cols >= 3 ? cols : undefined;
+}
+
+/** Normalizes a stored row span: flow tiles stay 1 row; other tiles omit 1 and keep 2 or 3. */
+export function fitRows(kind: TileSpec['kind'], rows: TileRows | undefined): TileRows | undefined {
+  if (kind === 'flow') return undefined;
+  return rows === 2 || rows === 3 ? rows : undefined;
+}
+
+/** Effective column width of a tile, resolving defaults when `cols` is absent. */
+export function effectiveCols(kind: TileSpec['kind'], size: TileSize, cols?: TileCols): TileCols {
+  if (kind === 'flow') return cols ?? 2;
+  if (kind === 'multi') return cols && cols >= 2 ? cols : 2;
+  return cols ?? (size === 'wide' ? 2 : 1);
+}
+
+/** Effective row height of a tile, defaulting to 1. */
+export function effectiveRows(rows?: TileRows): TileRows {
+  return rows ?? 1;
 }
 
 /**
@@ -86,7 +124,7 @@ function adapted(spec: DeviceTileSpec, device: Device): DeviceTileSpec {
     case 'button': return isGuarded(device, spec.capabilityId) ? guardedOwn() : has(spec.capabilityId) ? spec : own();
     case 'sensor': case 'generic': return has(spec.capabilityId) ? spec : own();
     case 'climate': case 'cover': case 'media': case 'guard': case 'fan': case 'vacuum': case 'appliance': case 'charger': case 'car':
-    case 'mower': case 'fridge': case 'cooking': case 'humidity':
+    case 'mower': case 'fridge': case 'cooking': case 'humidity': case 'camera':
       return houseKind(device) === spec.kind ? spec : own();
     // of a later version
     default: return spec;
@@ -141,7 +179,15 @@ export function waitsForValue(tile: TileLayout, tiles: readonly TileLayout[], de
  */
 export function currentSpec(tile: TileLayout, device: Device | undefined): DeviceTileSpec | null {
   const spec = followDevice(tile, device);
-  return spec && { ...spec, id: tile.id, size: fitSize(spec.kind, tile.size), phoneSize: phoneSizeOf(tile.spec.kind, tile.size, tile.phoneSize), label: tile.label, icon: tile.icon };
+  if (!spec) return null;
+  const size = fitSize(spec.kind, tile.size);
+  const cols = fitCols(spec.kind, tile.cols, size);
+  const rows = fitRows(spec.kind, tile.rows);
+  return {
+    ...spec, id: tile.id, size, phoneSize: phoneSizeOf(tile.spec.kind, tile.size, tile.phoneSize), label: tile.label, icon: tile.icon, ...smartOf(tile, spec),
+    ...(cols === undefined ? {} : { cols }),
+    ...(rows === undefined ? {} : { rows }),
+  };
 }
 
 /** What "Tegel instellen" can choose for a tile; an empty list means the group is not shown. */

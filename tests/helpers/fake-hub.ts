@@ -4,6 +4,7 @@ import type { ClientEvent, HistoryPeriod, HistoryRef, HistorySeries, HistorySour
 import { toSnapshot } from '../../src/homey/map';
 import type { CapabilityValue, Flow, HomeySnapshot, RawHomey, Zone } from '../../src/homey/types';
 import { createDefaultConfig, type AppConfig, type ConfigStore } from '../../src/storage/config';
+import { exampleWidgets, type ExampleWidgets } from '../../src/mock/widgets';
 
 export const HOMEY_ID = '5f2a00000000000000000c81';
 
@@ -56,6 +57,15 @@ export function fakeHub(snapshot: HomeySnapshot = camperSnapshot()) {
     energy: { electricity: { consumedPeriod: 4.8, generatedMeasurePower: [{ t: 1, v: 0 }], devices: { consumed: { d1: 1 } } }, subReports: {} } as unknown,
     readWeather: vi.fn(async (): Promise<unknown> => { if (hub.weather instanceof Error) throw hub.weather; return structuredClone(hub.weather); }),
     readEnergy: vi.fn(async (_period: string, _timeZone: string): Promise<unknown> => { if (hub.energy instanceof Error) throw hub.energy; return structuredClone(hub.energy); }),
+    /** What the hub has for moods, Logic, who is home and the timeline, as it gives them; an Error in a place is thrown. */
+    widgets: exampleWidgets('house', 'nl', Date.UTC(2026, 11, 7, 12)) as { [K in keyof ExampleWidgets]: ExampleWidgets[K] | Error },
+    readMoods: vi.fn(async (): Promise<unknown> => widgetRaw('moods')),
+    readVariables: vi.fn(async (): Promise<unknown> => widgetRaw('variables')),
+    readPeople: vi.fn(async (): Promise<unknown> => widgetRaw('users')),
+    readTimeline: vi.fn(async (): Promise<unknown> => widgetRaw('notifications')),
+    readTimelineOwners: vi.fn(async (): Promise<unknown> => widgetRaw('owners')),
+    setMood: vi.fn(async (_id: string): Promise<void> => {}),
+    setVariable: vi.fn(async (_id: string, _value: boolean | number): Promise<void> => {}),
     readStructure: vi.fn(async (): Promise<{ zones: Record<string, Zone>; flows: Flow[] } | null> => structuredClone(hub.structure ?? { zones: snapshot.zones, flows: snapshot.flows })),
     subscribe: vi.fn((listener: (event: ClientEvent) => void) => { listeners.add(listener); return () => listeners.delete(listener); }),
     disconnect: vi.fn(() => { listeners = new Set(); }),
@@ -64,5 +74,10 @@ export function fakeHub(snapshot: HomeySnapshot = camperSnapshot()) {
     emit(event: ClientEvent) { for (const l of [...listeners]) l(event); },
     finish() { hub.emit({ type: 'route', route: 'local' }); pending?.resolve(structuredClone(snapshot)); },
   };
+  function widgetRaw(kind: keyof ExampleWidgets): unknown {
+    const raw = hub.widgets[kind];
+    if (raw instanceof Error) throw raw;
+    return structuredClone(raw);
+  }
   return hub;
 }

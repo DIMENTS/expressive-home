@@ -1,10 +1,12 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { tilesFor } from '../../dashboard/classify';
 import type { TileSpec } from '../../dashboard/types';
+import { widgetRight } from '../../homey/permissions';
 import type { HomeySnapshot } from '../../homey/types';
 import type { BoardView } from '../../layout/board';
 import { tileForValue } from '../../layout/tiles';
 import { BUILT_IN_WIDGETS, type BuiltInWidget } from '../../widgets/catalog';
+import { placedAtHome } from '../../widgets/settings';
 import { widgetText, type WidgetFile } from '../../widgets/widget-file';
 import type { OwnStand } from './own-widgets';
 import './own-widgets';
@@ -34,6 +36,7 @@ export class MhAddPanel extends LitElement {
     sectionName: { type: String },
     boardName: { type: String },
     board: { attribute: false },
+    single: { type: Boolean },
     newId: { attribute: false },
     tab: { state: true },
     query: { state: true },
@@ -46,6 +49,8 @@ export class MhAddPanel extends LitElement {
   declare sectionName: string;
   declare boardName: string;
   declare board: BoardView | null;
+  /** Panel mode: pick at most one tile and close immediately. */
+  declare single: boolean;
   /** A fresh id for a tile. */
   declare newId: () => string;
   declare tab: 'devices' | 'flows' | 'widgets';
@@ -63,6 +68,7 @@ export class MhAddPanel extends LitElement {
     this.sectionName = '';
     this.boardName = '';
     this.board = null;
+    this.single = false;
     this.newId = () => '';
     this.tab = 'devices';
     this.query = '';
@@ -100,14 +106,26 @@ export class MhAddPanel extends LitElement {
     this.stopListening = [this.ctx.store.subscribeStructure(redraw), ...(deviceId === null ? [] : [this.ctx.store.subscribeDevice(deviceId, redraw)])];
   }
 
+  private emitTiles(tiles: TileLayout[], name: string): void {
+    if (tiles.length === 0) return;
+    this.dispatchEvent(new CustomEvent('add-tiles', { detail: { tiles, name }, bubbles: true, composed: true }));
+    if (this.single) this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+  }
+
   private add(specs: TileSpec[], source: TileLayout['source'], name: string): void {
-    const tiles = specs.map((spec): TileLayout => {
+    const picked = this.single ? specs.slice(0, 1) : specs;
+    const tiles = picked.map((spec): TileLayout => {
       const id = this.newId();
       // a sensor tile placed now shows its history behind the value once it is wide; tiles from before do not
       const made = spec.kind === 'sensor' ? { ...spec, id, trend: true } : { ...spec, id };
-      return { id, spec: made, size: spec.size, label: null, icon: null, source };
+      return {
+        id, spec: made, size: spec.size,
+        ...(spec.cols === undefined ? {} : { cols: spec.cols }),
+        ...(spec.rows === undefined ? {} : { rows: spec.rows }),
+        label: null, icon: null, source,
+      };
     });
-    if (tiles.length > 0) this.dispatchEvent(new CustomEvent('add-tiles', { detail: { tiles, name }, bubbles: true, composed: true }));
+    this.emitTiles(tiles, name);
   }
 
   private addDevice(deviceId: string): void {
@@ -131,12 +149,17 @@ export class MhAddPanel extends LitElement {
     this.add([{ kind: 'widget', id: '', size: widget.sizes[0]!, widget: widget.id, settings: {} }], 'device', this.ctx.t(widget.name));
   }
 
+  /** A widget of the app; one that needs a right this key lacks is offered all the same, as the layout is of the whole house. */
   private renderWidget(widget: BuiltInWidget) {
     const { t } = this.ctx;
     const name = t(widget.name);
+    const right = widgetRight(widget.id);
+    const lacks = right !== null && (this.ctx.status().missingWidgets ?? []).includes(right);
+    const atHome = placedAtHome(widget.id) && (this.ctx.widgets?.ownAtHomeOnly?.() ?? false);
     return html`<div data-widget=${widget.id}><div class="row">
-      <span class="row-main"><span class="icon"><mh-icon name=${widget.icon}></mh-icon></span><span class="text">${name}<small>${t(widget.about)}</small></span></span>
-      <mh-button class="add" variant="icon" label=${t('add.add', { name })} @click=${() => this.addWidget(widget)}><mh-icon name="add_circle" filled></mh-icon></mh-button>
+      <span class="row-main"><span class="icon"><mh-icon name=${widget.icon}></mh-icon></span><span class="text">${name}<small>${t(widget.about)}</small>${atHome
+        ? html`<small class="needs">${t('add.atHome')}</small>` : lacks ? html`<small class="needs">${t(`widget.needs.${right}`)}</small>` : nothing}</span></span>
+      ${atHome ? nothing : html`<mh-button class="add" variant="icon" label=${t('add.add', { name })} @click=${() => this.addWidget(widget)}><mh-icon name="add_circle" filled></mh-icon></mh-button>`}
     </div></div>`;
   }
 
@@ -179,7 +202,7 @@ export class MhAddPanel extends LitElement {
   private addApp(ref: string, name: string): void {
     const id = this.newId();
     const tile: TileLayout = { id, spec: { kind: 'widget', id, size: 'single', widget: ref, settings: {} }, size: 'single', label: name, icon: null, source: 'device' };
-    this.dispatchEvent(new CustomEvent('add-tiles', { detail: { tiles: [tile], name }, bubbles: true, composed: true }));
+    this.emitTiles([tile], name);
   }
 
   private renderFlow(flow: FlowRow) {
@@ -228,7 +251,8 @@ export class MhAddPanel extends LitElement {
     const { t } = this.ctx;
     const own = this.tab === 'widgets' ? this.own : { kind: 'list' as const };
     const shared = own.kind === 'share' ? this.ctx.widgets?.own?.().find((widget) => widget.id === own.id) : undefined;
-    const heading = own.kind === 'import' ? t('ownWidgets.add') : shared ? t('ownWidgets.share', { name: widgetText(shared.name, t.language) }) : t('add.title', { name: this.sectionName });
+    const target = this.sectionName || (this.single ? t('tileSettings.panelSub') : '');
+    const heading = own.kind === 'import' ? t('ownWidgets.add') : shared ? t('ownWidgets.share', { name: widgetText(shared.name, t.language) }) : t('add.title', { name: target });
     return html`<mh-sheet .t=${t} ?open=${this.open} heading=${heading} subheading=${this.boardName} icon=${own.kind === 'list' ? 'add' : own.kind === 'import' ? 'download' : 'share'}
       .back=${own.kind !== 'list'} @back=${(e: Event) => { e.stopPropagation(); this.own = { kind: 'list' }; }}
       @close=${(e: Event) => { e.stopPropagation(); this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true })); }}>

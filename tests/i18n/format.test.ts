@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { dateLine, dayText, formatDuration, formatValue, greetingKey, joinValue, timeText } from '../../src/i18n/format';
+import { dateLine, dateText, dayText, formatDuration, formatValue, greetingKey, joinValue, timeText } from '../../src/i18n/format';
 import { createTranslate, t } from '../../src/i18n';
 import type { Capability } from '../../src/homey/types';
 import { cap } from '../helpers/build';
@@ -91,4 +91,8 @@ test('the day and the time by themselves', () => {
   const en = createTranslate('en');
   expect([dayText(new Date(2026, 10, 23, 0, 5), t), timeText(new Date(2026, 10, 23, 0, 5), t)]).toEqual(['Maandag 23 november', '00:05']);
   expect([dayText(new Date(2026, 10, 23, 20, 41), en), timeText(new Date(2026, 10, 23, 20, 41), en)]).toEqual(['Monday 23 November', '20:41']);
+});
+
+test('the date without the day of the week', () => {
+  expect([dateText(new Date(2026, 11, 6, 22, 15), t), dateText(new Date(2026, 11, 6, 22, 15), createTranslate('en'))]).toEqual(['6 december', '6 December']);
 });

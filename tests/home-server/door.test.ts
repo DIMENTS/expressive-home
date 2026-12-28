@@ -158,3 +158,11 @@ test('sizes count in bytes, as at home', async () => {
   const wide = '€'.repeat(Math.ceil((4 * 1024 * 1024) / 3) + 10);
   expect(await s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: 0, layouts: {}, extra: wide })).toEqual({ error: 'too-big' });
 });
+
+test('the public door never serves camera images or exposes camera access', async () => {
+  const s = setup();
+  const token = await s.pair('edit');
+  expect(await s.door.handle({ call: 'camera', token, deviceId: 'cam1', imageId: 'img1' })).toEqual({ error: 'bad' });
+  const session = await s.door.handle({ call: 'session', token });
+  expect(JSON.stringify(session)).not.toContain('camera');
+});

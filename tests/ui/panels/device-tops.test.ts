@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import '../../../src/ui/panels/device-panel';
 import type { MhDevicePanel } from '../../../src/ui/panels/device-panel';
-import type { MhHoldButton } from '../../../src/ui/parts/hold-button';
+import { HOLD_GO_MS, type MhHoldButton } from '../../../src/ui/parts/hold-button';
 import type { MhStepper } from '../../../src/ui/parts/stepper';
 import type { DashboardStatus } from '../../../src/ui/app/context';
 import type { Device } from '../../../src/homey/types';
@@ -265,4 +265,18 @@ test('a press that only can be told is a button, and no switch', async () => {
   const dev = device({ id: 'x', deviceClass: 'other', caps: [cap('reset', { type: 'boolean', getable: false, setable: true, title: 'Herstellen' }), cap('onoff', { type: 'boolean', getable: false, setable: true, title: 'Aan' })] });
   const s = await open(dev);
   expect([s.all('.below mh-button').length, s.all('.below mh-switch').length]).toEqual([1, 1]);
+});
+
+test('a window that closes while somebody holds lets go: the lock is not opened after all', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  const s = await open(structuredClone(guards.lock));
+  const [unlock] = s.holds('.top-of');
+  const button = unlock!.shadowRoot!.querySelector('button')!;
+  button.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch', bubbles: true, composed: true }));
+  expect(unlock!.holding).toBe(true);
+  // a flow closes it, or anything else that is no finger
+  s.panel.deviceId = null;
+  await settle(s.panel);
+  vi.advanceTimersByTime(HOLD_GO_MS * 2);
+  expect([unlock!.holding, s.actions.guard.mock.calls]).toEqual([false, []]);
 });

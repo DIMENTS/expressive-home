@@ -31,6 +31,7 @@ interface MaterialApp {
   getState(): Promise<Record<string, unknown>>;
   getCode(body: unknown): Promise<unknown>;
   setRole(id: string, role: unknown): unknown;
+  renameDevice(id: string, name: unknown): Promise<unknown>;
   setFlowKey(key: unknown): Promise<unknown>;
   removeFlowKey(): unknown;
 }
@@ -57,7 +58,7 @@ test('a key for flows goes to the server, and only what became of it comes back'
   expect(await api['setFlowKey']!({ homey, body: null })).toEqual({ result: 'works' });
   await api['removeFlowKey']!({ homey });
   expect(server.removeFlowKey).toHaveBeenCalledOnce();
-  expect(await api['getState']!({ homey })).toEqual({ running: true, connected: true, devices: [], flowKey: 'works', codes: { scan: 'x' }, away: null, buttons: ['Film'], recording: true, appLive: { state: 'on', apps: 2 }, calendars: { calendars: [], app: 'none' } });
+  expect(await api['getState']!({ homey })).toEqual({ running: true, connected: true, devices: [], hasCameras: false, flowKey: 'works', codes: { scan: 'x' }, away: null, buttons: ['Film'], recording: true, appLive: { state: 'on', apps: 2 }, calendars: { calendars: [], app: 'none' } });
 });
 
 test('a calendar link goes to the server with its name, and only what became of it comes back; one is removed by its id', async () => {
@@ -207,6 +208,16 @@ test('a code for a phone away from home is asked for on purpose, with a right; w
   expect(await api['getState']!({ homey })).toMatchObject({ away: { open: null, used: { name: 'Telefoon' } }, devices: [{ via: 'cloud' }] });
 });
 
+test('the state says whether the hub has cameras, so the right to view them is only asked where there are any', async () => {
+  const base = {
+    connected: () => true, devices: () => [], flowKey: () => 'none', codes: () => ({}), buttons: () => [], recording: () => true, appLive: () => ({}), calendars: () => ({ calendars: [], app: 'none' }),
+  };
+  expect(await app({ ...base, hasCameras: () => true }).getState()).toMatchObject({ hasCameras: true });
+  expect(await app({ ...base, hasCameras: () => false }).getState()).toMatchObject({ hasCameras: false });
+  // the checkbox stays away when the hub has no camera, and for a device paired through the cloud
+  expect(page).toMatch(/camWrap\.hidden = now\.via === 'cloud' \|\| !hasCameras;/);
+});
+
 test('the settings have a way to pair a phone for away from home, and mark a device paired through the cloud', () => {
   expect(page).toMatch(/<button[^>]*id="away"[^>]*data-i18n="settings\.away"/);
   expect(page).toMatch(/id="awayCode"/);
@@ -216,11 +227,37 @@ test('the settings have a way to pair a phone for away from home, and mark a dev
     expect([key, en!['settings']![key]?.length ?? 0]).not.toEqual([key, 0]);
   }
   // what that phone then has besides the dashboards
-  expect(nl!['settings']!['awayIntro']).toContain('Widgets van apps op je dashboards werken daar dan ook, en de Agenda toont er de titels en tijden van je afspraken.');
-  expect(en!['settings']!['awayIntro']).toContain('Widgets of apps on your dashboards then work there too, and the calendar shows the titles and times of your appointments.');
+  expect(nl!['settings']!['awayIntro']).toContain('Widgets van apps op je dashboards werken daar dan ook, de Agenda toont er de titels en tijden van je afspraken, en Wie is thuis toont er per persoon de naam en of die thuis is. Wie die telefoon in handen heeft, ziet dus ook wanneer iedereen weg is.');
+  expect(en!['settings']!['awayIntro']).toContain('Widgets of apps on your dashboards then work there too, the calendar shows the titles and times of your appointments, and Who’s home shows each person’s name and whether they are home. So whoever holds that phone can also see when everyone is out.');
   // and the calendars say the same
   expect(nl!['settings']!['calendarsText']).not.toMatch(/alleen thuis/i);
   expect(nl!['settings']!['calendarsText']).toContain('op een telefoon die voor onderweg gekoppeld is, alleen de titels en tijden');
   expect(en!['settings']!['calendarsText']).not.toMatch(/at home only/i);
   expect(en!['settings']!['calendarsText']).toContain('on a phone paired for away from home, only their titles and times');
+});
+
+test('the measuring of the new widgets was for a test version only: the app has none of it', async () => {
+  expect(manifest.api).not.toHaveProperty('measureWidgets');
+  const api = load<Record<string, unknown>>('api.js');
+  expect(api).not.toHaveProperty('measureWidgets');
+  expect(read('app.js')).not.toMatch(/measure/i);
+  expect(page).not.toMatch(/measure/i);
+  for (const texts of [nl!, en!]) expect(Object.keys(texts['settings']!).filter((key) => /measur/i.test(key))).toEqual([]);
+  await expect(app(null).getState()).resolves.not.toHaveProperty('measuredWidgets');
+});
+
+test('a paired device gets another name in the settings, for the flow cards; only text goes to the server', async () => {
+  expect(manifest.api).toMatchObject({ renameDevice: { method: 'PUT', path: '/devices/:id/name' } });
+  const server = { renameDevice: vi.fn((_id: string, name: string) => name !== 'nee') };
+  const homey = { app: app(server) };
+  const api = load<Record<string, (request: Record<string, unknown>) => Promise<unknown>>>('api.js');
+  expect(await api['renameDevice']!({ homey, params: { id: 'd1' }, body: { name: 'Hal' } })).toBe(true);
+  expect(server.renameDevice).toHaveBeenCalledWith('d1', 'Hal');
+  for (const body of [{ name: 7 }, {}, null]) await expect(api['renameDevice']!({ homey, params: { id: 'd1' }, body })).rejects.toThrow();
+  await expect(app(null).renameDevice('d1', 'Hal')).rejects.toThrow();
+  // the name is a field of its own on every row, with a label that says whose it is
+  expect(page).toContain("call('PUT', '/devices/' + encodeURIComponent(id) + '/name', { name: ");
+  expect(page).toContain("t('nameOf', { name: now.name })");
+  expect(nl!['settings']!['nameOf']).toBe('Naam van __name__ in flows');
+  expect(en!['settings']!['nameOf']).toBe('Name of __name__ in flows');
 });

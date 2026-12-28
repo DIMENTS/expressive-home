@@ -510,6 +510,50 @@ test('removing a tile in its settings closes them', async () => {
   expect(deepText(snackbar(app))).toContain('is van dit dashboard gehaald.');
 });
 
+test('the tile settings know the hub, the dashboards and the right to flows; typing a limit is one step', async () => {
+  const { app } = await startWithHub(['nl-NL'], twoBoards());
+  await toggleEdit(app);
+  dashboardOf(app).dispatchEvent(new CustomEvent('open-tile', { detail: { tileId: 't-1' } }));
+  await settle(app);
+  const panel = tilePanel(app) as ReturnType<typeof tilePanel> & { snapshot: unknown; boards: { id: string }[]; canStartFlows: boolean; tile: { limits?: unknown } };
+  expect(panel.snapshot).not.toBeNull();
+  expect(panel.boards.map((b) => b.id)).toContain('d-1');
+  expect(typeof panel.canStartFlows).toBe('boolean');
+  for (const above of [3, 30, 300]) {
+    panel.dispatchEvent(new CustomEvent('set-tile', { detail: { patch: { limits: { measure_temperature: { warn: { above } } } }, typing: 'limit:measure_temperature/warn/above' } }));
+  }
+  await settle(app);
+  expect(panel.tile.limits).toEqual({ measure_temperature: { warn: { above: 300 } } });
+  deep(app, 'mh-edit-bar').dispatchEvent(new CustomEvent('undo', { bubbles: true, composed: true }));
+  await settle(app);
+  expect(dashboardOf(app).canUndo).toBe(false);
+  expect(tilePanel(app).tile).not.toHaveProperty('limits');
+});
+
+test('when a section or a flow button is shown is set in its own window, and stored', async () => {
+  const { app } = await startWithHub(['nl-NL'], twoBoards());
+  await toggleEdit(app);
+  const panel = () => app.shadowRoot!.querySelector('mh-show-panel') as HTMLElement & { open: boolean; name: string; section: boolean; rules: readonly unknown[] };
+  dashboardOf(app).dispatchEvent(new CustomEvent('open-show', { detail: { kind: 'section', id: 'own:a' } }));
+  await settle(app);
+  expect(panel()).toMatchObject({ open: true, name: 'Binnen', section: true, rules: [] });
+  const rule = { value: { deviceId: 'device-13', capabilityId: 'measure_temperature' }, above: 40 };
+  panel().dispatchEvent(new CustomEvent('set-show', { detail: { show: [rule] } }));
+  await settle(app);
+  expect(panel().rules).toEqual([rule]);
+  panel().dispatchEvent(new CustomEvent('close'));
+  await settle(app);
+  expect(panel().open).toBe(false);
+  dashboardOf(app).dispatchEvent(new CustomEvent('open-show', { detail: { kind: 'tile', id: 't-1' } }));
+  await settle(app);
+  expect(panel()).toMatchObject({ open: true, section: false, rules: [] });
+  panel().dispatchEvent(new CustomEvent('set-show', { detail: { show: [rule] } }));
+  await settle(app);
+  expect(panel().rules).toEqual([rule]);
+  await toggleEdit(app);
+  expect(panel().open).toBe(false);
+});
+
 const nameDialog = (app: MhApp) => app.shadowRoot!.querySelector('mh-name-icon-dialog') as HTMLElement & { open: boolean; heading: string; name: string; namePlaceholder: string; icon: string | null; autoIcon: string | null; kindChoice: string; heroTaken: boolean; confirmLabel: string };
 const confirmDialog = (app: MhApp) => app.shadowRoot!.querySelector('mh-dialog.confirm') as HTMLElement & { open: boolean; heading: string };
 const press = (root: Element, text: string) => deepAll(root, 'mh-button').find((b) => b.textContent!.trim() === text)!.click();
@@ -914,7 +958,7 @@ test('a dashboard is renamed in its menu', async () => {
   const { app } = await startWithHub(['nl-NL'], twoBoards());
   await openBoard(app, 'd-1');
   await toggleEdit(app);
-  expect(menuLabels(app)).toEqual([['Buiten', 'Naam en icoon…', 'Uiterlijk…', 'Hoger in de balk', 'Lager in de balk (uit)'], ['', 'Dashboard weghalen…']]);
+  expect(menuLabels(app)).toEqual([['Buiten', 'Naam en icoon…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk', 'Lager in de balk (uit)'], ['', 'Dashboard weghalen…']]);
   await boardAction(app, 'rename');
   expect(boardDialog(app)).toMatchObject({ open: true, heading: 'Naam en icoon', name: 'Buiten', icon: 'deck', autoIcon: null, confirmLabel: 'Bewaren' });
   boardDialog(app).dispatchEvent(new CustomEvent('confirm', { detail: { kind: 'own', name: 'Tuin', icon: 'yard' } }));
@@ -939,7 +983,7 @@ test('dashboards move up and down in the rail; the first one opens at start', as
   await toggleEdit(app);
   await boardAction(app, 'up');
   expect(boardsOf(app)).toEqual(['Buiten', 'Overzicht']);
-  expect(menuLabels(app)[0]).toEqual(['Buiten', 'Naam en icoon…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk']);
+  expect(menuLabels(app)[0]).toEqual(['Buiten', 'Naam en icoon…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk']);
   const layout = Object.values(configStore.stored().layouts)[0]!;
   app.remove();
   const again = await startWithHub(['nl-NL'], layout);
@@ -970,7 +1014,7 @@ test('removing a dashboard asks first, opens the first and can be undone', async
 test('the overview cannot be removed; its menu offers back to automatic', async () => {
   const { app } = await startWithHub(['nl-NL'], twoBoards());
   await toggleEdit(app);
-  expect(menuLabels(app)).toEqual([['Overzicht', 'Naam en icoon…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk'], ['', 'Terug naar automatisch…']]);
+  expect(menuLabels(app)).toEqual([['Overzicht', 'Naam en icoon…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk'], ['', 'Terug naar automatisch…']]);
   await boardAction(app, 'reset');
   expect(confirmDialog(app).heading).toBe('Overzicht terug naar automatisch?');
   press(confirmDialog(app), 'Terugzetten');
@@ -1611,6 +1655,82 @@ test('the weather and the energy of one hub are forgotten when another is opened
   expect([weather.get().value, energy('day').get().value]).toEqual([null, null]);
 });
 
+test('moods, Logic, who is home and the timeline are read of the open hub only while a widget listens, each at its own pace', async () => {
+  const { READ_EVERY_MS } = await import('../../../src/ui/app/app');
+  expect([READ_EVERY_MS.moods, READ_EVERY_MS.variables, READ_EVERY_MS.people, READ_EVERY_MS.timeline]).toEqual([300_000, 30_000, 60_000, 60_000]);
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
+  await settle(app);
+  type Source = { listen(l: () => void): () => void; get(): { value: unknown; at: number | null } };
+  const widgets = (app as unknown as { ctx: { widgets: Record<'moods' | 'variables' | 'people' | 'timeline', Source> } }).ctx.widgets;
+  const sources = [widgets.moods, widgets.variables, widgets.people, widgets.timeline];
+  // nothing is asked before a widget listens
+  expect(sources.map((source) => source.get().at)).toEqual([null, null, null, null]);
+  const stops = sources.map((source) => source.listen(() => {}));
+  await vi.waitFor(() => expect(sources.every((source) => Array.isArray(source.get().value))).toBe(true));
+  expect((widgets.people.get().value as unknown[]).length).toBeGreaterThan(0);
+  expect((widgets.variables.get().value as unknown[]).length).toBeGreaterThan(0);
+  for (const stop of stops) stop();
+  app.shadowRoot!.querySelector('mh-settings-panel')!.dispatchEvent(new CustomEvent('leave-demo'));
+  await settle(app);
+  expect(sources.map((source) => source.get().value)).toEqual([null, null, null, null]);
+});
+
+test('a maintenance widget opens its window with the whole list; a device there opens its own window', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  const panel = app.shadowRoot!.querySelector('mh-care-panel') as HTMLElement & { spec: unknown };
+  expect(panel.spec).toBeNull();
+  const spec = { kind: 'widget' as const, id: 'care-1', size: 'single' as const, widget: 'care', settings: {} };
+  (app as unknown as { ctx: { widgets: { openCare(s: unknown): void } } }).ctx.widgets.openCare(spec);
+  await settle(app);
+  expect(panel.spec).toBe(spec);
+  // the leak sensor of the example house is at 13%
+  const rows = [...panel.shadowRoot!.querySelectorAll<HTMLButtonElement>('button.device')];
+  expect(rows.map((row) => row.querySelector('.name')!.textContent)).toEqual(['Leak sensor']);
+  rows[0]!.click();
+  await settle(app);
+  expect(panel.spec).toBeNull();
+  expect((app.shadowRoot!.querySelector('mh-device-panel') as HTMLElement & { deviceId: string | null }).deviceId).toBe('kitchen-leak');
+});
+
+test('a chart widget opens its window with its values large; its settings offer the values with history and know their units', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  type Def = { id: string; values?: { id: string; title: string; disabled?: boolean }[]; help?: string };
+  const inner = app as unknown as {
+    ctx: { widgets: { openChart(s: unknown): void } };
+    widgetPicks(ref: string): { history?: { id: string; title: string }[] };
+    widgetSettings(ref: string, spec?: unknown): Def[];
+  };
+  // the values with history, by the name of their device and of the value; asked once, then known
+  inner.widgetPicks('chart');
+  await vi.waitFor(() => expect(inner.widgetPicks('chart').history?.length).toBeGreaterThan(0));
+  const history = inner.widgetPicks('chart').history!;
+  expect(history).toContainEqual({ id: 'bedroom-climate/measure_temperature', title: 'Climate sensor · Temperature' });
+  expect(history).toContainEqual({ id: 'bedroom-climate/measure_humidity', title: 'Climate sensor · Humidity' });
+  expect(history.every((pick) => !pick.id.includes('alarm_') && !pick.id.endsWith('/onoff'))).toBe(true);
+  // "Together" only with one unit
+  const spec = (values: string, form = 'apart') => ({ kind: 'widget' as const, id: 'chart-1', size: 'wide' as const, widget: 'chart', settings: { values, form } });
+  const form = (s: ReturnType<typeof spec>) => inner.widgetSettings('chart', s).find((def) => def.id === 'form')!;
+  expect(form(spec('bedroom-climate/measure_temperature,garden-outside/measure_temperature')).values!.every((value) => !value.disabled)).toBe(true);
+  expect(form(spec('bedroom-climate/measure_temperature,bedroom-climate/measure_humidity', 'together')).values![1]).toEqual({ id: 'together', title: 'Together · Only with the same unit', disabled: true });
+  expect(form(spec('bedroom-climate/measure_temperature,bedroom-climate/measure_humidity', 'together')).help).toBe('Not all values share a unit; they are stacked until they do.');
+  // the window
+  const panel = app.shadowRoot!.querySelector('mh-chart-panel') as HTMLElement & { spec: unknown };
+  expect(panel.spec).toBeNull();
+  const shown = spec('bedroom-climate/measure_temperature,garden-outside/measure_temperature');
+  inner.ctx.widgets.openChart(shown);
+  await settle(app);
+  expect(panel.spec).toBe(shown);
+  await vi.waitFor(() => expect([...panel.shadowRoot!.querySelectorAll('.card .what')].map((node) => node.textContent)).toEqual(['Climate sensor', 'Outside sensor']));
+  panel.dispatchEvent(new CustomEvent('close'));
+  await settle(app);
+  expect(panel.spec).toBeNull();
+});
+
 test('with the sun: dark at night and light by day at the place of the hub, as its weather tells; the panel knows it', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 10, 26, 23, 0));
@@ -1639,4 +1759,189 @@ test('with light and dark as they were, the weather of the hub is not asked for 
   await settle(app);
   const { weather } = (app as unknown as { ctx: { widgets: { weather: { get(): { at: number | null; error: unknown } } } } }).ctx.widgets;
   expect(weather.get()).toMatchObject({ at: null, error: null });
+});
+
+test('the settings of a moods widget: the rooms of the house that have moods, its moods to tick, redrawn once they are read; and its window', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  type Def = { id: string; values?: { id: string; title: string }[] };
+  const inner = app as unknown as {
+    ctx: { widgets: { openMoods(s: unknown): void; moods: { get(): { value: unknown } } } };
+    widgetSettings(ref: string, spec?: unknown): Def[];
+  };
+  const spec = { kind: 'widget' as const, id: 'mood-1', size: 'single' as const, widget: 'mood', settings: { zone: 'hall' } };
+  // drawn: the moods are read meanwhile, and the choice is drawn again once they come
+  inner.widgetSettings('mood', spec);
+  app.requestUpdate();
+  await app.updateComplete;
+  await vi.waitFor(() => expect(inner.ctx.widgets.moods.get().value).not.toBeNull());
+  const defs = inner.widgetSettings('mood', spec);
+  expect(defs.map((def) => def.id)).toEqual(['zone', 'moods', 'more']);
+  expect(defs[0]!.values!.map((value) => value.title)).toEqual(['Living room', 'Hall', 'Bedroom', 'All rooms']);
+  expect(defs[1]!.values).toEqual([{ id: 'mood-night', title: 'Night' }]);
+  // the window behind "+N"
+  const panel = app.shadowRoot!.querySelector('mh-mood-panel') as HTMLElement & { spec: unknown };
+  expect(panel.spec).toBeNull();
+  inner.ctx.widgets.openMoods(spec);
+  await settle(app);
+  expect(panel.spec).toBe(spec);
+  await vi.waitFor(() => expect([...panel.shadowRoot!.querySelectorAll<HTMLElement & { text: string }>('mh-hold-button.pill')].map((pill) => pill.text)).toEqual(['Night']));
+  panel.dispatchEvent(new CustomEvent('close'));
+  await settle(app);
+  expect(panel.spec).toBeNull();
+});
+
+test('a Logic widget: its settings, a number asked in a small window, a change sent and read back, and its window', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  type Def = { id: string; values?: { id: string; title: string }[] };
+  type Variable = { id: string; name: string; type: string; value: unknown };
+  const inner = app as unknown as {
+    ctx: { widgets: {
+      openLogic(s: unknown): void; askNumber(v: Variable): Promise<number | null>; setVariable(v: Variable, value: boolean | number): Promise<boolean>;
+      variables: { get(): { value: Variable[] | null }; listen(listener: () => void): () => void };
+    } };
+    widgetSettings(ref: string, spec?: unknown): Def[];
+  };
+  const spec = { kind: 'widget' as const, id: 'logic-1', size: 'wide' as const, widget: 'logic', settings: { variables: 'var-washes,var-guests', adjust: true } };
+  inner.widgetSettings('logic', spec);
+  app.requestUpdate();
+  await app.updateComplete;
+  await vi.waitFor(() => expect(inner.ctx.widgets.variables.get().value).not.toBeNull());
+  const defs = inner.widgetSettings('logic', spec);
+  expect(defs.map((def) => def.id)).toEqual(['variables', 'adjust']);
+  expect(defs[0]!.values!.map((value) => value.title)).toEqual(['Guests', 'Holiday mode', 'Status', 'Target temperature', 'Washes this week']);
+  // a number: the window, and only Done gives it
+  const washes = inner.ctx.widgets.variables.get().value!.find((v) => v.id === 'var-washes')!;
+  const asked = inner.ctx.widgets.askNumber(washes);
+  await settle(app);
+  const dialog = app.shadowRoot!.querySelector('mh-number-dialog') as HTMLElement & { open: boolean; heading: string; value: number };
+  expect([dialog.open, dialog.heading, dialog.value]).toEqual([true, 'Washes this week', 3]);
+  dialog.dispatchEvent(new CustomEvent('done', { detail: { value: 5 } }));
+  expect(await asked).toBe(5);
+  await settle(app);
+  expect(dialog.open).toBe(false);
+  const cancelled = inner.ctx.widgets.askNumber(washes);
+  await settle(app);
+  dialog.dispatchEvent(new CustomEvent('cancel'));
+  expect(await cancelled).toBeNull();
+  // sent, and read back for the tile that shows it
+  const stop = inner.ctx.widgets.variables.listen(() => {});
+  expect(await inner.ctx.widgets.setVariable(washes, 5)).toBe(true);
+  await vi.waitFor(() => expect(inner.ctx.widgets.variables.get().value!.find((v) => v.id === 'var-washes')!.value).toBe(5));
+  stop();
+  // a value of another kind never goes
+  expect(await inner.ctx.widgets.setVariable(washes, true)).toBe(false);
+  // the window behind "More +N"
+  const panel = app.shadowRoot!.querySelector('mh-logic-panel') as HTMLElement & { spec: unknown };
+  inner.ctx.widgets.openLogic(spec);
+  await settle(app);
+  expect(panel.spec).toBe(spec);
+  panel.dispatchEvent(new CustomEvent('close'));
+  await settle(app);
+  expect(panel.spec).toBeNull();
+});
+
+test('a Who’s home widget: its settings, and its window with everyone', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  type Def = { id: string; default?: unknown; values?: { id: string; title: string }[] };
+  const inner = app as unknown as {
+    ctx: { widgets: { openPeople(s: unknown): void; people: { get(): { value: unknown[] | null } } } };
+    widgetSettings(ref: string, spec?: unknown): Def[];
+  };
+  const spec = { kind: 'widget' as const, id: 'people-1', size: 'single' as const, widget: 'people', settings: {} };
+  inner.widgetSettings('people', spec);
+  app.requestUpdate();
+  await app.updateComplete;
+  await vi.waitFor(() => expect(inner.ctx.widgets.people.get().value).not.toBeNull());
+  const defs = inner.widgetSettings('people', spec);
+  expect(defs.map((def) => [def.id, def.default])).toEqual([['who', undefined], ['sleep', true]]);
+  // the users of the house, by name, without the one switched off
+  expect(defs[0]!.values!.map((value) => value.title)).toEqual(['Joris', 'Mila', 'Oma Wil', 'Sanne']);
+  const panel = app.shadowRoot!.querySelector('mh-people-panel') as HTMLElement & { spec: unknown };
+  inner.ctx.widgets.openPeople(spec);
+  await settle(app);
+  expect(panel.spec).toBe(spec);
+  panel.dispatchEvent(new CustomEvent('close'));
+  await settle(app);
+  expect(panel.spec).toBeNull();
+});
+
+test('the windows of widgets and the question for a number do not outlive the dashboard they were opened on', async () => {
+  const app = await startApp();
+  const demo = async () => {
+    app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+    await settle(app);
+  };
+  await demo();
+  type Open = (spec: unknown) => void;
+  const inner = app as unknown as { ctx: { widgets: Record<string, Open> & { askNumber(variable: unknown): Promise<number | null> } }; historyPicks: unknown[] };
+  const kinds = [['openCare', 'mh-care-panel'], ['openChart', 'mh-chart-panel'], ['openMoods', 'mh-mood-panel'], ['openLogic', 'mh-logic-panel'], ['openPeople', 'mh-people-panel'], ['openTimeline', 'mh-timeline-panel']] as const;
+  const spec = { kind: 'widget' as const, id: 'w-1', size: 'wide' as const, widget: 'mood', settings: {} };
+  for (const [open] of kinds) inner.ctx.widgets[open]!(spec);
+  let answered: number | null | 'not yet' = 'not yet';
+  void inner.ctx.widgets.askNumber({ id: 'v-1', name: 'Wasbeurten', type: 'number', value: 3 }).then((value) => { answered = value; });
+  inner.historyPicks = [{ id: 'x', title: 'Van de vorige Homey' }];
+  await settle(app);
+  const specs = () => kinds.map(([, tag]) => (app.shadowRoot!.querySelector(tag) as HTMLElement & { spec: unknown }).spec);
+  expect(specs().every((one) => one === spec)).toBe(true);
+  app.shadowRoot!.querySelector('mh-settings-panel')!.dispatchEvent(new CustomEvent('leave-demo'));
+  await settle(app);
+  expect(answered).toBeNull();
+  await demo();
+  expect(specs()).toEqual(kinds.map(() => null));
+  expect((app.shadowRoot!.querySelector('mh-number-dialog') as HTMLElement & { open: boolean }).open).toBe(false);
+  expect(inner.historyPicks).toBeNull();
+});
+
+test('a timeline widget: from whom it may show, and its window with the last fifty', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  type Def = { id: string; default?: unknown; values?: { id: string; title: string }[] };
+  const inner = app as unknown as {
+    ctx: { widgets: { openTimeline(s: unknown): void } };
+    hubSources: { owners: { get(): { value: unknown[] | null } } };
+    widgetSettings(ref: string, spec?: unknown): Def[];
+  };
+  const spec = { kind: 'widget' as const, id: 'timeline-1', size: 'wide' as const, widget: 'timeline', settings: {} };
+  inner.widgetSettings('timeline', spec);
+  app.requestUpdate();
+  await app.updateComplete;
+  await vi.waitFor(() => expect(inner.hubSources.owners.get().value).not.toBeNull());
+  const defs = inner.widgetSettings('timeline', spec);
+  expect(defs.map((def) => [def.id, def.default])).toEqual([['from', undefined], ['more', false]]);
+  // the senders of the house, by name
+  expect(defs[0]!.values!.map((value) => value.title)).toEqual(['Energy', 'Flows', 'Weather report']);
+  const panel = app.shadowRoot!.querySelector('mh-timeline-panel') as HTMLElement & { spec: unknown };
+  inner.ctx.widgets.openTimeline(spec);
+  await settle(app);
+  expect(panel.spec).toBe(spec);
+  panel.dispatchEvent(new CustomEvent('close'));
+  await settle(app);
+  expect(panel.spec).toBeNull();
+});
+
+test('the settings of a widget that reads the hub say the list is read until it is; a chart says so for its values too', async () => {
+  const app = await startApp();
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
+  await settle(app);
+  type Def = { id: string; waiting?: string };
+  const inner = app as unknown as {
+    ctx: { widgets: { variables: { get(): { value: unknown } } } };
+    widgetSettings(ref: string, spec?: unknown): Def[];
+    widgetPicks(ref: string | null): { history?: unknown };
+  };
+  const spec = { kind: 'widget' as const, id: 'logic-1', size: 'single' as const, widget: 'logic', settings: { variables: 'gone-but-maybe-not' } };
+  expect(inner.widgetSettings('logic', spec).find((def) => def.id === 'variables')!.waiting).toBe('Reading the list…');
+  app.requestUpdate();
+  await app.updateComplete;
+  await vi.waitFor(() => expect(inner.ctx.widgets.variables.get().value).not.toBeNull());
+  expect(inner.widgetSettings('logic', spec).find((def) => def.id === 'variables')!.waiting).toBeUndefined();
+  expect(inner.widgetPicks('chart').history).toBe('Reading the list…');
+  await vi.waitFor(() => expect(Array.isArray(inner.widgetPicks('chart').history)).toBe(true));
 });

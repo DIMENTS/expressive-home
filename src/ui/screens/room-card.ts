@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, type PropertyValues, type TemplateResul
 import { live } from 'lit/directives/live.js';
 import type { Device } from '../../homey/types';
 import { roomCard, type Room, type RoomCard } from '../../rooms/rooms';
+import { limitNotes } from '../../smart/past';
 import type { UiContext } from '../app/context';
 import { PHONE_MAX_PX } from '../breakpoints';
 import { sharedStyles } from '../parts/shared-styles';
@@ -48,7 +49,8 @@ abstract class RoomElement extends LitElement {
   private listen(): void {
     for (const stop of this.listening) stop();
     this.listening = !this.ctx || !this.room || !this.isConnected ? []
-      : [this.ctx.store.subscribeStructure(() => this.requestUpdate()), ...this.room.deviceIds.map((id) => this.ctx.store.subscribeDevice(id, () => this.requestUpdate()))];
+      : [this.ctx.store.subscribeStructure(() => this.requestUpdate()), ...this.room.deviceIds.map((id) => this.ctx.store.subscribeDevice(id, () => this.requestUpdate())),
+        ...(this.ctx.smart ? [this.ctx.smart.subscribe(() => this.requestUpdate())] : [])];
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -56,7 +58,8 @@ abstract class RoomElement extends LitElement {
     const snapshot = this.ctx?.store.getSnapshot();
     if (!snapshot || !this.room) return;
     const devices = Object.fromEntries(this.room.deviceIds.flatMap((id): [string, Device][] => { const device = this.ctx.store.getDevice(id); return device ? [[id, device]] : []; }));
-    this.card = roomCard(this.room, { ...snapshot, devices }, this.ctx.t);
+    const limits = this.ctx.smart ? limitNotes(this.ctx.smart.pastLimits(), devices, this.ctx.t) : [];
+    this.card = roomCard(this.room, { ...snapshot, devices }, this.ctx.t, limits);
     this.lit = this.card.lit;
   }
 

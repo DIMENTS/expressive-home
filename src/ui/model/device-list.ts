@@ -7,12 +7,13 @@ import { formatValue, joinValue } from '../../i18n/format';
 import type { Translate } from '../../i18n/index';
 import type { BoardView } from '../../layout/board';
 import { isMinor } from '../../recognition/recognize';
+import { ruleKind } from './smart-settings';
 import type { IconName } from '../icons/icons';
 import { iconFor, iconForCapability } from './icon-for';
 import { sectionTitle } from './layout';
 
-/** `readable`: it has a value to show, unlike a button. */
-export interface ValueRow { capabilityId: string; title: string; value: string; icon: IconName; numeric: boolean; readable: boolean }
+/** `readable`: it has a value to show, unlike a button; `rule`: a condition can look at it (a yes or no, a number or a choice). */
+export interface ValueRow { capabilityId: string; title: string; value: string; icon: IconName; numeric: boolean; readable: boolean; rule: boolean }
 /** `where` are the titles of the sections of this board that hold it. */
 export interface DeviceRow { id: string; name: string; icon: IconName; where: string[]; inHero: boolean; zoneName: string | null; values: ValueRow[] }
 export interface ZoneGroup { zoneId: string | null; name: string; devices: DeviceRow[] }
@@ -37,6 +38,7 @@ function valueRow(cap: Capability, device: Device, t: Translate): ValueRow {
   const button = cap.baseId === 'button';
   return {
     capabilityId: cap.id, title: cap.title, icon: iconForCapability(cap, device), numeric: cap.type === 'number' && cap.getable, readable: cap.getable && !button,
+    rule: !button && ruleKind(cap) !== null,
     value: button ? t('tile.press') : joinValue(formatValue(cap, 'tile', t)),
   };
 }

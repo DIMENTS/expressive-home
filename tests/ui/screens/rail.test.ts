@@ -133,3 +133,15 @@ test('the pointer describes Bewerken, so a screen reader hears it with the butto
   await settle(host);
   expect(edit.hasAttribute('aria-describedby')).toBe(false);
 });
+
+test('in kiosk mode the lock stands where Thema and Instellingen were, and there is no Bewerken', async () => {
+  const host = await rail({ kiosk: true, useOnly: true });
+  expect(buttons(host).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Buiten']);
+  const lock = host.shadowRoot!.querySelector('mh-kiosk-lock')!;
+  expect(lock.getAttribute('exportparts')).toBe('kiosk-lock');
+  expect(lock.getAttribute('bar')).toBe('rail');
+  host.kiosk = false;
+  await settle(host);
+  expect(host.shadowRoot!.querySelector('mh-kiosk-lock')).toBeNull();
+  expect(buttons(host).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Buiten', 'Thema', 'Instellingen']);
+});

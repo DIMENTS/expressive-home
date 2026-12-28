@@ -1,4 +1,4 @@
-import { ConnectionError, type ClientEvent, type HistorySeries, type HistorySource, type HistorySwitches, type HomeyClient } from '../homey/client';
+import { ConnectionError, UpdateNeededError, type ClientEvent, type HistorySeries, type HistorySource, type HistorySwitches, type HomeyClient } from '../homey/client';
 import type { Device, FlowAccess, HomeySnapshot, Route } from '../homey/types';
 import { RequestError, type Link } from './link';
 
@@ -195,6 +195,14 @@ export function createServedClient(link: Link): ServedClient {
       const answer = await link.request('GET', `api/energy?period=${encodeURIComponent(period)}`) as { report?: unknown } | null;
       return answer?.report ?? null;
     },
+    // the app reads the mood afresh and asks for the question itself (409)
+    async setMood(id, confirmed = false) { await widgetCall(link, 'POST', 'api/mood', { id, confirmed }); },
+    async setVariable(id, value) { await widgetCall(link, 'POST', 'api/logic', { id, value }); },
+    readMoods: async () => (await widgetRead(link, 'api/moods'))['moods'] ?? null,
+    readVariables: async () => (await widgetRead(link, 'api/logic'))['variables'] ?? null,
+    readPeople: async () => (await widgetRead(link, 'api/people'))['people'] ?? null,
+    readTimeline: async () => (await widgetRead(link, 'api/timeline'))['notifications'] ?? null,
+    readTimelineOwners: async () => (await widgetRead(link, 'api/timeline'))['owners'] ?? null,
     async readSwitches(source) {
       const answer = await askHistory(link, source, 'switches') as { switches?: unknown } | null;
       return switchesOf(answer?.switches);
@@ -214,6 +222,22 @@ export function createServedClient(link: Link): ServedClient {
   };
 }
 
+/** What the app gives for a widget that reads the hub. */
+async function widgetRead(link: Link, path: string): Promise<Record<string, unknown>> {
+  const answer = await widgetCall(link, 'GET', path);
+  return isRecord(answer) ? answer : {};
+}
+
+/** A call for a widget that reads the hub; an app of before those widgets does not know the way: 426, update it. */
+async function widgetCall(link: Link, method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+  try {
+    return await link.request(method, path, body);
+  } catch (error) {
+    if (error instanceof RequestError && error.status === 404 && isRecord(error.body) && error.body['error'] === 'not-found') throw new RequestError(426, error.body);
+    throw error;
+  }
+}
+
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const isSource = (value: unknown): value is HistorySource => isRecord(value) && typeof value['log'] === 'string'
   && (value['kind'] === 'device' || value['kind'] === 'recorded') && (value['type'] === 'number' || value['type'] === 'boolean')
@@ -225,6 +249,8 @@ async function askHistory(link: Link, source: HistorySource, period: string): Pr
     return await link.request('GET', `api/history?log=${encodeURIComponent(source.log)}&period=${encodeURIComponent(period)}`);
   } catch (error) {
     if (error instanceof RequestError && error.status === 404) return null;
+    // an app of before the last hour refuses it as a period it does not know
+    if (error instanceof RequestError && error.status === 400 && period === 'lastHour') throw new UpdateNeededError();
     throw error;
   }
 }

@@ -39,3 +39,17 @@ test('the same order stays the same list', () => {
   const items: Item[] = [{ id: 'a' }, { id: 'b' }];
   expect(filledOrder(items, () => false, () => true)).toEqual(items);
 });
+
+test('moods, the timeline and the chart get a second row as the weather, the energy and the calendar do: when wide and asked for, never in compact', async () => {
+  const { SECOND_ROW, secondRow } = await import('../../../src/ui/model/phone-tiles');
+  expect(SECOND_ROW).toEqual({ weather: 'days', energy: 'devices', calendar: 'days', mood: 'more', timeline: 'more', chart: 'taller' });
+  const widget = (name: string, size: 'single' | 'wide', settings: Record<string, boolean>) => ({ kind: 'widget' as const, id: 'w-1', size, widget: name, settings });
+  expect(secondRow(widget('mood', 'wide', { more: true }), 'comfortable')).toBe(true);
+  expect(secondRow(widget('timeline', 'wide', { more: true }), 'comfortable')).toBe(true);
+  expect(secondRow(widget('chart', 'wide', { taller: true }), 'comfortable')).toBe(true);
+  expect(secondRow(widget('chart', 'single', { taller: true }), 'comfortable')).toBe(false);
+  expect(secondRow(widget('mood', 'wide', { more: false }), 'comfortable')).toBe(false);
+  expect(secondRow(widget('timeline', 'wide', { more: true }), 'compact')).toBe(false);
+  // Logic, maintenance and who is home have no second row
+  expect(['logic', 'care', 'people'].map((name) => secondRow(widget(name, 'wide', { more: true, taller: true }), 'comfortable'))).toEqual([false, false, false]);
+});

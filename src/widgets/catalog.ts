@@ -4,7 +4,7 @@ import { isLibraryIcon } from '../ui/icons/library';
 import { ICONS, type IconName } from '../ui/icons/icons';
 
 /** A widget the app brings itself. */
-export interface BuiltInWidget { id: 'clock' | 'note' | 'board' | 'gauge' | 'countdown' | 'group' | 'weather' | 'energy' | 'calendar'; icon: IconName; name: MessageKey; about: MessageKey; sizes: readonly TileSize[] }
+export interface BuiltInWidget { id: 'clock' | 'note' | 'board' | 'gauge' | 'countdown' | 'group' | 'weather' | 'energy' | 'calendar' | 'mood' | 'logic' | 'care' | 'people' | 'timeline' | 'chart'; icon: IconName; name: MessageKey; about: MessageKey; sizes: readonly TileSize[] }
 
 export const BUILT_IN_WIDGETS: readonly BuiltInWidget[] = [
   { id: 'clock', icon: 'schedule', name: 'widget.clock', about: 'widget.clockAbout', sizes: ['wide', 'single'] },
@@ -16,6 +16,12 @@ export const BUILT_IN_WIDGETS: readonly BuiltInWidget[] = [
   { id: 'weather', icon: 'partly_cloudy_day', name: 'widget.weather', about: 'widget.weatherAbout', sizes: ['wide', 'single'] },
   { id: 'energy', icon: 'bolt', name: 'widget.energy', about: 'widget.energyAbout', sizes: ['wide', 'single'] },
   { id: 'calendar', icon: 'calendar_month', name: 'widget.calendar', about: 'widget.calendarAbout', sizes: ['wide', 'single'] },
+  { id: 'mood', icon: 'palette', name: 'widget.mood', about: 'widget.moodAbout', sizes: ['wide', 'single'] },
+  { id: 'logic', icon: 'tune', name: 'widget.logic', about: 'widget.logicAbout', sizes: ['single', 'wide'] },
+  { id: 'care', icon: 'battery_alert', name: 'widget.care', about: 'widget.careAbout', sizes: ['single', 'wide'] },
+  { id: 'people', icon: 'group', name: 'widget.people', about: 'widget.peopleAbout', sizes: ['single', 'wide'] },
+  { id: 'timeline', icon: 'notifications', name: 'widget.timeline', about: 'widget.timelineAbout', sizes: ['wide', 'single'] },
+  { id: 'chart', icon: 'show_chart', name: 'widget.chart', about: 'widget.chartAbout', sizes: ['wide', 'single'] },
 ];
 
 export const builtInWidget = (id: string): BuiltInWidget | undefined => BUILT_IN_WIDGETS.find((widget) => widget.id === id);

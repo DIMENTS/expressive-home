@@ -66,7 +66,7 @@ export function mainValues(device: Device): Capability[] {
  * A battery-powered device is low on alarm_battery or a measure_battery below the threshold. A home battery and a car never are:
  * theirs is a charge; a vacuum cleaner or a lawnmower is not while it is in its dock.
  */
-export function hasLowBattery(device: Device): boolean {
+export function hasLowBattery(device: Device, below: number = LOW_BATTERY_PERCENT): boolean {
   if (isHomeBattery(device) || isCar(device)) return false;
   const vacuum = vacuumOf(device);
   const mower = vacuum ? null : mowerOf(device);
@@ -74,7 +74,7 @@ export function hasLowBattery(device: Device): boolean {
   if (stand === 'docked' || stand === 'charging') return false;
   if (firstByBaseId(device, BATTERY.alarm)?.value === true) return true;
   const level = firstByBaseId(device, BATTERY.level)?.value;
-  return typeof level === 'number' && level < LOW_BATTERY_PERCENT;
+  return typeof level === 'number' && level < below;
 }
 
 export function activeAlarms(device: Device): Capability[] {

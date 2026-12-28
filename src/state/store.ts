@@ -130,6 +130,17 @@ export function createStore(schedule: (flush: () => void) => void, options: Stor
         structureDirty = true;
         request();
         return;
+      case 'cameraImage': {
+        const current = devices[event.deviceId];
+        if (!current?.images) return;
+        const index = current.images.findIndex((image) => image.id === event.imageId);
+        if (index === -1) return;
+        const images = current.images.map((image, i) => (i === index ? { ...image, lastUpdated: event.lastUpdated } : image));
+        devices[event.deviceId] = { ...current, images };
+        dirty.add(event.deviceId);
+        request();
+        return;
+      }
       case 'localAddress':
       case 'authError':
         // Not part of the live state; the app handles these itself.

@@ -27,6 +27,7 @@
     .typed .code, .code.away { font-size: 28px; letter-spacing: 4px; }
     .device { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid rgba(128, 128, 128, .3); }
     .device div { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+    .device input { min-height: 44px; }
     .device small { display: block; opacity: .7; }
     .device select { flex: 0 1 auto; width: auto; min-height: 44px; max-width: 100%; }
     .device button { min-height: 44px; }
@@ -188,6 +189,8 @@
       /** The first time a code comes by itself, once. */
       var began = false;
       var devices = [];
+      /** Whether the hub has a camera: only then the right to view them is asked. */
+      var hasCameras = false;
       var keyState = '';
 
       // ----- the code -----
@@ -373,7 +376,13 @@
         var element = document.createElement('div');
         element.className = 'device';
         var text = document.createElement('div');
-        var name = document.createElement('span');
+        // the name it has in the flow cards, to give it another
+        var name = document.createElement('input');
+        name.className = 'homey-form-input';
+        name.type = 'text';
+        name.maxLength = 60;
+        name.autocomplete = 'off';
+        name.spellcheck = false;
         var small = document.createElement('small');
         text.append(name, small);
         var role = document.createElement('select');
@@ -384,18 +393,52 @@
           option.textContent = t(value);
           role.appendChild(option);
         });
+        var camWrap = document.createElement('label');
+        camWrap.className = 'homey-form-checkbox';
+        var camInput = document.createElement('input');
+        camInput.className = 'homey-form-checkbox-input';
+        camInput.type = 'checkbox';
+        var camCheck = document.createElement('span');
+        camCheck.className = 'homey-form-checkbox-checkmark';
+        var camText = document.createElement('span');
+        camText.className = 'homey-form-checkbox-text';
+        camText.textContent = t('cameras');
+        camWrap.append(camInput, camCheck, camText);
         var button = document.createElement('button');
         button.className = 'homey-button-small';
         button.textContent = t('remove');
-        element.append(text, role, button);
+        element.append(text, role, camWrap, button);
         var device = null;
         /** The right that is being set; the app does not know it yet. */
         var setting = 0;
+        /** The camera right that is being set. */
+        var settingCameras = 0;
+        /** The name that is being set. */
+        var naming = 0;
+        name.onchange = function () {
+          var wanted = name.value.trim();
+          if (wanted === '' || wanted === device.name) { name.value = device.name; return; }
+          naming += 1;
+          call('PUT', '/devices/' + encodeURIComponent(id) + '/name', { name: wanted }).then(function () { naming -= 1; return refresh(); }, function () {
+            naming -= 1;
+            name.value = device.name;
+            failed();
+          });
+        };
         role.onchange = function () {
           setting += 1;
           call('PUT', '/devices/' + encodeURIComponent(id), { role: role.value }).then(function () { setting -= 1; return refresh(); }, function () {
             setting -= 1;
             role.value = device.role;
+            failed();
+          });
+        };
+        camInput.onchange = function () {
+          var wanted = camInput.checked;
+          settingCameras += 1;
+          call('PUT', '/devices/' + encodeURIComponent(id) + '/cameras', { cameras: wanted }).then(function () { settingCameras -= 1; return refresh(); }, function () {
+            settingCameras -= 1;
+            camInput.checked = device.cameras !== false;
             failed();
           });
         };
@@ -410,13 +453,18 @@
             var other = !device || device.name !== now.name;
             device = now;
             if (other) {
-              name.textContent = now.name;
+              name.setAttribute('aria-label', t('nameOf', { name: now.name }));
               role.setAttribute('aria-label', t('roleOf', { name: now.name }));
+              camInput.setAttribute('aria-label', t('camerasOf', { name: now.name }));
               button.setAttribute('aria-label', t('removeName', { name: now.name }));
             }
+            camWrap.hidden = now.via === 'cloud' || !hasCameras;
             var seen = (now.via === 'cloud' ? t('cloud') + ' · ' : '') + t('seen') + ' ' + new Date(now.lastSeen).toLocaleString();
             if (small.textContent !== seen) small.textContent = seen;
             if (setting === 0 && role.value !== now.role) role.value = now.role;
+            if (settingCameras === 0 && camInput.checked !== (now.cameras !== false)) camInput.checked = now.cameras !== false;
+            // what somebody is typing is not set back
+            if (naming === 0 && document.activeElement !== name && name.value !== now.name) name.value = now.name;
           },
         };
       }
@@ -456,6 +504,7 @@
         // what somebody is changing is not set back by an answer from before
         if (document.activeElement !== $('record')) $('record').checked = state.recording !== false;
         devices = state.devices;
+        hasCameras = state.hasCameras === true;
         followAway(state.away);
         followUsed(state.codes);
         if (fresh) {

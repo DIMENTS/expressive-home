@@ -12,6 +12,18 @@ const NIGHT_CARDS = { night_on: true, night_off: false };
 
 const isRole = (value) => value === 'use' || value === 'edit';
 const MODES = ['light', 'dark', 'auto'];
+/** How long a message or a camera on a wall tablet stays, by the choice in the card. */
+const MESSAGE_FOR = { 10: 10, 30: 30, 60: 60, 300: 300, ok: 'ok' };
+const chosen = (choice) => (choice && typeof choice.id === 'string' ? choice.id : null);
+/** What each card of the wall tablets has the tablet do; null when the card is not filled in. */
+const WALL_CARDS = {
+  wall_show: (args) => (chosen(args.board) === null ? null : { do: 'show', board: chosen(args.board) }),
+  wall_wake: () => ({ do: 'wake' }),
+  wall_message: (args) => (typeof args.text === 'string' && typeof args.for === 'string' && Object.hasOwn(MESSAGE_FOR, args.for)
+    ? { do: 'message', text: args.text, for: MESSAGE_FOR[args.for] } : null),
+  wall_camera: (args) => (chosen(args.camera) !== null && typeof args.for === 'string' && Object.hasOwn(MESSAGE_FOR, args.for)
+    ? { do: 'camera', deviceId: chosen(args.camera), for: MESSAGE_FOR[args.for] } : null),
+};
 
 class ExpressiveHomeApp extends Homey.App {
   async onInit() {
@@ -32,6 +44,21 @@ class ExpressiveHomeApp extends Homey.App {
       if (typeof id !== 'string' || !this.server.setHouseTheme(id)) throw new Error(this.homey.__('flow.themeGone'));
       return true;
     });
+    for (const [id, action] of Object.entries(WALL_CARDS)) {
+      const card = this.homey.flow.getActionCard(id);
+      card.registerArgumentAutocompleteListener('tablet', async (query) => (this.server ? this.server.wallTablets(query || '') : []));
+      if (id === 'wall_show') card.registerArgumentAutocompleteListener('board', async (query) => (this.server ? this.server.wallBoards(query || '') : []));
+      if (id === 'wall_camera') card.registerArgumentAutocompleteListener('camera', async (query) => (this.server ? this.server.wallCameras(query || '') : []));
+      card.registerRunListener(async (args) => {
+        if (!this.server) throw new Error(this.homey.__('flow.notRunning'));
+        const target = chosen(args && args.tablet);
+        const what = args ? action(args) : null;
+        if (target === null || what === null) throw new Error('not-possible');
+        const result = await this.server.wallSend(target, what);
+        if (!result.ok) throw new Error(this.homey.__(`flow.wall-${result.why}`));
+        return true;
+      });
+    }
     this.homey.flow.getActionCard('mode_set').registerRunListener(async (args) => {
       if (!this.server) throw new Error(this.homey.__('flow.notRunning'));
       const mode = args && args.mode;
@@ -70,7 +97,7 @@ class ExpressiveHomeApp extends Homey.App {
   async getState() {
     if (!this.server) return { running: false, problem: this.problem };
     const { server } = this;
-    return { running: true, connected: server.connected(), devices: server.devices(), flowKey: server.flowKey(), codes: server.codes(), away: server.awayCodes ? server.awayCodes() : null, buttons: server.buttons(), recording: server.recording(), appLive: server.appLive(), calendars: server.calendars() };
+    return { running: true, connected: server.connected(), devices: server.devices(), hasCameras: server.hasCameras ? server.hasCameras() : false, flowKey: server.flowKey(), codes: server.codes(), away: server.awayCodes ? server.awayCodes() : null, buttons: server.buttons(), recording: server.recording(), appLive: server.appLive(), calendars: server.calendars() };
   }
 
   /** The code that another device pairs with; a new one when none is open, or when that is asked for. */
@@ -85,6 +112,17 @@ class ExpressiveHomeApp extends Homey.App {
   setRole(id, role) {
     if (!this.server || !isRole(role)) throw new Error('not-possible');
     return this.server.setRole(id, role);
+  }
+
+  /** Another name for a paired device, as the flow cards show it. */
+  async renameDevice(id, name) {
+    if (!this.server || typeof name !== 'string') throw new Error('not-possible');
+    return this.server.renameDevice(id, name);
+  }
+
+  setCameras(id, cameras) {
+    if (!this.server || typeof cameras !== 'boolean') throw new Error('not-possible');
+    return this.server.setCameras(id, cameras);
   }
 
   removeDevice(id) {

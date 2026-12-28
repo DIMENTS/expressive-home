@@ -30,7 +30,7 @@ const BY_CAPABILITY: Record<string, IconName> = {
 const BY_CLASS: Record<string, IconName> = {
   light: 'lightbulb', socket: 'power', lock: 'lock', heater: 'mode_heat', fan: 'mode_fan', thermostat: 'thermostat',
   airconditioning: 'mode_fan', remote: 'settings_remote', button: 'settings_remote', sensor: 'sensors', battery: 'battery_5_bar',
-  solarpanel: 'solar_power', tv: 'live_tv', homealarm: 'shield', doorbell: 'touch_app', speaker: 'live_tv',
+  solarpanel: 'solar_power', tv: 'live_tv', homealarm: 'shield', doorbell: 'touch_app', camera: 'videocam', speaker: 'live_tv',
 };
 
 /** For a switch: a socket is a plug, a heater or fan keeps its own icon, everything else is a toggle. */
@@ -84,6 +84,7 @@ export function iconFor(spec: TileSpec, device: Device | undefined): IconName {
     case 'fridge': return device && fridgeOf(device)?.door?.value === true ? 'door_open' : 'kitchen';
     case 'cooking': return (device && COOKING_ICONS[device.deviceClass]) ?? 'oven_gen';
     case 'humidity': return device?.deviceClass === 'dehumidifier' ? 'humidity_low' : device?.deviceClass === 'humidifier' ? 'humidity_high' : 'humidity_percentage';
+    case 'camera': return device?.deviceClass === 'doorbell' ? 'doorbell' : 'videocam';
     case 'multi': return spec.capabilityIds[0]?.startsWith('measure_power') ? 'bolt' : 'devices_other';
     case 'sensor': return byCapability(spec.capabilityId) ?? byClass ?? 'category';
     case 'generic': return byCapability(spec.capabilityId) ?? byClass ?? 'category';

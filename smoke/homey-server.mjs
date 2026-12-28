@@ -78,6 +78,22 @@ const sdkInsights = {
   deleteLog: async (log) => { ownLogs.delete(log.id); },
 };
 
+/** The moods, variables, users and timeline of the hub, as homey-api gives them; fresh at every reset. */
+const hubWidgets = () => ({
+  moods: { 'mood-evening': { id: 'mood-evening', name: 'Avond', zone: 'zone-6', preset: null, devices: { 'device-1': { state: { onoff: true, dim: 0.4 } } } } },
+  variables: {
+    'var-pump': { id: 'var-pump', name: 'Waterpomp', type: 'boolean', value: true },
+    'var-trips': { id: 'var-trips', name: 'Ritten deze maand', type: 'number', value: 4 },
+  },
+  users: {
+    'user-1': { id: 'user-1', name: 'Robin', role: 'owner', enabled: true, present: true, asleep: false, avatar: 'data:x' },
+    'user-2': { id: 'user-2', name: 'Sam', role: 'user', enabled: true, present: false, asleep: false, avatar: 'data:x' },
+  },
+  notifications: { 'note-1': { id: 'note-1', ownerUri: 'homey:manager:flow', ownerName: 'Flow', dateCreated: new Date(Date.now() - 12 * 60_000).toISOString(), excerpt: 'Walstroom aangesloten' } },
+  owners: { 'homey:manager:flow': { id: 'homey:manager:flow', name: 'Flow', enabled: true } },
+});
+let widgets = hubWidgets();
+
 /** The part of homey-api that the app uses, over the raw camper. */
 class FakeApi {
   constructor() {
@@ -97,6 +113,19 @@ class FakeApi {
       getLogs: async () => Object.fromEntries([...ownLogs].map(([id, log]) => [id, { id: `${OWN_URI}:${id}`, ownerUri: OWN_URI, type: log.type }])),
       getLogEntries: async ({ id }) => { const own = ownLogs.get(id.split(':').at(-1)); return own ? { values: own.entries } : null; },
     };
+    this.moods = {
+      getMoods: async () => structuredClone(widgets.moods),
+      getMood: async ({ id }) => structuredClone(widgets.moods[id]),
+      setMood: async ({ id }) => {
+        for (const [deviceId, { state }] of Object.entries(widgets.moods[id].devices)) for (const [capabilityId, value] of Object.entries(state)) report(deviceId, capabilityId, value);
+      },
+    };
+    this.logic = {
+      getVariables: async () => structuredClone(widgets.variables),
+      updateVariable: async ({ id, variable }) => { widgets.variables[id].value = variable.value; },
+    };
+    this.users = { getUsers: async () => structuredClone(widgets.users) };
+    this.notifications = { getNotifications: async () => structuredClone(widgets.notifications), getOwners: async () => structuredClone(widgets.owners) };
   }
 
   on() {}
@@ -189,13 +218,15 @@ const actions = {
   '/role': ({ name, role }) => app.setRole(app.devices().find((device) => device.name === name)?.id ?? '', role),
   '/remove': ({ name }) => app.removeDevice(app.devices().find((device) => device.name === name)?.id ?? ''),
   '/report': ({ deviceId, capabilityId, value }) => { report(deviceId, capabilityId, value); return true; },
+  '/value': ({ deviceId, capabilityId }) => raw.devices[deviceId].capabilitiesObj[capabilityId].value,
+  '/widgets': () => widgets,
   '/refuse': ({ on }) => { refuse = on; return true; },
   '/flow': ({ name }) => { raw.flows['smoke-flow'] = { ...structuredClone(Object.values(raw.flows)[0]), id: 'smoke-flow', name }; return true; },
   '/unflow': () => { delete raw.flows['smoke-flow']; return true; },
   '/buttons': ({ names }) => { buttons = names; onUpdate(); return true; },
   '/pressed': () => pressed,
   // a hub on which a dashboard was kept once, as after a first start: the first device that pairs gets no onboarding
-  '/reset': () => { buttons = []; pressed = []; settings.delete('dashboardButtons'); settings.set('sharedLayouts', { revision: 1, layouts: {}, sectionSeeds: {} }); settings.delete('sharedLooks'); settings.delete('wallNight'); settings.delete('flowKey'); revoked = false; started = []; return true; },
+  '/reset': () => { widgets = hubWidgets(); buttons = []; pressed = []; settings.delete('dashboardButtons'); settings.set('sharedLayouts', { revision: 1, layouts: {}, sectionSeeds: {} }); settings.delete('sharedLooks'); settings.delete('wallNight'); settings.delete('flowKey'); revoked = false; started = []; return true; },
   // a hub nobody arranged yet, as after installing the app: before the next start
   '/fresh': () => { settings.delete('sharedLayouts'); settings.delete('sharedLooks'); return true; },
   '/flowkey': async ({ key }) => ({ result: await app.setFlowKey(key ?? FLOW_KEY) }),
@@ -204,6 +235,10 @@ const actions = {
   '/revoke': () => { revoked = true; return true; },
   '/started': () => started,
   '/night': ({ on }) => { app.setNight(on); return true; },
+  // a card of the wall tablets as a flow runs it: to a device by its name, or to all wall tablets
+  '/wall': ({ name, action }) => app.wallSend(name === 'all' ? 'all' : app.devices().find((device) => device.name === name)?.id ?? 'none', action),
+  '/wall-choices': ({ query = '' }) => ({ tablets: app.wallTablets(query), boards: app.wallBoards(query) }),
+  '/rename': ({ name, to }) => app.renameDevice(app.devices().find((device) => device.name === name)?.id ?? '', to),
   '/theme': ({ id }) => app.setHouseTheme(id),
   '/mode': ({ mode }) => { app.setHouseMode(mode); return true; },
   '/looks-reset': () => { app.resetLooks(); return true; },

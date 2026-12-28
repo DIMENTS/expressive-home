@@ -1,14 +1,17 @@
 import { sectionFor } from '../../dashboard/classify';
-import type { CapRef } from '../../dashboard/types';
+import { TANK_LEVEL, type CapRef } from '../../dashboard/types';
 import type { Device, Zone } from '../../homey/types';
 import { formatValue, joinValue } from '../../i18n/format';
-import type { Translate } from '../../i18n/index';
+import type { MessageKey, Translate } from '../../i18n/index';
+import type { HubLayout } from '../../layout/types';
+import type { LimitNote } from '../../smart/past';
 import { dangerAlarms, isTank, tankLevel } from '../../recognition/recognize';
 import { BATTERY } from '../../recognition/table';
 import type { TankWatch } from '../../wall/settings';
+import { careList, careOptions, type CareOptions } from '../../widgets/care';
 import type { IconName } from '../icons/icons';
 
-// What the rest screen of a wall tablet says (wall tablet, 4.1 and 4.3), without a screen.
+// What the rest screen of a wall tablet says, without a screen.
 
 /** Below this a battery is almost empty, below and above these a tank is almost empty and almost full. */
 const BATTERY_LOW = 20;
@@ -34,12 +37,17 @@ export interface AttentionInput {
   night: boolean;
   /** What was told of the battery and the tanks before this. */
   before: ReadonlySet<string>;
+  /** The values past a limit the owner chose on a tile. */
+  limits?: readonly LimitNote[];
+  /** What the maintenance widget of the house counts; absent or null: there is none, and maintenance is not told. */
+  care?: Required<CareOptions> | null;
 }
 
 const finite = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const nameOf = (device: Device, t: Translate): string => device.name.trim() || t('tile.unnamed');
 const byName = (t: Translate) => (a: Device, b: Device): number => nameOf(a, t).localeCompare(nameOf(b, t), t.locale);
 const percent = (value: number): string => joinValue({ text: String(value), unit: '%' });
+const counted = (t: Translate, key: string, n: number): string => t(`${key}.${n === 1 ? 'one' : 'other'}` as MessageKey, { n });
 
 function item(part: Omit<AttentionItem, 'text' | 'dot'> & { dot?: boolean }): AttentionItem {
   const { name, what, dot = false } = part;
@@ -49,13 +57,21 @@ function item(part: Omit<AttentionItem, 'text' | 'dot'> & { dot?: boolean }): At
 /** The tanks of the hub, by name. */
 export const tanksOf = (devices: Device[], t: Translate): Device[] => devices.filter(isTank).sort(byName(t));
 
-/** What needs attention: alarms, the hub that does not answer, the battery, and the tanks that are watched. At night only alarms. */
+/**
+ * What needs attention: alarms of devices and of limits, the hub that does not answer, the battery, the tanks that are
+ * watched, attention of limits, and maintenance where the house has a widget for it. At night only alarms. A tank that
+ * is watched and has a limit is told once, as is a battery that raises its own alarm.
+ */
 export function attention(input: AttentionInput, t: Translate): Attention {
   const { devices, battery, before, night } = input;
   const active = new Set<string>();
+  const limits = input.limits ?? [];
+  const tankLimit = (id: string) => limits.find((note) => note.deviceId === id && note.id.endsWith(`/${TANK_LEVEL}`));
+  const limitItem = (note: LimitNote) => item({ id: note.id, tone: note.level, icon: note.level === 'alarm' ? 'error' : 'warning', name: note.name, dot: true, what: note.what });
   const alarms: AttentionItem[] = [...devices].sort(byName(t)).flatMap((device) => dangerAlarms(device)
     .filter((alarm) => !night || alarm.baseId !== BATTERY.alarm)
     .map((alarm) => item({ id: `alarm:${device.id}:${alarm.id}`, tone: 'alarm', icon: 'warning', name: nameOf(device, t), dot: true, what: alarm.title })));
+  alarms.push(...limits.filter((note) => note.level === 'alarm').map(limitItem));
   const others: AttentionItem[] = [];
   if (input.away) others.push(item({ id: 'away', tone: 'alarm', icon: 'cloud_off', name: '', what: t('rest.away') }));
 
@@ -75,12 +91,37 @@ export function attention(input: AttentionInput, t: Translate): Attention {
     const margin = before.has(id) ? MARGIN : 0;
     if (watch === 'low' ? level >= TANK_LOW + margin : level <= TANK_HIGH - margin) continue;
     active.add(id);
+    // its own alarm says it already
+    if (tankLimit(tank.id)?.level === 'alarm') continue;
     others.push(item({ id, tone: 'warn', icon: 'water_drop', name: nameOf(tank, t), what: t(watch === 'low' ? 'rest.tankLow' : 'rest.tankHigh', { value: percent(level) }) }));
+  }
+  // attention of a tank that is told by its watch already is not told twice
+  const told = new Set(others.map((told) => told.id));
+  others.push(...limits.filter((note) => note.level === 'warn' && !(note === tankLimit(note.deviceId) && told.has(`tank:${note.deviceId}`))).map(limitItem));
+  if (!night && input.care) {
+    const ownAlarm = (device: Device): boolean => dangerAlarms(device).some((alarm) => alarm.baseId === BATTERY.alarm);
+    const list = careList(devices, input.care).filter((one) => one.reason !== 'battery' || !ownAlarm(one.device));
+    const batteries = list.filter((one) => one.reason === 'battery').length;
+    const silent = list.length - batteries;
+    const what = [batteries > 0 ? counted(t, 'rest.careBatteries', batteries) : null, silent > 0 ? counted(t, 'care.unavailableCount', silent) : null]
+      .filter((part): part is string => part !== null).join(', ');
+    if (what !== '') others.push(item({ id: 'care', tone: 'warn', icon: 'battery_alert', name: t('widget.care'), dot: true, what }));
   }
 
   const all = night ? alarms : [...alarms, ...others];
   const items = all.slice(0, night ? MOST_AT_NIGHT : MOST);
   return { items, more: all.length - items.length, active };
+}
+
+/** What the first maintenance widget on a dashboard of the house counts; null without one. */
+export function careOf(layout: HubLayout): Required<CareOptions> | null {
+  for (const board of layout.dashboards) {
+    for (const section of board.sections ?? []) {
+      const tile = section.tiles.find((one) => one.spec.kind === 'widget' && one.spec.widget === 'care');
+      if (tile?.spec.kind === 'widget') return careOptions(tile.spec.settings);
+    }
+  }
+  return null;
 }
 
 /** "21,4°"; null when there is nothing to say. */

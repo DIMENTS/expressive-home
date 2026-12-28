@@ -61,6 +61,7 @@ export function shownOnTop(device: Device, kind: HouseKind): ReadonlySet<string>
       return ids(cooking?.onoff, ...(cooking?.zones ?? []), cooking?.target && ovenStep(cooking.target) ? cooking.target : null, cooking?.measure, cooking?.remaining, cooking?.mode, cooking?.time);
     }
     case 'humidity': { const humidity = humidityOf(device); return ids(humidity?.onoff, humidity?.target, humidity?.measure); }
+    case 'camera': return new Set();
   }
 }
 

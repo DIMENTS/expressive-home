@@ -10,11 +10,14 @@ export interface Capability {
   titleTrue: string | null; titleFalse: string | null;
   value: CapabilityValue; lastUpdated: string | null;
 }
+/** Public metadata for a device camera image; raw URLs and owner URIs are kept private. */
+export interface DeviceImage { id: string; title: string; type?: string; lastUpdated: string | null }
 export interface Device {
   id: string; name: string; zoneId: string | null; deviceClass: string; driverId: string | null;
   available: boolean; unavailableMessage: string | null;
   capabilityOrder: string[]; capabilities: Record<string, Capability>;
   energy: { cumulative: boolean; homeBattery: boolean; evCharger?: boolean; electricCar?: boolean };
+  images?: DeviceImage[];
 }
 /** `icon` and `order` as the hub tells them, when it does. */
 export interface Zone { id: string; name: string; parentId: string | null; icon?: string; order?: number }

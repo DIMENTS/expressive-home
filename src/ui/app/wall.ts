@@ -18,7 +18,7 @@ export interface WallDeps {
 
 const MINUTE = 60_000;
 /** At night the rest screen comes back after this long. */
-const NIGHT_REST_MS = 30_000;
+export const NIGHT_REST_MS = 30_000;
 /** A mouse button that was lifted without a click, a mouse that moved, and a wheel, are over after this long. */
 const CLICK_MS = 400;
 /** After the touch that wakes the second one of a double tap is caught too. */
@@ -38,8 +38,12 @@ const GESTURES = [
 
 const codeOf = (event: KeyboardEvent): string => event.code || event.key || '';
 
+/** What stands on the rest screen to be touched itself, as a message, carries this; its touches are its own. */
+export const REST_THROUGH = 'data-rest-through';
+const isThrough = (event: Event): boolean => event.composedPath().some((node) => node instanceof Element && node.hasAttribute(REST_THROUGH));
+
 /**
- * When the rest screen of a wall tablet is there (wall tablet, 4.2 and 4.4): it comes after a while of silence, and any
+ * When the rest screen of a wall tablet is there: it comes after a while of silence, and any
  * touch, click or key takes it away without doing anything else, from its beginning to its end. A device that is no wall
  * tablet has no listeners and no timers of it.
  */
@@ -178,6 +182,8 @@ export function createWall(deps: WallDeps) {
   }
 
   function onGesture(event: Event): void {
+    // a touch on what takes its own touches, a message, wakes nothing; once one beside it wakes, everything is caught
+    if (gesture === null && isThrough(event)) return;
     if (event.type === 'keydown') {
       const { key = '', ctrlKey, metaKey, altKey } = event as KeyboardEvent;
       // a key of the browser itself, such as reloading, does what it does
@@ -331,6 +337,11 @@ export function createWall(deps: WallDeps) {
       if (shown !== 'none' || !deps.allowed()) return;
       previewLook = as;
       begin('preview');
+    },
+    /** What a touch does, asked by a flow on the hub: the rest screen goes, and the silence starts anew. */
+    wake(): void {
+      if (shown !== 'none') end();
+      else idle?.touched();
     },
     restNow(): void {
       if (shown === 'none' && deps.settings().on && deps.allowed()) begin('rest');

@@ -63,6 +63,14 @@ function fakeHub(snapshot: HomeySnapshot = toSnapshot(camperRaw as unknown as Ra
     readSwitches: vi.fn(async (_source: HistorySource): Promise<HistorySwitches | null> => null),
     readWeather: vi.fn(async (): Promise<unknown> => ({ temperature: 3 })),
     readEnergy: vi.fn(async (_period: string, _timeZone: string): Promise<unknown> => ({ electricity: { consumedPeriod: 1 } })),
+    readMoods: vi.fn(async (): Promise<unknown> => ({ m1: { id: 'm1', name: 'Avond' } })),
+    readMood: vi.fn(async (id: string): Promise<unknown> => ({ id, name: 'Avond', zone: 'z1', devices: { lamp: { state: { onoff: true } } } })),
+    setMood: vi.fn(async (_id: string, _confirmed?: boolean): Promise<void> => {}),
+    setVariable: vi.fn(async (_id: string, _value: boolean | number): Promise<void> => {}),
+    readVariables: vi.fn(async (): Promise<unknown> => ({ v1: { id: 'v1', name: 'A', type: 'boolean', value: true } })),
+    readPeople: vi.fn(async (): Promise<unknown> => ({ u1: { id: 'u1', name: 'Anna', present: true } })),
+    readTimeline: vi.fn(async (): Promise<unknown> => ({ n1: { id: 'n1' } })),
+    readTimelineOwners: vi.fn(async (): Promise<unknown> => ({ 'homey:manager:flow': { name: 'Flows' } })),
     subscribe: vi.fn((listener: (event: ClientEvent) => void) => { listeners.add(listener); return () => listeners.delete(listener); }),
     disconnect: vi.fn(() => { listeners = new Set(); }),
     getHomeyId: vi.fn(() => ID),
@@ -118,6 +126,23 @@ test('a saved connection opens the dashboard', async () => {
   s.run();
   expect(s.controller.getState()).toMatchObject({ phase: 'dashboard', route: 'local' });
   expect(s.controller.getState().dashboard!.sections.length).toBeGreaterThan(0);
+});
+
+test('moods, variables, who is home and the timeline are asked of the hub that is open; without a hub not, and a hub that cannot says it has none', async () => {
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
+  await expect(s.controller.readPeople()).rejects.toThrow();
+  await s.controller.start();
+  s.run();
+  expect(await s.controller.readMoods()).toEqual({ m1: { id: 'm1', name: 'Avond' } });
+  expect(await s.controller.readVariables()).toEqual({ v1: { id: 'v1', name: 'A', type: 'boolean', value: true } });
+  expect(await s.controller.readPeople()).toEqual({ u1: { id: 'u1', name: 'Anna', present: true } });
+  expect(await s.controller.readTimeline()).toEqual({ n1: { id: 'n1' } });
+  expect(await s.controller.readTimelineOwners()).toEqual({ 'homey:manager:flow': { name: 'Flows' } });
+  const old = fakeHub();
+  delete (old as { readTimeline?: unknown }).readTimeline;
+  const t = setup({ saved: { homeyId: ID, apiKey: 'k' }, hub: old });
+  await t.controller.start();
+  await expect(t.controller.readTimeline()).rejects.toMatchObject({ statusCode: 404 });
 });
 
 test('the weather and the energy are asked of the hub that is open, in the time zone of this device; without a hub not', async () => {
@@ -249,6 +274,16 @@ test('missing rights wait for a choice', async () => {
   expect(s.controller.status().canStartFlows).toBe(false);
 });
 
+test('the rights of the new widgets are told apart and never count as missing for the review', async () => {
+  const s = setup({ scopes: [...SEVEN, 'homey.mood.readonly'] });
+  await s.controller.start();
+  await s.controller.connect(ID, 'k');
+  expect(s.controller.getState()).toMatchObject({ phase: 'dashboard', review: null, missing: [] });
+  expect(s.controller.status().missingWidgets).toEqual(['setMood', 'readLogic', 'changeLogic', 'readUsers', 'readNotifications']);
+  s.hub.emit({ type: 'scopes', scopes: ['homey'] });
+  expect(s.controller.status().missingWidgets).toEqual([]);
+});
+
 test('using another key disconnects and clears the connection', async () => {
   const s = setup({ scopes: SEVEN.filter((x) => x !== 'homey.flow.start') });
   await s.controller.start();
@@ -288,10 +323,15 @@ test('losing and regaining the route', async () => {
   const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
   await s.controller.start();
   expect(s.controller.getState().restored).toBe(false);
+  const back = vi.fn();
+  s.controller.history.onBack!(back);
   s.hub.emit({ type: 'route', route: null });
   expect(s.controller.getState().route).toBeNull();
+  expect(back).not.toHaveBeenCalled();
   s.hub.emit({ type: 'route', route: 'cloud' });
   expect(s.controller.getState()).toMatchObject({ route: 'cloud', restored: true });
+  // what reads history hears that the hub is back, once the page knows it
+  expect(back).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(2999);
   expect(s.controller.getState().restored).toBe(true);
   await vi.advanceTimersByTimeAsync(1);
@@ -1756,4 +1796,98 @@ test('rights that change while the page is open count at once', async () => {
   expect(s.notify.mock.calls.at(-1)![0].text).toBe('Deze sleutel mag geen flows starten.');
   s.hub.emit({ type: 'scopes', scopes: ['homey'] });
   expect([s.controller.status().canStartFlows, await s.controller.actions.startFlow(flow.id, flow.kind), s.controller.getState().missing]).toEqual([true, true, []]);
+});
+
+test('a mood is read afresh and set on the hub that is open; what goes wrong is told, a question the hub wants is not', async () => {
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
+  // no hub yet: nothing is read, and setting tells why not
+  expect(await s.controller.readMood('m1')).toBeUndefined();
+  expect(await s.controller.setMood('m1', false)).toBe('failed');
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ icon: 'cloud_off' }));
+  await s.controller.start();
+  s.run();
+  expect(await s.controller.readMood('m1')).toEqual({ id: 'm1', name: 'Avond', zone: 'z1', devices: { lamp: ['onoff'] } });
+  expect(s.hub.readMood).toHaveBeenCalledWith('m1');
+  expect(await s.controller.setMood('m1', true)).toBe('set');
+  expect(s.hub.setMood).toHaveBeenLastCalledWith('m1', true);
+  s.notify.mockClear();
+  // the app on the hub wants a question first: no notice, the page asks
+  s.hub.setMood.mockRejectedValueOnce(Object.assign(new Error('confirm'), { statusCode: 409 }));
+  expect(await s.controller.setMood('m1', false)).toBe('confirm');
+  expect(s.notify).not.toHaveBeenCalled();
+  s.hub.setMood.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { statusCode: 403 }));
+  expect(await s.controller.setMood('m1', false)).toBe('failed');
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Deze sleutel mag geen moods zetten', icon: 'lock' }));
+  s.hub.setMood.mockRejectedValueOnce(new Error('gone'));
+  expect(await s.controller.setMood('m1', false)).toBe('failed');
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'De mood kon niet worden gezet', tone: 'error' }));
+  // a mood that cannot be read now is null: never set unseen
+  s.hub.readMood.mockRejectedValueOnce(new Error('gone'));
+  expect(await s.controller.readMood('m1')).toBeNull();
+});
+
+test('on the page of the app on the hub a no to setting says that the app may not: there is no key there', async () => {
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
+  s.deps.served = true;
+  await s.controller.start();
+  s.run();
+  s.hub.setMood.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { statusCode: 403 }));
+  expect(await s.controller.setMood('m1', false)).toBe('failed');
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Het appje mag geen moods zetten', icon: 'lock' }));
+  s.hub.setVariable.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { statusCode: 403 }));
+  expect(await s.controller.setVariable('v1', 5)).toBe(false);
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Het appje mag Logic niet aanpassen', icon: 'lock' }));
+});
+
+test('a variable is changed on the hub that is open; what goes wrong is told', async () => {
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
+  expect(await s.controller.setVariable('v1', true)).toBe(false);
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ icon: 'cloud_off' }));
+  await s.controller.start();
+  s.run();
+  expect(await s.controller.setVariable('v1', 4)).toBe(true);
+  expect(s.hub.setVariable).toHaveBeenLastCalledWith('v1', 4);
+  s.hub.setVariable.mockRejectedValueOnce(Object.assign(new Error('forbidden'), { statusCode: 403 }));
+  expect(await s.controller.setVariable('v1', 5)).toBe(false);
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Deze sleutel mag Logic niet aanpassen', icon: 'lock' }));
+  s.hub.setVariable.mockRejectedValueOnce(new Error('gone'));
+  expect(await s.controller.setVariable('v1', 5)).toBe(false);
+  expect(s.notify).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'De variabele kon niet worden aangepast', tone: 'error' }));
+});
+
+test('kiosk mode: nothing of the dashboard itself can be changed, on a hub and on the example hub, and editing ends', async () => {
+  const c = await connected();
+  c.controller.setEditing(true);
+  expect(c.state().editing).toBe(true);
+  c.controller.setWall({ ...defaultWall(), kiosk: true });
+  expect(c.state().editing).toBe(false);
+  expect([c.controller.status().canArrange, c.controller.status().kiosk]).toEqual([false, true]);
+  c.controller.setEditing(true);
+  expect(c.state().editing).toBe(false);
+  const before = JSON.stringify(c.state().layout);
+  c.moveFirstLight();
+  c.controller.setRooms(false);
+  expect(JSON.stringify(c.state().layout)).toBe(before);
+  // out of it, all is as it was
+  c.controller.setWall({ ...defaultWall(), kiosk: false });
+  expect(c.controller.status().canArrange).toBe(true);
+  c.controller.setEditing(true);
+  expect(c.state().editing).toBe(true);
+
+  const s = setup();
+  await s.controller.start();
+  await s.controller.startDemo();
+  expect(s.controller.status().canArrange).toBe(true);
+  s.controller.setWall({ ...defaultWall(), kiosk: true });
+  expect(s.controller.status().canArrange).toBe(false);
+  s.controller.setEditing(true);
+  expect(s.controller.getState().editing).toBe(false);
+});
+
+test('kiosk mode from another tab ends editing here too', async () => {
+  const c = await connected();
+  c.controller.setEditing(true);
+  c.configStore.stored().wall = { ...defaultWall(), kiosk: true };
+  await c.controller.reloadStored();
+  expect([c.state().wall.kiosk, c.state().editing, c.controller.status().canArrange]).toEqual([true, false, false]);
 });

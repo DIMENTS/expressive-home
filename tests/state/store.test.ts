@@ -259,3 +259,38 @@ test('how flows may be started changes with the rights, and is kept when nothing
   flush();
   expect([store.getSnapshot()!.flowAccess, seen.mock.calls.length]).toEqual(['refused', 1]);
 });
+
+test('cameraImage updates lastUpdated and notifies only the device listener, not structure', () => {
+  const { store, flush } = setup();
+  const cam = device({
+    id: 'cam1', name: 'Driveway', deviceClass: 'camera',
+    images: [{ id: 'img1', title: 'Main', type: 'camera', lastUpdated: '2026-12-19T10:00:00.000Z' }],
+  });
+  store.load(snapshot([cam]));
+  flush();
+  const devSeen = vi.fn();
+  const structure = vi.fn();
+  store.subscribeDevice('cam1', devSeen);
+  store.subscribeStructure(structure);
+  store.apply({ type: 'cameraImage', deviceId: 'cam1', imageId: 'img1', lastUpdated: '2026-12-19T12:00:00.000Z' });
+  flush();
+  expect(store.getDevice('cam1')?.images?.[0]?.lastUpdated).toBe('2026-12-19T12:00:00.000Z');
+  expect(devSeen).toHaveBeenCalledTimes(1);
+  expect(structure).not.toHaveBeenCalled();
+});
+
+test('a doorbell gaining or losing images marks structure dirty', () => {
+  const { store, flush } = setup();
+  const bell = device({ id: 'bell1', name: 'Doorbell', deviceClass: 'doorbell' });
+  store.load(snapshot([bell]));
+  flush();
+  const structure = vi.fn();
+  store.subscribeStructure(structure);
+  store.apply({
+    type: 'device',
+    device: { ...bell, images: [{ id: 'front', title: 'Front', type: 'camera', lastUpdated: null }] },
+  });
+  flush();
+  expect(structure).toHaveBeenCalledTimes(1);
+});
+

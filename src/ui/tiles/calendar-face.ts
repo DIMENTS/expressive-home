@@ -96,7 +96,7 @@ function emptyText(state: ReadState<Calendar> | null, t: Translate): { short: st
   const loading = !state || (state.at === null && state.error === null);
   if (loading) return { short: '', full: t('calendar.loading'), loading };
   if (!state.value) {
-    const said = state.error === 'none' ? t('widget.homeOnly') : state.error === 'update' ? t('widget.updateApp') : t('calendar.failed');
+    const said = state.error === 'none' || state.error === 'app-may-not' ? t('widget.homeOnly') : state.error === 'update' ? t('widget.updateApp') : t('calendar.failed');
     return { short: said, full: said, loading };
   }
   return { short: t('calendar.add'), full: t('calendar.add'), loading };

@@ -18,7 +18,7 @@ import { formatKwh } from '../../widgets/energy';
 import { applianceCommand, chargerCommand, cookingOnCommand, mowerGoCommand } from '../model/held-view';
 import { heldButton, sendSafe } from '../tiles/held';
 import { mediaOf, mediaState } from '../../controls/media';
-import type { HouseKind } from '../../dashboard/types';
+import type { HouseKind, TileSpec } from '../../dashboard/types';
 import type { Capability, Device } from '../../homey/types';
 import { formatValue, joinValue } from '../../i18n/format';
 import type { MessageKey } from '../../i18n/index';
@@ -32,6 +32,7 @@ import { fractionOf, stepOf, valueAt } from '../model/slider-math';
 import { dangerOf, degrees, guardText } from '../model/tile-view';
 import { askDanger } from '../parts/ask-danger';
 import { controlButton, controlButtonIf, controlStyles } from '../tiles/control-styles';
+import './camera-view';
 import '../parts/hold-button';
 import '../parts/icon';
 import '../parts/slider';
@@ -42,6 +43,8 @@ export interface TopHost extends EventTarget {
   ctx: UiContext;
   /** Where a slider is being dragged to that is only sent when it is let go. */
   preview: { capabilityId: string; value: number } | null;
+  cameraTile?: Extract<TileSpec, { kind: 'camera' }> | null;
+  deviceId?: string | null;
   requestUpdate(): void;
 }
 
@@ -388,6 +391,16 @@ function humidityTop(host: TopHost, device: Device, enabled: boolean) {
     ${humidity.onoff ? html`<div class="line tall">${controlButton({ icon: 'power_settings_new', label: t('fan.label.power', { name: device.name }), run: () => actions.setCapability(device.id, humidity.onoff!.id, on !== true), main: on === true, disabled: !enabled })}</div>` : nothing}`;
 }
 
+function cameraTop(host: TopHost, device: Device, enabled: boolean) {
+  return html`<mh-camera-view
+    .ctx=${host.ctx}
+    .device=${device}
+    .cameraTile=${host.cameraTile ?? null}
+    ?enabled=${enabled}
+    ?active=${host.deviceId === undefined || host.deviceId === device.id}
+  ></mh-camera-view>`;
+}
+
 /** The top of the window of a device of a house; `draw` draws a control as it would stand below. */
 export function deviceTop(host: TopHost, device: Device, kind: HouseKind, enabled: boolean, draw: Draw): TemplateResult {
   const top = kind === 'climate' ? climateTop(host, device, enabled, draw)
@@ -402,7 +415,8 @@ export function deviceTop(host: TopHost, device: Device, kind: HouseKind, enable
                     : kind === 'cooking' ? cookingTop(host, device, enabled, draw)
                       : kind === 'fridge' ? fridgeTop(host, device, enabled)
                         : kind === 'humidity' ? humidityTop(host, device, enabled)
-                          : guardTop(host, device, enabled);
+                          : kind === 'camera' ? cameraTop(host, device, enabled)
+                            : guardTop(host, device, enabled);
   return html`<div class="top-of ${kind}">${top}</div>`;
 }
 

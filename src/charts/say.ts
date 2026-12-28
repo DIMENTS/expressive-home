@@ -2,14 +2,14 @@ import type { HistoryPeriod } from '../homey/client';
 import type { MessageKey, Translate } from '../i18n';
 
 const PERIOD_WORD: Record<HistoryPeriod, MessageKey> = {
-  today: 'chart.period.today', last24Hours: 'chart.period.last24Hours', last7Days: 'chart.period.last7Days', last31Days: 'chart.period.last31Days', year: 'chart.period.year',
+  lastHour: 'chart.period.lastHour', today: 'chart.period.today', last24Hours: 'chart.period.last24Hours', last7Days: 'chart.period.last7Days', last31Days: 'chart.period.last31Days', year: 'chart.period.year',
 };
 /** Periods whose moments are a time of day; the others are a date. */
-const BY_TIME: readonly HistoryPeriod[] = ['today', 'last24Hours', 'last7Days'];
+const BY_TIME: readonly HistoryPeriod[] = ['lastHour', 'today', 'last24Hours', 'last7Days'];
 
 /** A moment as a chart of this period says it: "14:20", "di 14:20", "24 nov". */
 export function momentText(period: HistoryPeriod, at: number, zone: string | undefined, t: Translate): string {
-  const options: Intl.DateTimeFormatOptions = period === 'today' || period === 'last24Hours' ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+  const options: Intl.DateTimeFormatOptions = period === 'lastHour' || period === 'today' || period === 'last24Hours' ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
     : period === 'last7Days' ? { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { day: 'numeric', month: 'short' };
   return new Intl.DateTimeFormat(t.locale, { timeZone: zone, ...options }).format(at).replace(/\./g, '').replace(/,/g, '');
 }

@@ -7,5 +7,7 @@ const { server: _server, preview: _preview, test: _test, ...shared } = app;
 
 export default defineConfig({
   ...shared,
+  // the frame that measures the kiosk app of a wall tablet belongs to the inspection page
+  plugins: (shared.plugins ?? []).filter((plugin) => !(plugin && 'name' in plugin && plugin.name === 'fully-frame')),
   build: { ...shared.build, outDir: 'dist-pages', rollupOptions: { ...shared.build?.rollupOptions, input: { main: 'index.html' } } },
 });

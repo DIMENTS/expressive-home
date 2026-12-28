@@ -147,6 +147,18 @@ test('the version this page is, is known however late somebody asks to hear of a
   expect(heard).toHaveBeenCalledTimes(1);
 });
 
+test('what this device is called in the flow cards is known however late somebody asks, and told again when it changes', async () => {
+  const { env } = await connected();
+  const stream = open()[0]!;
+  stream.hello({ name: 'Tablet' });
+  const heard = vi.fn();
+  env.served!.wall!.onName(heard);
+  stream.send('name', { name: 'Tablet in de hal' });
+  stream.hello({ name: 'Tablet in de hal' });
+  stream.hello();
+  expect(heard.mock.calls).toEqual([['Tablet'], ['Tablet in de hal']]);
+});
+
 test('a page that was opened with a scanned code knows it, and the address does not show it any more', async () => {
   window.location.hash = '#pair=482913';
   const env = servedEnvironment(() => fakeHub());
@@ -161,4 +173,95 @@ test('a page that was opened with a scanned code knows it, and the address does 
   expect([heard, window.location.hash]).toEqual([['555666'], '#elsewhere']);
   window.location.hash = '';
   expect(['phone', 'tablet', 'laptop']).toContain(env.served!.kind());
+});
+
+test('the page tells the hub over its stream what it is for the flows, also when it goes out of sight; a flow reaches it only in sight', async () => {
+  const { env } = await connected();
+  const walls = () => vi.mocked(window.fetch).mock.calls.filter(([path]) => path === 'api/wall').map(([, init]) => JSON.parse(String(init!.body)) as unknown);
+  const done: unknown[] = [];
+  env.served!.wall!.onAction((action) => { done.push(action); return true; });
+  env.served!.wall!.set({ rest: true, fully: false, dark: false });
+  open()[0]!.hello({ stream: 's1' });
+  await settle();
+  expect(walls()).toEqual([{ stream: 's1', rest: true, visible: true, fully: false, cards: 2 }]);
+  look(true);
+  await settle();
+  expect(walls().at(-1)).toEqual({ stream: 's1', rest: true, visible: false, fully: false, cards: 2 });
+  open()[0]!.send('wall', { id: 'm1', do: 'wake' });
+  look(false);
+  await settle();
+  open()[0]!.send('wall', { id: 'm2', do: 'wake' });
+  await settle();
+  expect(done).toEqual([{ do: 'wake' }]);
+  expect(walls().slice(-2)).toEqual([{ stream: 's1', rest: true, visible: true, fully: false, cards: 2 }, { ack: 'm2' }]);
+});
+
+test('while the dashboard has the screen off itself, a page out of sight keeps its stream, is a wall tablet in sight to the flows, and hears at once', async () => {
+  const { env } = await connected();
+  // pages of tests before still listen to the document: only what this stream told
+  const walls = () => vi.mocked(window.fetch).mock.calls.filter(([path]) => path === 'api/wall').map(([, init]) => JSON.parse(String(init!.body)) as { stream?: string }).filter((body) => body.stream === 'dark');
+  const done: unknown[] = [];
+  env.served!.wall!.onAction((action) => { done.push(action); return true; });
+  env.served!.wall!.set({ rest: true, fully: true, dark: false });
+  open()[0]!.hello({ stream: 'dark' });
+  await settle();
+  env.served!.wall!.set({ rest: true, fully: true, dark: true });
+  look(true);
+  await settle();
+  expect(walls().at(-1)).toEqual({ stream: 'dark', rest: true, visible: true, fully: true, cards: 2 });
+  vi.advanceTimersByTime(5 * HIDDEN_MS);
+  expect(open()).toHaveLength(1);
+  // a flow wakes it after more than a minute
+  open()[0]!.send('wall', { id: 'm1', do: 'wake' });
+  await settle();
+  expect(done).toEqual([{ do: 'wake' }]);
+  // what is heard is done at once, not at a drawing that does not come
+  const frames = vi.fn();
+  vi.stubGlobal('requestAnimationFrame', frames);
+  const flushed = vi.fn();
+  env.schedule(flushed);
+  vi.advanceTimersByTime(1);
+  expect([flushed.mock.calls.length, frames.mock.calls.length]).toEqual([1, 0]);
+  // on again out of sight: after a while it lets go, as before
+  env.served!.wall!.set({ rest: true, fully: true, dark: false });
+  await settle();
+  expect(walls().at(-1)).toEqual({ stream: 'dark', rest: true, visible: false, fully: true, cards: 2 });
+  vi.advanceTimersByTime(HIDDEN_MS);
+  expect(open()).toHaveLength(0);
+});
+
+test('a page out of sight that let go of its stream takes it again when the dashboard switches the screen off', async () => {
+  const { env } = await connected();
+  env.served!.wall!.set({ rest: true, fully: true, dark: false });
+  look(true);
+  vi.advanceTimersByTime(HIDDEN_MS);
+  expect(open()).toHaveLength(0);
+  env.served!.wall!.set({ rest: true, fully: true, dark: true });
+  expect(open()).toHaveLength(1);
+  // and keeps it while the screen is off
+  vi.advanceTimersByTime(5 * HIDDEN_MS);
+  expect(open()).toHaveLength(1);
+});
+
+test('what waited for a drawing when the screen went off is done all the same, and once', () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => { frames.push(frame); return frames.length; });
+  const env = servedEnvironment(() => fakeHub());
+  const flushed = vi.fn();
+  env.schedule(flushed);
+  vi.advanceTimersByTime(1000);
+  expect(flushed).not.toHaveBeenCalled();
+  env.served!.wall!.set({ rest: true, fully: true, dark: true });
+  vi.advanceTimersByTime(1);
+  expect(flushed).toHaveBeenCalledTimes(1);
+  for (const frame of frames) frame(0);
+  expect(flushed).toHaveBeenCalledTimes(1);
+  // without the screen off, at the drawing, as always
+  env.served!.wall!.set({ rest: true, fully: true, dark: false });
+  const later = vi.fn();
+  env.schedule(later);
+  vi.advanceTimersByTime(1000);
+  expect(later).not.toHaveBeenCalled();
+  frames.at(-1)!(0);
+  expect(later).toHaveBeenCalledTimes(1);
 });

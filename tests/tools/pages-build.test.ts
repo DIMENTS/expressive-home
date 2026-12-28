@@ -14,7 +14,10 @@ test('the page for GitHub Pages builds only the app, into a folder of its own', 
 });
 
 test('and otherwise is the app as it is built: the policy, the manifest, the widget frame and relative addresses', () => {
-  expect(pagesConfig.plugins).toBe(appConfig.plugins);
+  const name = (plugin: unknown): string => (plugin as { name: string }).name;
+  // the probe frame belongs to the inspection page
+  expect(pagesConfig.plugins?.map(name)).toEqual(appConfig.plugins?.map(name).filter((one) => one !== 'fully-frame'));
+  expect(appConfig.plugins?.map(name)).toContain('fully-frame');
   expect(pagesConfig.base).toBe('./');
   expect(pagesConfig.define).toEqual(appConfig.define);
   expect(pagesConfig.build?.outDir).not.toBe(appConfig.build?.outDir ?? 'dist');

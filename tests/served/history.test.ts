@@ -24,6 +24,24 @@ test('a device that may only use reads the logs, their points and the changes of
   expect(await client.readSwitches(lamp)).toEqual({ changes: [{ at: 7, on: true }] });
 });
 
+test('an app on the hub that does not know the last hour yet says the app should be updated', async () => {
+  const { UpdateNeededError } = await import('../../src/homey/client');
+  const { RequestError } = await import('../../src/served/link');
+  // an app of before the last hour refuses it as any period it does not know
+  const older = { request: async (_method: string, path: string) => { throw new RequestError(400, { error: 'bad-period', path }); } };
+  const client = createServedClient(older as never);
+  await expect(client.readSeries(power, 'lastHour')).rejects.toBeInstanceOf(UpdateNeededError);
+  // any other refusal stays what it was
+  await expect(client.readSeries(power, 'last24Hours')).rejects.toBeInstanceOf(RequestError);
+  // and the app of now answers it
+  const b = await bed();
+  b.hub.listHistory.mockResolvedValue([power]);
+  b.hub.readSeries.mockResolvedValue({ start: 0, end: 1, step: 5_000, updatesIn: 5_000, points: [] });
+  const d = device(b);
+  await d.pair('use');
+  expect(await createServedClient(d.link).readSeries(power, 'lastHour')).toMatchObject({ step: 5_000 });
+});
+
 test('what the app gives is checked; a log that is gone is none; a hub that refuses is an error', async () => {
   const b = await bed();
   b.hub.listHistory.mockResolvedValue([power, lamp, { log: 42 } as unknown as HistorySource]);

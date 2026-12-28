@@ -3,6 +3,7 @@ import { live } from 'lit/directives/live.js';
 import { isDangerous, isGuarded } from '../../controls/danger';
 import type { HistorySource } from '../../homey/client';
 import { heroSourceOf } from '../../charts/hero-charts';
+import type { TileSpec } from '../../dashboard/types';
 import type { CapabilityValue, Device } from '../../homey/types';
 import { formatValue, joinValue } from '../../i18n/format';
 import type { UiContext } from '../app/context';
@@ -12,6 +13,7 @@ import { goesAlong, stepOf, valueAt } from '../model/slider-math';
 import { askDanger } from '../parts/ask-danger';
 import { richText } from '../parts/rich-text';
 import { sharedStyles } from '../parts/shared-styles';
+import type { MhCameraView } from './camera-view';
 import { deviceTop, paintTop, topStyles } from './device-tops';
 import { panelStyles } from './panel-styles';
 import '../parts/button';
@@ -33,6 +35,7 @@ import '../parts/text-field';
 export class MhDevicePanel extends LitElement {
   static override properties = {
     deviceId: { attribute: false },
+    cameraTile: { attribute: false },
     ctx: { attribute: false },
     drafts: { state: true },
     invalid: { state: true },
@@ -41,6 +44,7 @@ export class MhDevicePanel extends LitElement {
   };
 
   declare deviceId: string | null;
+  declare cameraTile: Extract<TileSpec, { kind: 'camera' }> | null;
   declare ctx: UiContext;
   /** What is being typed in a number or text field, by capability id, until it is sent. */
   declare drafts: Record<string, string>;
@@ -61,6 +65,7 @@ export class MhDevicePanel extends LitElement {
   constructor() {
     super();
     this.deviceId = null;
+    this.cameraTile = null;
     this.drafts = {};
     this.invalid = {};
     this.sources = [];
@@ -111,6 +116,11 @@ export class MhDevicePanel extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
+    // the window closes, or shows another device: what is held now opens or closes nothing
+    if (changed.has('deviceId')) {
+      for (const button of this.renderRoot.querySelectorAll('mh-hold-button')) button.letGo();
+      this.renderRoot.querySelector<MhCameraView>('mh-camera-view')?.letGoAll();
+    }
     if (changed.has('deviceId') || changed.has('ctx')) {
       this.listen();
       if (changed.has('deviceId')) { this.drafts = {}; this.invalid = {}; this.preview = null; this.chosen = null; this.sources = []; }
@@ -302,7 +312,13 @@ export class MhDevicePanel extends LitElement {
     const shown = view ?? this.lastView;
     const open = view !== null;
     return html`<mh-sheet .t=${this.ctx.t} ?open=${open} heading=${shown?.name ?? ''} subheading=${shown ? [shown.zoneName, shown.line].filter(Boolean).reduce((a, b) => (a ? this.ctx.t('tile.join', { a, b }) : b), '') : ''} icon=${shown?.icon ?? ''}
-      ?iconOn=${!!shown && shown.on && !shown.unavailable} @close=${(e: Event) => { e.stopPropagation(); this.close(); }}>
+      ?iconOn=${!!shown && shown.on && !shown.unavailable}
+      @camera-fullscreen=${(e: CustomEvent<{ fullscreen: boolean }>) => {
+        const sheet = e.currentTarget as HTMLElement;
+        if (e.detail.fullscreen) sheet.setAttribute('camera-fullscreen', '');
+        else sheet.removeAttribute('camera-fullscreen');
+      }}
+      @close=${(e: Event) => { e.stopPropagation(); this.close(); }}>
       ${shown && this.ctx ? this.renderBody(shown) : nothing}
     </mh-sheet>`;
   }

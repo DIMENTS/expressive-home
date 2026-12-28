@@ -37,7 +37,7 @@ const CHANGES = new Set<DoorCall>(['put-layouts', 'looks-ops', 'widgets-ops']);
 
 /** A no of the door as the answer the stores know from a hub at home. */
 const REFUSALS: Record<string, [number, unknown]> = {
-  'not-paired': [401, { error: 'not-paired' }], role: [403, { error: 'use-only' }], 'too-big': [413, { error: 'too-big' }], bad: [400, { error: 'bad' }],
+  'not-paired': [401, { error: 'not-paired' }], role: [403, { error: 'use-only' }], 'at-home': [403, { error: 'at-home' }], 'too-big': [413, { error: 'too-big' }], bad: [400, { error: 'bad' }],
   busy: [503, { error: 'busy' }], 'not-running': [503, { error: 'not-running' }], format: [412, { error: 'format' }],
   code: [403, { error: 'code' }], locked: [429, { error: 'locked' }], full: [403, { error: 'full' }],
   // of the widgets: no such widget or calendar, no key that may do everything on the hub, or one the hub refuses
@@ -49,7 +49,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 interface Session { role: Role; boot: string; format: number; revisions: { layouts: number; looks: number; rescue: number; widgets: number }; can: DoorCan[] }
 
 /** The questions of the widgets, asked as they are. */
-type WidgetCall = 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar';
+type WidgetCall = 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar' | 'people';
 
 /** Which side is older when the shape of the documents differs: the app on the hub, or this page. */
 export type Mismatch = 'update-app' | 'reload';
@@ -66,7 +66,7 @@ function sessionOf(value: unknown): Session | null {
 }
 
 export function createDoorLink(deps: DoorLinkDeps) {
-  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), night: new Set(), build: new Set(), role: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set() };
+  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), night: new Set(), build: new Set(), role: new Set(), access: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set(), wall: new Set(), name: new Set() };
   const holders = new Set<object>();
   let timer: unknown = null;
   let asleep = false;

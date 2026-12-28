@@ -51,6 +51,34 @@ test('at most four reads at a time; an answer is kept for five minutes', async (
   expect(one.c.readSeries).toHaveBeenCalledTimes(7);
 });
 
+test('an answer is kept until the hub says a new point comes, at least five seconds and at most five minutes', async () => {
+  let now = 0;
+  let updatesIn: number | null = 5_000;
+  const c = { listHistory: async () => [], readSeries: vi.fn(async () => ({ ...series, updatesIn })), readSwitches: async () => null } as unknown as HomeyClient & { readSeries: ReturnType<typeof vi.fn> };
+  const access = createHistoryAccess({ client: () => c, known: () => [], now: () => now });
+  await access.series(source(1), 'lastHour');
+  now = 4_000;
+  await access.series(source(1), 'lastHour');
+  expect(c.readSeries).toHaveBeenCalledTimes(1);
+  now = 6_000;
+  await access.series(source(1), 'lastHour');
+  expect(c.readSeries).toHaveBeenCalledTimes(2);
+  // a hub that says nothing, or something tiny, or far ahead: five minutes, five seconds, five minutes
+  for (const [said, kept] of [[null, 300_000], [0, 5_000], [6 * 3_600_000, 300_000], [Number.NaN, 300_000]] as const) {
+    updatesIn = said;
+    now += 1_000_000;
+    const start = now;
+    await access.series(source(2), 'last24Hours');
+    const calls = c.readSeries.mock.calls.length;
+    now = start + kept - 1;
+    await access.series(source(2), 'last24Hours');
+    expect(c.readSeries.mock.calls.length).toBe(calls);
+    now = start + kept;
+    await access.series(source(2), 'last24Hours');
+    expect(c.readSeries.mock.calls.length).toBe(calls + 1);
+  }
+});
+
 test('a failure is not kept, and without a connection there is nothing', async () => {
   let fail = true;
   const c = { listHistory: async () => [], readSeries: vi.fn(async () => { if (fail) throw new Error('x'); return series; }), readSwitches: async () => null } as unknown as HomeyClient;
@@ -61,6 +89,22 @@ test('a failure is not kept, and without a connection there is nothing', async (
   const none = createHistoryAccess({ client: () => null, known: () => [], now: () => 0 });
   expect(await none.series(source(1), 'today')).toBeNull();
   expect(await none.switches(source(1))).toBeNull();
+});
+
+test('without a connection the list of logs is not known, rather than empty; who waits for the hub hears when it is back', async () => {
+  let current: HomeyClient | null = null;
+  const one = client();
+  const access = createHistoryAccess({ client: () => current, known: () => [], now: () => 0 });
+  expect(await access.listed()).toBeNull();
+  current = one.c;
+  expect(await access.listed()).toEqual([source(1), source(2)]);
+  const heard = vi.fn();
+  const stop = access.onBack(heard);
+  access.back();
+  expect(heard).toHaveBeenCalledTimes(1);
+  stop();
+  access.back();
+  expect(heard).toHaveBeenCalledTimes(1);
 });
 
 test('the list of logs is read again after five minutes, so what is recorded later shows up', async () => {

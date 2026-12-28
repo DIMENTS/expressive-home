@@ -66,3 +66,17 @@ test('English is a language of its own', () => {
   expect(english('hero.timeLeft', { duration: '2 days and 4 hours' })).toBe('About 2 days and 4 hours left');
   expect(english('settings.disconnectHelp')).toBe('Removes the key from this browser. Your theme and layout are kept.');
 });
+
+test('flexible layout keys exist in both languages with matching placeholders', () => {
+  const english = createTranslate('en');
+  expect(t('board.menu.layout')).toBe('Indeling…');
+  expect(english('board.menu.layout')).toBe('Layout…');
+  expect(t('edit.section.movedFlow', { name: 'Woonkamer', index: 2, count: 4 })).toContain('Woonkamer');
+  expect(english('edit.section.movedFlow', { name: 'Living room', index: 2, count: 4 })).toContain('Living room');
+  expect(t('edit.tile.resizeLabel', { name: 'Lamp', cols: 2, rows: 1 })).toContain('2');
+  expect(english('edit.tile.resizeLabel', { name: 'Lamp', cols: 2, rows: 1 })).toContain('2');
+  expect(t('edit.tile.resized', { name: 'Lamp', cols: 2, rows: 2 })).toContain('Lamp');
+  expect(english('edit.tile.resized', { name: 'Lamp', cols: 2, rows: 2 })).toContain('Lamp');
+  expect(t('panel.emptyTitle')).toBeTruthy();
+  expect(english('panel.emptyTitle')).toBeTruthy();
+});

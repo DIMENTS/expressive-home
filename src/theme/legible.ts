@@ -124,6 +124,9 @@ export const TEXT_PAIRS: readonly Pair[] = Object.freeze([
   { id: 'tile-icon-on', fg: '--tile-icon-on-fg', stack: ['--tile-icon-on-bg', ...tileOn], min: 3 },
   { id: 'tile-on-slider', fg: '--tile-on-slider-fill', stack: tileOn, min: 3 },
   { id: 'tile-alert', fg: '--tile-alert-fg', stack: ['--tile-alert-bg', ...section], min: 4.5 },
+  { id: 'tile-warn', fg: '--tile-warn-fg', stack: ['--tile-warn-bg', ...section], min: 4.5 },
+  { id: 'tile-icon-warn', fg: '--tile-icon-warn-fg', stack: ['--tile-icon-warn-bg', '--tile-warn-bg', ...section], min: 3 },
+  { id: 'tile-cell-warn', fg: '--tile-cell-warn-fg', stack: ['--tile-cell-warn-bg', ...tile], min: 4.5 },
   { id: 'flow', fg: '--flow-fg', stack: ['--flow-bg', ...section], min: 4.5 },
   { id: 'sheet', fg: '--sheet-fg', stack: ['--sheet-bg'], min: 4.5 },
   { id: 'button', fg: '--button-filled-fg', stack: ['--button-filled-bg', '--sheet-bg'], min: 4.5 },
@@ -136,6 +139,12 @@ export const TEXT_PAIRS: readonly Pair[] = Object.freeze([
   { id: 'chart-band', fg: '--chart-band-on', stack: ['--chart-band-track', '--sheet-row-bg', '--sheet-bg'], current: '--sheet-fg', min: 3 },
   { id: 'tile-trend', fg: '--tile-fg', stack: ['--chart-tile-area', ...tile], current: '--tile-fg', min: 4.5 },
   { id: 'tile-trend-state', fg: '--tile-state-fg', stack: ['--chart-tile-area', ...tile], current: '--tile-fg', min: 4.5 },
+  { id: 'mood', fg: '--widget-mood-pill-fg', stack: ['--widget-mood-pill-bg', ...tile], min: 4.5 },
+  { id: 'mood-done', fg: '--widget-mood-done-fg', stack: ['--widget-mood-done-bg', ...tile], min: 4.5 },
+  { id: 'person', fg: '--widget-person-fg', stack: ['--widget-person-bg', ...tile], min: 4.5 },
+  { id: 'timeline-time', fg: '--widget-timeline-time-fg', stack: tile, min: 4.5 },
+  { id: 'chart-line-3', fg: '--chart-line-3', stack: ['--sheet-row-bg', '--sheet-bg'], min: 3 },
+  { id: 'chart-line-4', fg: '--chart-line-4', stack: ['--sheet-row-bg', '--sheet-bg'], min: 3 },
 ]);
 
 export interface Legibility { id: string; ratio: number; ok: boolean }
@@ -187,6 +196,18 @@ export function dangerStandsOut(tokens: Record<string, string>): boolean {
   const alert = groundsOf(tokens, ['--tile-alert-bg', '--section-bg', '--page-bg']);
   if (!plain || !alert) return false;
   return plain.every((a) => alert.every((b) => distance(a, b) >= DANGER_DISTANCE));
+}
+
+/**
+ * Whether a tile with attention looks different from a plain tile and from an alarm: attention must read as more than
+ * nothing, and as less than danger.
+ */
+export function warnStandsOut(tokens: Record<string, string>): boolean {
+  const plain = groundsOf(tokens, ['--tile-bg', '--section-bg', '--page-bg']);
+  const warn = groundsOf(tokens, ['--tile-warn-bg', '--section-bg', '--page-bg']);
+  const alert = groundsOf(tokens, ['--tile-alert-bg', '--section-bg', '--page-bg']);
+  if (!plain || !warn || !alert) return false;
+  return warn.every((a) => [...plain, ...alert].every((b) => distance(a, b) >= DANGER_DISTANCE));
 }
 
 const BLACK: Rgba = { r: 17 / 255, g: 17 / 255, b: 17 / 255, a: 1 };

@@ -1,7 +1,7 @@
 {
   "name": "expressive-home",
   "private": true,
-  "version": "1.7.1",
+  "version": "1.8.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,6 +15,7 @@
     "fixture": "node tools/anonymize.mjs local/momentopname.raw.json src/mock/fixtures/camper.raw.json",
     "smoke": "npm run build && playwright test",
     "smoke:homey": "npm run homey-app && playwright test -c playwright.homey.config.ts",
+    "smoke:cameras": "npm run build && npm run homey-app && playwright test -c playwright.cameras.config.ts",
     "app-store": "node tools/app-store.mjs",
     "store-images": "node tools/store-images.mjs",
     "readme-images": "node tools/readme-images.mjs",

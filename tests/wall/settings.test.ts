@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest';
+import { offAtNight } from '../../src/wall/screen';
 import { defaultWall, emptyWallHub, normalizeWall, wallHubOf, withWallHub, type WallSettings } from '../../src/wall/settings';
 
 const hub = (n: number): string => String(n).padStart(24, 'a');
 const full = (): WallSettings => ({
   on: true, after: 5, night: { on: false, from: '21:00', to: '06:45' }, lowBattery: false,
   hubs: { [hub(1)]: { inside: { deviceId: 'd1', capabilityId: 'measure_temperature' }, outside: null, tanks: { tank1: 'low', tank2: 'high' } } },
-  screen: { rest: 50, night: 'dim' },
+  screen: { rest: 50, night: 'dim', off: true, motion: true, offTried: { at: 1_796_000_000_000, ok: true } }, kiosk: true,
 });
+const SCREEN = { rest: 'none', night: 'none', off: false, motion: false, offTried: null };
 
 test('a device is no wall tablet until it is made one', () => {
-  expect(defaultWall()).toEqual({ on: false, after: 2, night: { on: true, from: '22:30', to: '07:30' }, lowBattery: true, hubs: {}, screen: { rest: 'none', night: 'none' } });
+  expect(defaultWall()).toEqual({ on: false, after: 2, night: { on: true, from: '22:30', to: '07:30' }, lowBattery: true, hubs: {}, screen: SCREEN, kiosk: false });
   expect(normalizeWall(undefined)).toEqual(defaultWall());
   expect(normalizeWall('x')).toEqual(defaultWall());
   expect(normalizeWall([])).toEqual(defaultWall());
@@ -27,6 +29,8 @@ test.each([
   ['the battery', { lowBattery: null }, { lowBattery: true }],
   ['night', { night: 7 }, { night: defaultWall().night }],
   ['the hubs', { hubs: [] }, { hubs: {} }],
+  ['kiosk mode', { kiosk: 'ja' }, { kiosk: false }],
+  ['kiosk mode as a number', { kiosk: 1 }, { kiosk: false }],
 ])('a wrong value is the default, the others stay: %s', (_name, wrong, expected) => {
   expect(normalizeWall({ ...full(), ...wrong })).toEqual({ ...full(), ...expected });
 });
@@ -80,10 +84,50 @@ test('every hub has its own choices; the one that changed goes last and the olde
 });
 
 test('the screen of a tablet with Fully Kiosk: not dimmed until chosen', () => {
-  expect(defaultWall().screen).toEqual({ rest: 'none', night: 'none' });
-  expect(normalizeWall({ screen: { rest: 10, night: 'dim' } }).screen).toEqual({ rest: 10, night: 'dim' });
-  // a screen that goes off is not there this time
-  expect(normalizeWall({ screen: { rest: 33, night: 'off' } }).screen).toEqual({ rest: 'none', night: 'none' });
+  expect(defaultWall().screen).toEqual(SCREEN);
+  expect(normalizeWall({ screen: { rest: 10, night: 'dim' } }).screen).toEqual({ ...SCREEN, rest: 10, night: 'dim' });
+  // off is kept beside the night, not as a night of its own
+  expect(normalizeWall({ screen: { rest: 33, night: 'off' } }).screen).toEqual(SCREEN);
   // kept from before there was a screen
-  expect(normalizeWall({ on: true }).screen).toEqual({ rest: 'none', night: 'none' });
+  expect(normalizeWall({ on: true }).screen).toEqual(SCREEN);
+});
+
+test('the screen off at night counts only beside very dim, and only once a trial on this device worked', () => {
+  const tried = { at: 1_796_000_000_000, ok: true };
+  const off = normalizeWall({ screen: { rest: 25, night: 'dim', off: true, offTried: tried } }).screen;
+  expect(off).toEqual({ rest: 25, night: 'dim', off: true, motion: false, offTried: tried });
+  expect(offAtNight(off)).toBe(true);
+  // without a trial, or with one that did not work, it is very dim
+  expect(offAtNight({ ...off, offTried: null })).toBe(false);
+  expect(offAtNight({ ...off, offTried: { ...tried, ok: false } })).toBe(false);
+  expect(offAtNight({ ...off, off: false })).toBe(false);
+  // off without very dim beside it is not off; the trial stays, whatever is chosen
+  expect(normalizeWall({ screen: { night: 'none', off: true, offTried: tried } }).screen).toEqual({ ...SCREEN, offTried: tried });
+  // a page that knows nothing of off reads very dim
+  const { rest, night } = full().screen;
+  expect(normalizeWall({ screen: { rest, night } }).screen.night).toBe('dim');
+});
+
+test.each([
+  ['off', { off: 'ja' }, { off: false }],
+  ['motion', { motion: 1 }, { motion: false }],
+  ['the trial', { offTried: 'ok' }, { offTried: null }],
+  ['the trial as a list', { offTried: [1, true] }, { offTried: null }],
+  ['the time of the trial as text', { offTried: { at: '1796000000000', ok: true } }, { offTried: null }],
+  ['the time of the trial before all time', { offTried: { at: -1, ok: true } }, { offTried: null }],
+  ['the time of the trial in parts', { offTried: { at: 1.5, ok: true } }, { offTried: null }],
+  ['the time of the trial without end', { offTried: { at: Number.POSITIVE_INFINITY, ok: true } }, { offTried: null }],
+  ['whether the trial worked', { offTried: { at: 1_796_000_000_000, ok: 'ja' } }, { offTried: null }],
+])('a wrong value of the screen is the default, the others stay: %s', (_name, wrong, expected) => {
+  expect(normalizeWall({ ...full(), screen: { ...full().screen, ...wrong } }).screen).toEqual({ ...full().screen, ...expected });
+});
+
+test('what more comes along with a trial is left out', () => {
+  expect(normalizeWall({ screen: { offTried: { at: 5, ok: false, by: 'x' } } }).screen.offTried).toEqual({ at: 5, ok: false });
+});
+
+test('kiosk mode is off until it is chosen, also for what was kept before there was one', () => {
+  expect(defaultWall().kiosk).toBe(false);
+  expect(normalizeWall({ kiosk: true }).kiosk).toBe(true);
+  expect(normalizeWall({ on: true, after: 5 }).kiosk).toBe(false);
 });

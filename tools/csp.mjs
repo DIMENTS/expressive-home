@@ -21,7 +21,7 @@ export function contentSecurityPolicy(mode) {
     "script-src 'self'",
     dev ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'",
     "font-src 'self'",
-    "img-src 'self' data:",
+    mode === 'homey' ? "img-src 'self' data:" : "img-src 'self' data: blob:",
     `connect-src ${["'self'", ...(mode === 'homey' ? [] : HUB), ...(dev ? [`ws://localhost:${DEV_PORT}`] : [])].join(' ')}`,
     ...(mode === 'homey' ? [] : [`frame-src 'self' ${APP_WIDGET_PAGES}`]),
     "object-src 'none'",

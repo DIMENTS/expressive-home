@@ -10,9 +10,10 @@ async function hand<T = unknown>(action: string, body: unknown = {}): Promise<T>
 }
 
 /** A browser of its own, as another device has; collects what must never happen. */
-async function device(browser: Browser, path = '/', viewport = { width: 1440, height: 900 }) {
+async function device(browser: Browser, path = '/', viewport = { width: 1440, height: 900 }, init?: () => void) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
+  if (init) await page.addInitScript(init);
   const problems: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
   page.on('pageerror', (error) => problems.push(error.message));
@@ -140,6 +141,46 @@ test('too many wrong codes: the scanned one is kept to try again', async ({ brow
   // nothing sticks out on a phone
   expect(await d.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await d.context.close();
+});
+
+test('a smart display without a keyboard: the code is tapped on the page itself, with real touches', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1024, height: 600 }, screen: { width: 1024, height: 600 }, hasTouch: true });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  await page.goto('/');
+  const field = page.getByRole('textbox', { name: 'Code' });
+  const digits = page.getByRole('group', { name: 'Cijfers' });
+  await expect(page.getByRole('listitem')).toHaveCount(3);
+  await expect(digits).toHaveCount(0);
+  await field.tap();
+  await expect(digits).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+  // the keyboard of the device was told to stay away before the field got the focus, and the field keeps the focus
+  await expect(field).toHaveAttribute('inputmode', 'none');
+  // everything is in sight at once, and every key is large enough for a finger
+  expect(await page.evaluate(() => [document.documentElement.scrollHeight - window.innerHeight, document.documentElement.scrollWidth - window.innerWidth])).toEqual([0, 0]);
+  for (const key of await digits.getByRole('button').all()) {
+    const box = (await key.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48);
+  }
+  const tap = async (code: string) => { for (const one of code) await digits.getByRole('button', { name: one, exact: true }).tap(); };
+  const { code } = await hand<{ code: string }>('code', { role: 'use' });
+  // a wrong one first; the next digit begins anew
+  await tap(code === '999999' ? '888888' : '999999');
+  await expect(field).toBeFocused();
+  await page.getByRole('button', { name: 'Koppelen' }).tap();
+  await expect(page.getByText('Deze code klopt niet of is verlopen.')).toBeVisible();
+  await tap('12');
+  await expect(field).toHaveValue('12');
+  await digits.getByRole('button', { name: 'Laatste cijfer wissen' }).tap();
+  await digits.getByRole('button', { name: 'Laatste cijfer wissen' }).tap();
+  await tap(code);
+  await expect(field).toHaveValue(code);
+  await page.getByRole('button', { name: 'Koppelen' }).tap();
+  await expect(page.getByText('Lokaal verbonden')).toBeVisible();
+  expect(problems).toEqual([]);
+  await context.close();
 });
 
 test('the right of a device changes while its page is open', async ({ browser }) => {
@@ -377,6 +418,7 @@ test('the settings in the Homey app take a key, and keep the focus where it is',
     window.flowKey = 'none';
     window.answer = 'no-right';
     window.devices = [{ id: 'a1', name: '<b>Tablet</b>', role: 'use', lastSeen: '2026-11-23T10:00:00.000Z' }];
+    window.hasCameras = true;
     addEventListener('load', () => {
       for (const element of document.querySelectorAll('[data-i18n]')) element.textContent = texts[element.dataset.i18n.replace('settings.', '')];
       onHomeyReady({
@@ -384,7 +426,7 @@ test('the settings in the Homey app take a key, and keep the focus where it is',
         ready() {}, alert() {}, confirm: (text, icon, done) => { window.question = text; done(null, true); },
         api(method, path, body, done) {
           window.asked.push([method, path, body]);
-          if (path === '/state') done(null, { running: true, connected: true, address: 'http://192.168.1.20:8790', devices: window.devices, flowKey: window.flowKey, buttons: [], codes: { scan: { open: null, used: null }, here: { open: null, used: null } } });
+          if (path === '/state') done(null, { running: true, connected: true, address: 'http://192.168.1.20:8790', devices: window.devices, hasCameras: window.hasCameras, flowKey: window.flowKey, buttons: [], codes: { scan: { open: null, used: null }, here: { open: null, used: null } } });
           else if (path === '/code') done(null, { code: '123456', role: 'edit', serial: 'x', expiresAt: Date.now() + 600000, address: null, link: null, qr: null });
           else if (path === '/flow-key' && method === 'POST') { if (window.answer === 'works') window.flowKey = 'works'; done(null, { result: window.answer }); }
           else if (path === '/flow-key') { window.flowKey = 'none'; done(null, true); }
@@ -395,11 +437,19 @@ test('the settings in the Homey app take a key, and keep the focus where it is',
   // Homey styles its buttons; what is hidden stays hidden
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => { const style = document.createElement('style'); style.textContent = '[class^="homey-button"] { display: block; }'; document.head.append(style); }));
   await page.goto('/settings-page');
-  // a name is text, never markup
-  await expect(page.locator('.device')).toContainText('<b>Tablet</b>');
+  // a name is text, never markup: in the field to rename it, and in the labels
+  await expect(page.locator('.device input[type="text"]')).toHaveValue('<b>Tablet</b>');
+  await expect(page.locator('.device b')).toHaveCount(0);
+  // a device paired before cameras came may view them, until the owner says otherwise
+  await expect(page.getByRole('checkbox', { name: 'Mag <b>Tablet</b> camera’s bekijken?' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Ontkoppelen' })).toHaveAttribute('aria-label', /<b>Tablet<\/b>/);
   // the list is only drawn anew when something changed: the focus stays where it is
   await page.getByRole('button', { name: 'Ontkoppelen' }).focus();
   await page.waitForTimeout(3500);
+  await expect(page.getByRole('button', { name: 'Ontkoppelen' })).toBeFocused();
+  // on a hub without cameras the right to view them is not asked
+  await page.evaluate(() => { (window as unknown as { hasCameras: boolean }).hasCameras = false; });
+  await expect(page.getByRole('checkbox', { name: 'Mag <b>Tablet</b> camera’s bekijken?' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Ontkoppelen' })).toBeFocused();
   // nothing is made while nobody asks for it
   expect(await page.evaluate(() => (window as unknown as { asked: unknown[] }).asked.some((a) => (a as string[])[1] === '/code'))).toBe(false);
@@ -532,6 +582,128 @@ test('a flow on the hub makes it night on the wall tablet and ends it; an alarm 
   await laptop.context.close();
 });
 
+type Choice = { id: string; name: string; description?: string };
+/** A card of the wall tablets, as a flow runs it. */
+const card = (name: string, action: unknown) => hand<{ ok: boolean; why?: string }>('wall', { name, action });
+const boardOf = (page: Page) => page.evaluate(() => (document.querySelector('mh-app')!.shadowRoot!.querySelector('mh-dashboard') as unknown as { boardName: string }).boardName);
+
+test('the cards of the wall tablets: a dashboard, a wake and a message reach the right tablet, also all three in a row', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const tablet = await device(browser, '/', { width: 1280, height: 800 });
+  await pair(tablet.page, 'use', 'Tablet in de hal');
+  await wallTablet(tablet.page);
+  const laptop = await device(browser);
+  await pair(laptop.page, 'edit', 'Laptop');
+  const { tablets, boards } = await hand<{ tablets: Choice[]; boards: Choice[] }>('wall-choices');
+  // the stand-in for Homey speaks English
+  expect(tablets.map((choice) => choice.name)).toEqual(['All wall tablets', 'Tablet in de hal (wall tablet)', 'Laptop']);
+  // a device without a rest screen is no wall tablet
+  expect(await card('Laptop', { do: 'wake' })).toEqual({ ok: false, why: 'not-wall' });
+  await silence(tablet.page);
+  await expect(rest(tablet.page)).toHaveCount(1);
+  expect(await card('Tablet in de hal', { do: 'wake' })).toEqual({ ok: true });
+  await expect(rest(tablet.page)).toHaveCount(0);
+  const room = boards.find((choice) => choice.description !== undefined)!;
+  await silence(tablet.page);
+  expect(await card('Tablet in de hal', { do: 'show', board: room.id })).toEqual({ ok: true });
+  await expect(rest(tablet.page)).toHaveCount(0);
+  await expect(tablet.page.getByRole('heading', { name: room.name, level: 2 })).toBeVisible();
+  expect(await card('Tablet in de hal', { do: 'show', board: 'gone' })).toEqual({ ok: false, why: 'unknown-board' });
+  // the doorbell: all three at once, as a flow runs them one after the other
+  await silence(tablet.page);
+  for (const action of [{ do: 'wake' }, { do: 'show', board: boards[0]!.id }, { do: 'message', text: 'Er staat iemand aan de voordeur.', for: 30 }]) {
+    expect(await card('all', action)).toEqual({ ok: true });
+  }
+  await expect(rest(tablet.page)).toHaveCount(0);
+  await expect(tablet.page.getByRole('button', { name: /^Terug naar / })).toHaveCount(0);
+  // the first dashboard of the house, in the language of the page
+  await expect.poll(() => boardOf(tablet.page)).toBe('Overzicht');
+  await expect(tablet.page.getByText('Er staat iemand aan de voordeur.')).toBeVisible();
+  await expect(tablet.page.getByText('Bericht van een flow')).toBeVisible();
+  await expect(laptop.page.getByText('Er staat iemand aan de voordeur.')).toHaveCount(0);
+  await tablet.page.getByRole('button', { name: 'Oké' }).click();
+  await expect(tablet.page.getByText('Er staat iemand aan de voordeur.')).toHaveCount(0);
+  expect([tablet.problems, await tablet.violations(), laptop.problems, await laptop.violations()]).toEqual([[], [], [], []]);
+  await tablet.context.close();
+  await laptop.context.close();
+});
+
+/** Fully Kiosk with its JavaScript interface, as it is in every frame of the page: it can dim and switch the screen. */
+function switchingFully(): void {
+  const state = { calls: [] as string[], on: true, level: 200, bound: {} as Record<string, string> };
+  (window as unknown as { fakeFully: typeof state }).fakeFully = state;
+  (window as unknown as { fully: unknown }).fully = {
+    getScreenBrightness: () => state.level,
+    setScreenBrightness: (level: number) => { state.level = level; },
+    getScreenOn: () => state.on,
+    turnScreenOff: (keepAlive: boolean) => { state.calls.push(`off ${keepAlive}`); state.on = false; },
+    turnScreenOn: () => { state.calls.push('on'); state.on = true; },
+    bind: (event: string, code: string) => { state.bound[event] = code; },
+  };
+}
+const switched = (page: Page) => page.evaluate(() => (window as unknown as { fakeFully: { calls: string[] } }).fakeFully.calls);
+/** The power button of the tablet: the screen comes on, and Fully runs in the page what was bound to it. */
+async function powerButton(page: Page): Promise<void> {
+  const code = await page.evaluate(() => {
+    const fake = (window as unknown as { fakeFully: { on: boolean; bound: Record<string, string> } }).fakeFully;
+    fake.on = true;
+    return fake.bound['screenOn'] ?? '';
+  });
+  expect(code).not.toBe('');
+  // as Fully does it: past the rules of the page
+  await page.evaluate(code);
+}
+
+test('with Fully on a wall tablet: a trial of the screen off, then off at night; on for an alarm, the power button and a flow', async ({ browser }) => {
+  test.setTimeout(240_000);
+  const d = await device(browser, '/', { width: 1280, height: 800 }, switchingFully);
+  await pair(d.page, 'use', 'Tablet in de hal');
+  await wallTablet(d.page);
+  await d.page.getByRole('button', { name: 'Instellingen', exact: true }).click();
+  await d.page.getByRole('button', { name: 'Instellen', exact: true }).click();
+  const panel = d.page.locator('mh-wall-panel');
+  await expect(panel.getByText('In flows heet deze tablet')).toBeVisible();
+  await expect(panel.getByText('Tablet in de hal')).toBeVisible();
+  const off = panel.getByRole('radio', { name: 'Uit' });
+  await expect(off).toHaveAttribute('aria-disabled', 'true');
+  await expect(panel.getByText('Komt het niet terug, druk dan op de aan-knop van de tablet')).toBeVisible();
+  expect(await switched(d.page)).toEqual([]);
+  // the trial: off at once, and woken by the app on the hub after a minute and a half
+  await panel.getByRole('button', { name: 'Probeer het uitzetten' }).click();
+  await expect.poll(() => switched(d.page)).toEqual(['off true']);
+  await expect.poll(() => switched(d.page), { timeout: 110_000, intervals: [2000] }).toEqual(['off true', 'on']);
+  // it counts once the screen is seen to be on a moment later; the rest screen waits meanwhile
+  await expect(panel.getByText(/Werkt op deze tablet · \d+ [a-z]+/)).toBeVisible({ timeout: 10_000 });
+  await off.click();
+  await expect(off).toHaveAttribute('aria-checked', 'true');
+  await expect(panel.getByText('Uit: aanraken maakt het scherm niet wakker.')).toBeVisible();
+  await d.page.keyboard.press('Escape');
+  await expect(d.page.getByRole('dialog', { name: 'Wandtablet' })).toBeHidden();
+  // the night, and nobody there: off
+  await hand('night', { on: true });
+  await silence(d.page);
+  await expect(rest(d.page).locator('.screen.night')).toBeVisible();
+  await expect.poll(() => switched(d.page)).toEqual(['off true', 'on', 'off true']);
+  // an alarm switches it on, and when it is over off again
+  const alarm = (value: boolean) => hand('report', { deviceId: 'device-22', capabilityId: 'alarm_generic', value });
+  await alarm(true);
+  await expect.poll(() => switched(d.page)).toEqual(['off true', 'on', 'off true', 'on']);
+  await alarm(false);
+  await expect.poll(() => switched(d.page)).toEqual(['off true', 'on', 'off true', 'on', 'off true']);
+  // the power button: the night picture for half a minute, then off again
+  await powerButton(d.page);
+  await expect(rest(d.page).locator('.screen.night')).toBeVisible();
+  await d.page.waitForTimeout(5000);
+  expect(await switched(d.page)).toEqual(['off true', 'on', 'off true', 'on', 'off true']);
+  await expect.poll(() => switched(d.page), { timeout: 45_000, intervals: [2000] }).toEqual(['off true', 'on', 'off true', 'on', 'off true', 'off true']);
+  // a flow wakes it
+  expect(await card('Tablet in de hal', { do: 'wake' })).toEqual({ ok: true });
+  await expect.poll(() => switched(d.page)).toEqual(['off true', 'on', 'off true', 'on', 'off true', 'off true', 'on']);
+  await expect(rest(d.page)).toHaveCount(0);
+  expect([d.problems, await d.violations()]).toEqual([[], []]);
+  await d.context.close();
+});
+
 test('a wall tablet with another version of the app on the hub loads it when nobody is there, and rests again', async ({ browser }) => {
   const [tablet, other] = [await device(browser), await device(browser)];
   for (const { page } of [tablet, other]) {
@@ -641,9 +813,9 @@ test('the theme gallery is a link on the hub too, with its address to type over;
   await pair(laptop.page, 'edit', 'Laptop');
   await laptop.page.getByRole('button', { name: 'Thema', exact: true }).click();
   await laptop.page.getByRole('button', { name: 'Thema van een ander' }).click();
-  await expect(laptop.page.getByText('github.com/DIMENTS/expressive-home-themes')).toBeVisible();
+  await expect(laptop.page.getByText('diments.github.io/expressive-home-themes')).toBeVisible();
   const open = laptop.page.getByRole('link', { name: /^Galerij openen/ });
-  await expect(open).toHaveAttribute('href', 'https://github.com/DIMENTS/expressive-home-themes');
+  await expect(open).toHaveAttribute('href', 'https://diments.github.io/expressive-home-themes/');
   await expect(open).toHaveAttribute('target', '_blank');
   const box = (await open.boundingBox())!;
   expect([box.width >= 48, box.height >= 48]).toEqual([true, true]);
@@ -683,4 +855,41 @@ test('a theme taken in on one device is someone else\'s on every device: only a 
     expect(await one.violations()).toEqual([]);
     await one.context.close();
   }
+});
+
+test('the widgets of the hub itself, through the app: a mood is set, a variable changed, who is home and the timeline read', async ({ browser }) => {
+  const d = await device(browser);
+  await pair(d.page, 'edit', 'Laptop');
+  await d.page.evaluate(() => {
+    type Block = { type: string; section: { id: string } };
+    const { controller } = document.querySelector('mh-app') as unknown as { controller: { getState(): { boardId: string; board: { left: Block[]; right: Block[] } }; edit(change: unknown): void; setEditing(on: boolean): void } };
+    const { board, boardId } = controller.getState();
+    const first = [...board.left, ...board.right].find((block) => block.type === 'section')!;
+    const widgets = [
+      { id: 'mood', size: 'wide', widget: 'mood', settings: { zone: 'zone-6' } },
+      { id: 'logic', size: 'single', widget: 'logic', settings: { variables: 'var-pump', adjust: true } },
+      { id: 'people', size: 'wide', widget: 'people', settings: {} },
+      { id: 'timeline', size: 'single', widget: 'timeline', settings: {} },
+    ];
+    controller.setEditing(true);
+    controller.edit({ type: 'add-tiles', dashboardId: boardId, sectionId: first.section.id,
+      tiles: widgets.map(({ id, size, widget, settings }) => ({ id, size, label: null, icon: null, source: 'device', spec: { kind: 'widget', id, size, widget, settings } })) });
+    controller.setEditing(false);
+  });
+  await d.page.getByRole('button', { name: 'Mood Avond, Zone 6', exact: true }).click();
+  await expect(d.page.locator('mh-mood-face [role="status"]').filter({ hasText: 'Avond is gezet.' })).toHaveCount(1);
+  await expect.poll(() => hand('value', { deviceId: 'device-1', capabilityId: 'dim' })).toBe(0.4);
+  const pump = d.page.getByRole('switch', { name: 'Waterpomp' });
+  await expect(pump).toBeChecked();
+  await pump.click();
+  await expect(pump).not.toBeChecked();
+  await expect.poll(async () => (await hand<{ variables: Record<string, { value: unknown }> }>('widgets')).variables['var-pump']?.value).toBe(false);
+  await expect(d.page.locator('mh-people-face .unseen')).toHaveText('Wie is thuis: Robin thuis, Sam weg');
+  await d.page.locator('button:has(mh-timeline-face)').click();
+  await expect(d.page.locator('mh-timeline-panel')).toContainText('Walstroom aangesloten');
+  await d.page.keyboard.press('Escape');
+  await hand('report', { deviceId: 'device-1', capabilityId: 'dim', value: 0.1 });
+  expect(d.problems).toEqual([]);
+  expect(await d.violations()).toEqual([]);
+  await d.context.close();
 });

@@ -45,6 +45,7 @@ export class MhDeviceList extends LitElement {
     groups: { attribute: false },
     mode: { type: String },
     numericOnly: { type: Boolean },
+    rulesOnly: { type: Boolean },
     t: { attribute: false },
     openId: { state: true },
   };
@@ -53,6 +54,8 @@ export class MhDeviceList extends LitElement {
   declare mode: 'add' | 'choose';
   /** Only values that are a number: for the big number of the hero. */
   declare numericOnly: boolean;
+  /** Only values a condition can look at: a yes or no, a number or a choice that can be read. */
+  declare rulesOnly: boolean;
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
   declare openId: string | null;
@@ -62,6 +65,7 @@ export class MhDeviceList extends LitElement {
     this.groups = [];
     this.mode = 'add';
     this.numericOnly = false;
+    this.rulesOnly = false;
     this.t = dutch;
     this.openId = null;
   }
@@ -104,7 +108,7 @@ export class MhDeviceList extends LitElement {
   }
 
   private renderValues(device: DeviceRow) {
-    const values = this.mode === 'add' ? device.values : device.values.filter((value) => (this.numericOnly ? value.numeric : value.readable));
+    const values = this.mode === 'add' ? device.values : device.values.filter((value) => (this.numericOnly ? value.numeric : this.rulesOnly ? value.rule : value.readable));
     return html`<div class="values" id=${`values-${device.id}`}>
       ${this.mode === 'add' ? html`<p class="none">${this.t('add.values')}</p>` : nothing}
       ${values.length === 0 ? html`<p class="none">${this.t('picker.noNumber')}</p>` : values.map((value) => this.renderValue(device, value))}

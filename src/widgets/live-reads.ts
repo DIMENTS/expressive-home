@@ -5,8 +5,13 @@ export interface ReadState<T> {
   value: T | null;
   /** When it was last read, in ms; null before. */
   at: number | null;
-  /** Why the last asking failed: the key may not, the hub has none, or no answer; null when it worked. */
-  error: 'no-right' | 'none' | 'update' | 'failed' | null;
+  /** When the asking that gave the value began, in ms: what changed after that is not in it. */
+  asked?: number;
+  /**
+   * Why the last asking failed: the key may not, the hub has none, only to be seen at home, the app on the hub may not
+   * read it, the app is of before, or no answer; null when it worked.
+   */
+  error: 'no-right' | 'none' | 'home-only' | 'app-may-not' | 'update' | 'failed' | null;
 }
 
 export interface ReadSourceDeps<T> {
@@ -21,12 +26,30 @@ export interface ReadSourceDeps<T> {
   onVisible(fn: () => void): () => void;
   /** What a value is of, such as today, and when that is over: then the value is gone and the next one asked for. */
   period?: { keyOf(now: number): string; nextAt(now: number): number };
+  /** What may no longer be read is no longer shown either, not even dimmed. */
+  dropRefused?: boolean;
 }
 
 const statusOf = (error: unknown): number | null => {
   const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
   return typeof statusCode === 'number' ? statusCode : typeof status === 'number' ? status : null;
 };
+
+/** The word of a "no" that has one, as `{ error: 'no-key' }`. */
+const wordOf = (error: unknown): unknown => {
+  const { body } = (typeof error === 'object' && error !== null ? error : {}) as { body?: unknown };
+  return typeof body === 'object' && body !== null ? (body as { error?: unknown }).error : undefined;
+};
+
+/** Why an asking failed, by its status and the word with it. */
+function reasonOf(error: unknown): NonNullable<ReadState<unknown>['error']> {
+  const status = statusOf(error);
+  if (status === 401 || status === 403) return 'no-right';
+  if (status === 426) return 'update';
+  if (status !== 404) return 'failed';
+  const word = wordOf(error);
+  return word === 'home-only' ? 'home-only' : word === 'no-key' ? 'app-may-not' : 'none';
+}
 
 export function createReadSource<T>(deps: ReadSourceDeps<T>) {
   const listeners = new Set<(state: ReadState<T>) => void>();
@@ -70,18 +93,19 @@ export function createReadSource<T>(deps: ReadSourceDeps<T>) {
     }
     const mine = round;
     asking = true;
-    tried = deps.now();
+    const asked = deps.now();
+    tried = asked;
     try {
       const value = deps.parse(await deps.read());
       if (mine !== round) return;
-      state = { value, at: deps.now(), error: null };
+      state = { value, at: deps.now(), asked, error: null };
       key = of;
     } catch (error) {
       if (mine !== round) return;
-      const status = statusOf(error);
-      // 426: the app on the hub is of before what is asked
-      const gone = status === 404 || status === 426;
-      state = { ...state, error: status === 401 || status === 403 ? 'no-right' : status === 404 ? 'none' : status === 426 ? 'update' : 'failed', ...(gone ? { value: null } : {}) };
+      const reason = reasonOf(error);
+      // only no answer keeps what was known; a refusal does where that is not asked otherwise
+      const gone = reason !== 'failed' && (reason !== 'no-right' || deps.dropRefused === true);
+      state = { ...state, error: reason, ...(gone ? { value: null } : {}) };
     } finally {
       if (mine === round) asking = false;
     }

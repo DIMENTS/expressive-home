@@ -39,3 +39,16 @@ test('the example hub reads how many reports a second to simulate from the addre
   // never more than a hundred a second
   expect(simulationRate('?simulatie=5000')).toBe(100);
 });
+
+test('both example hubs can show the new widgets: the house with moods, the camper without, with the people of its own sensors', async () => {
+  const { createDemoMock } = await import('../../../src/ui/app/demo');
+  const { usersFrom } = await import('../../../src/widgets/people');
+  const house = createDemoMock('house', 'nl');
+  const camper = createDemoMock('camper', 'en');
+  await house.connect();
+  await camper.connect();
+  expect(Object.keys(await house.readMoods!() as object).length).toBeGreaterThan(0);
+  expect(house.readCalendar).toBeDefined();
+  expect(await camper.readMoods!()).toEqual({});
+  expect(usersFrom(await camper.readPeople!()).map((person) => person.name)).toEqual(['Robin', 'Sam']);
+});

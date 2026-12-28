@@ -164,6 +164,8 @@ export function energySentence(report: EnergyReport, period: EnergyPeriod, t: Tr
   if (totals.generated !== null) sentence += t('energy.saySun', { n: formatKwh(totals.generated, t) });
   const battery = batteryNet(totals);
   if (battery !== null) sentence += t('energy.sayBattery', { n: `${signOf(battery, '-')}${formatKwh(Math.abs(battery), t)}` });
+  if (totals.imported !== null) sentence += t('energy.sayImported', { n: formatKwh(totals.imported, t) });
+  if (totals.exported !== null) sentence += t('energy.sayExported', { n: formatKwh(totals.exported, t) });
   return sentence;
 }
 

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { t } from '../../src/i18n';
 import type { Device, Flow } from '../../src/homey/types';
+import { createSmartClock } from '../../src/smart/clock';
 import { createStore } from '../../src/state/store';
 import type { DashboardStatus, UiContext } from '../../src/ui/app/context';
 import { snapshot } from './build';
@@ -17,8 +18,9 @@ export function fakeContext(devices: Device[], status: Partial<DashboardStatus> 
   const state: DashboardStatus = { route: 'local', canControl: true, canStartFlows: true, demo: false, ...status };
   /** What a lock, a door or an alarm was told, per device. */
   const busy = new Map<string, NonNullable<ReturnType<UiContext['busy']>>>();
-  const ctx: UiContext = { store, t, actions, status: () => state, busy: (id) => busy.get(id) ?? null };
+  const smart = createSmartClock({ store, t: () => t });
+  const ctx: UiContext = { store, t, actions, status: () => state, busy: (id) => busy.get(id) ?? null, smart };
   const flush = () => { const f = pending; pending = null; f?.(); };
   flush();
-  return { ctx, store, actions, state, flush, busy };
+  return { ctx, store, actions, state, flush, busy, smart };
 }

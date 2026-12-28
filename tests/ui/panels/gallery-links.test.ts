@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from 'vitest';
 import '../../../src/ui/panels/theme-panel';
 import type { MhThemePanel, PanelLook } from '../../../src/ui/panels/theme-panel';
-import { GALLERY_URL, galleryForm } from '../../../src/app/links';
+import { GALLERY_REPO_URL, GALLERY_URL, galleryForm } from '../../../src/app/links';
 import type { DeviceLook } from '../../../src/theme/choose';
 import { BUILT_IN, type ThemeFile } from '../../../src/theme/look';
 import { rustigExpressive } from '../../../src/theme/rustig-expressive';
@@ -31,7 +31,7 @@ test('the form opens with the name and the code, each encoded', () => {
   expect(form.kind).toBe('filled');
   if (form.kind !== 'filled') return;
   const url = new URL(form.url);
-  expect(`${url.origin}${url.pathname}`).toBe(`${GALLERY_URL}/issues/new`);
+  expect(`${url.origin}${url.pathname}`).toBe(`${GALLERY_REPO_URL}/issues/new`);
   expect(url.searchParams.get('template')).toBe('theme.yml');
   expect(url.searchParams.get('name')).toBe('Avond & licht #1');
   expect(url.searchParams.get('code')).toBe(code);
@@ -52,11 +52,14 @@ test('a code of more than 6000 characters leaves the form with only the name, to
 // ----- Thema van een ander -----
 
 test('a theme of someone else ends with More themes: the address as text and a link that opens the gallery in a new tab', async () => {
+  // the website of the gallery; themes are sent in on GitHub, where it lives
+  expect(GALLERY_URL).toBe('https://diments.github.io/expressive-home-themes/');
+  expect(GALLERY_REPO_URL).toBe('https://github.com/DIMENTS/expressive-home-themes');
   const panel = await open();
   await show(panel, { kind: 'import' });
   const text = panel.shadowRoot!.textContent!;
   expect(text).toContain('Meer thema’s');
-  expect(text).toContain('github.com/DIMENTS/expressive-home-themes');
+  expect(panel.shadowRoot!.querySelector('.gallery .address')!.textContent).toBe('diments.github.io/expressive-home-themes');
   const [link] = links(panel);
   expect(link!.textContent).toContain('Galerij openen');
   expect(link!.textContent).toContain('opent in een nieuw tabblad');

@@ -91,9 +91,68 @@ test('a page that knows widgets but not the weather or the energy cannot drop th
   expect(tilesOn(newer.doc)).toEqual(['t-1']);
 });
 
-test('a page of this version says it knows the weather, the energy, the calendar, the new tiles of a house and the width on a phone', async () => {
+test('a page of this version says it knows the weather, the energy, the calendar, the six widgets after it, the new tiles of a house, the width on a phone, smart tiles, flexible layouts and cameras', async () => {
   const { KNOWN_KINDS } = await import('../../src/layout/keep-widgets');
-  expect(KNOWN_KINDS).toEqual(['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size']);
+  expect(KNOWN_KINDS).toEqual(['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'widget:mood', 'widget:logic', 'widget:care', 'widget:people', 'widget:timeline', 'widget:chart',
+    'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'house:camera', 'phone-size', 'smart', 'free-layout']);
+});
+
+test('a page that does not know moods, Logic, maintenance, who is home, the timeline or the chart cannot drop them; one that knows them can', () => {
+  const s = setup();
+  const six = ['mood', 'logic', 'care', 'people', 'timeline', 'chart'];
+  const widget = (name: string) => tileLayout({ kind: 'widget', id: `w-${name}`, size: 'wide', widget: name, settings: { ids: 'a,b' } });
+  const all = () => ({ [ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13'), ...six.map(widget)])])]) });
+  const none = () => ({ [ID]: hubLayout([overview(null), board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13')])])]) });
+  const before = ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size', 'smart'];
+  const now = [...before, ...six.map((name) => `widget:${name}`)];
+  s.shared.put(0, { layouts: all(), sectionSeeds: {}, knows: now });
+  // a page of the version with the smart tiles: it never showed these six, so it cannot have taken them away
+  const older = s.shared.put(1, { layouts: none(), sectionSeeds: {}, knows: before });
+  expect(tilesOn(older.doc)).toEqual(['t-1', ...six.map((name) => `w-${name}`)]);
+  expect(older.doc.layouts[ID]!.dashboards[1]!.sections![0]!.tiles[1]!.spec).toMatchObject({ widget: 'mood', settings: { ids: 'a,b' } });
+  // nothing changed, so the revision stays
+  expect(older.doc.revision).toBe(1);
+  // a page that knows only some of them may drop just those
+  const some = s.shared.put(1, { layouts: none(), sectionSeeds: {}, knows: [...before, 'widget:mood', 'widget:chart'] });
+  expect(some.ok).toBe(true);
+  expect(tilesOn(some.doc)).toEqual(['t-1', 'w-logic', 'w-care', 'w-people', 'w-timeline']);
+  const newer = s.shared.put(2, { layouts: none(), sectionSeeds: {}, knows: now });
+  expect(tilesOn(newer.doc)).toEqual(['t-1']);
+});
+
+test('a page that does not know conditions, an own tap and limits keeps them, also of a tile it moved; what it removed stays removed', () => {
+  const ref = (deviceId: string, capabilityId: string) => ({ deviceId, capabilityId });
+  const window = [{ value: ref('raam', 'alarm_contact'), is: true }];
+  const power = { measure_power: { warn: { above: 2000 } } };
+  const now = ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size', 'smart'];
+  const before = ['widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'phone-size'];
+  const names = { 'device-13': 'Meter', raam: 'Raam', 'raam/alarm_contact': 'Contact' };
+  const stored = { [ID]: hubLayout([overview(null), board('d-1', [
+    ownSection('own:a', [
+      sensorTile('t-1', 'device-13', 'measure_power', { show: window, tap: { do: 'rooms' }, limits: power }),
+      sensorTile('t-2', 'device-13', 'measure_power', { show: window, limits: power }),
+      sensorTile('t-3', 'device-13', 'measure_power', { show: window }),
+    ], { show: window }),
+    ownSection('own:b', []),
+  ])], { known: ['device-13', 'raam'], names }) };
+  const s = setup();
+  s.shared.put(0, { layouts: stored, sectionSeeds: {}, knows: now });
+  // an old wall tablet: it moved t-1, showed another value on t-2, removed t-3 and forgot the names of the condition
+  const old = { [ID]: hubLayout([overview(null), board('d-1', [
+    ownSection('own:a', [sensorTile('t-2', 'device-13', 'measure_temperature')]),
+    ownSection('own:b', [sensorTile('t-1', 'device-13', 'measure_power')]),
+  ])], { known: ['device-13', 'raam'], names: { 'device-13': 'Meter', raam: 'Raam' } }) };
+  const put = s.shared.put(1, { layouts: old, sectionSeeds: {}, knows: before });
+  const [a, b] = put.doc.layouts[ID]!.dashboards[1]!.sections!;
+  expect(a!.show).toEqual(window);
+  expect(a!.tiles).toEqual([sensorTile('t-2', 'device-13', 'measure_temperature', { show: window })]);
+  expect(b!.tiles).toEqual([sensorTile('t-1', 'device-13', 'measure_power', { show: window, tap: { do: 'rooms' }, limits: power })]);
+  expect(put.doc.layouts[ID]!.names).toEqual(names);
+  // the same again changes nothing
+  expect(s.shared.put(2, { layouts: old, sectionSeeds: {}, knows: before }).doc.revision).toBe(2);
+  // a page of now may take them away
+  const taken = s.shared.put(2, { layouts: old, sectionSeeds: {}, knows: now });
+  expect(JSON.stringify(taken.doc.layouts)).not.toMatch(/"show"|"tap"|"limits"/);
 });
 
 test('a page that does not know the new tiles of a house, or the calendar, cannot drop them; one that knows them can', () => {

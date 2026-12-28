@@ -45,7 +45,8 @@ test('the window of a sensor has its history over a day, a week, a month and a y
   }
   const box = (await chart.locator('.plot').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await expect(chart.locator('.tip')).toHaveText(/^\d\d:\d\d · .+°C$/);
+  // the made-up thermometer has a short gap from 03:00 to 03:30, which the middle of the day reads in the afternoon
+  await expect(chart.locator('.tip')).toHaveText(/^(\d\d:\d\d · .+°C|03:[0-2]\d · geen meting)$/);
   await page.mouse.move(box.x + box.width / 2, box.y - 200);
   await expect(chart.locator('.tip')).toHaveCount(0);
   const slider = chart.getByRole('slider', { name: 'Temperatuur' });

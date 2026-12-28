@@ -600,3 +600,21 @@ test('a key that is held while the window loses the focus is over', () => {
   window.dispatchEvent(new Event('blur'));
   expect(s.wall.shown).toBe('rest');
 });
+
+test('what stands on the rest screen to be touched, a message, takes its own touches: they do not wake', () => {
+  const s = setup();
+  s.wall.restNow();
+  const card = document.createElement('div');
+  card.setAttribute('data-rest-through', '');
+  const inside = document.createElement('span');
+  card.append(inside);
+  document.body.append(card);
+  for (const type of ['pointerdown', 'touchstart', 'pointerup', 'touchend', 'click']) expect([type, send(type, { pointerType: 'touch', ...touches(0) }, inside)]).toEqual([type, passed]);
+  vi.advanceTimersByTime(1000);
+  expect([s.wall.shown, s.wall.leaving]).toEqual(['rest', false]);
+  // a touch beside it wakes, and from then on everything is caught, on it too
+  expect(send('pointerdown', { pointerType: 'touch' })).toEqual(swallowed);
+  expect(send('click', {}, inside)).toEqual(swallowed);
+  vi.advanceTimersByTime(1000);
+  expect(s.wall.shown).toBe('none');
+});

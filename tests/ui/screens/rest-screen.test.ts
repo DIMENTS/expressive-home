@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from 'vitest';
 import '../../../src/ui/screens/rest-screen';
 import type { MhRestScreen } from '../../../src/ui/screens/rest-screen';
-import type { HeroSpec } from '../../../src/dashboard/types';
+import type { DeviceTileSpec, HeroSpec } from '../../../src/dashboard/types';
 import type { Device } from '../../../src/homey/types';
 import { createTranslate } from '../../../src/i18n';
 import { colorTokens } from '../../../src/theme/engine';
@@ -48,6 +48,29 @@ async function setup(props: Partial<MhRestScreen> = {}, devices = home()) {
   };
   return { ...fake, element, all, text, report };
 }
+
+test('a value past a limit of a tile is told, as soon as it is past', async () => {
+  const s = await setup();
+  const spec: DeviceTileSpec = { kind: 'sensor', id: 't-room', deviceId: 'room', size: 'single', capabilityId: 'measure_temperature', showCapabilityTitle: false, limits: { measure_temperature: { alarm: { above: 25 } } } };
+  s.smart.watch({ tiles: [{ spec, sectionId: 'own:a' }], sections: [] });
+  await settle(s.element);
+  expect(s.text('.pill')).toEqual([]);
+  await s.report('room', 'measure_temperature', 26);
+  expect(s.text('.pill')).toEqual(['Kamer · boven 25 °C']);
+  expect(s.all('.pill.alarm mh-icon').map((icon) => icon.getAttribute('name'))).toEqual(['error']);
+});
+
+test('with a maintenance widget in the house: one pill of attention by day, none at night', async () => {
+  const devices = [...home(), device({ id: 'door', name: 'Deur', caps: [cap('measure_battery', { units: '%', value: 9 })] })];
+  const care = { below: 20, unresponsive: true, skip: [] };
+  const s = await setup({ care }, devices);
+  expect(s.text('.pill.warn')).toEqual(['Onderhoud · 1 batterij bijna leeg']);
+  s.element.night = true;
+  await settle(s.element);
+  expect(s.text('.faint')).toEqual([]);
+  document.body.replaceChildren();
+  expect((await setup({}, devices)).text('.pill')).toEqual([]);
+});
 
 test('by day it shows the time, the day, the temperatures and the battery', async () => {
   const s = await setup();
@@ -190,12 +213,80 @@ test('a hero that comes later gets its colour too', async () => {
   expect(s.all('.hero')[0]!.style.getPropertyValue('--c-primary')).not.toBe('');
 });
 
+test('a message from a flow stands where attention is, outside of what is hidden, and takes its own touches', async () => {
+  const message = { text: 'Er staat iemand aan de voordeur.', at: NOW.getTime(), until: NOW.getTime() + 30_000 };
+  const s = await setup({ message });
+  await s.report('remote', 'alarm_battery', true);
+  const card = s.element.shadowRoot!.querySelector<HTMLElement & { look: string; message: unknown }>('mh-wall-message')!;
+  expect([card.look, card.message, card.hasAttribute('data-rest-through'), card.parentElement!.classList.contains('attention')]).toEqual(['rest', message, true, true]);
+  // what needs attention stays, after it
+  expect(s.text('.pill')).toEqual(['Zender · Batterij']);
+  // a screen reader reads it, and nothing else of the picture
+  expect(card.closest('[aria-hidden="true"]')).toBeNull();
+  for (const hidden of [...s.all('.top'), ...s.all('.pill'), ...s.all('.hero')]) expect(hidden.closest('[aria-hidden="true"]')).not.toBeNull();
+  expect(card.shadowRoot!.querySelector('[role="status"]')!.textContent).toContain('Er staat iemand aan de voordeur.');
+  // at night: under the clock, in the colours of the night
+  s.element.night = true;
+  await settle(s.element);
+  const night = s.element.shadowRoot!.querySelector<HTMLElement & { look: string }>('mh-wall-message')!;
+  expect([night.look, night.previousElementSibling!.className]).toEqual(['night', 'clock']);
+  for (const hidden of s.all('.clock')) expect(hidden.closest('[aria-hidden="true"]')).not.toBeNull();
+  // gone: nothing of it is seen, and what reads out the next one stays
+  const region = night.shadowRoot!.querySelector('[role="status"]');
+  s.element.message = null;
+  await settle(s.element);
+  const gone = s.element.shadowRoot!.querySelector<HTMLElement & { message: unknown }>('mh-wall-message')!;
+  expect([gone.message, gone.shadowRoot!.querySelector('.card'), gone.shadowRoot!.querySelector('[role="status"]')]).toEqual([null, null, region]);
+  expect([region!.textContent!.trim(), s.all('.attention.message')]).toEqual(['', []]);
+});
+
+test('a message that comes while it is there is read out: what reads it out is there before it comes, and not hidden', async () => {
+  const s = await setup();
+  const card = () => s.element.shadowRoot!.querySelector<HTMLElement & { message: unknown }>('mh-wall-message');
+  const status = () => card()?.shadowRoot?.querySelector('[role="status"]') ?? null;
+  const region = status();
+  expect(region).not.toBeNull();
+  expect([region!.textContent!.trim(), card()!.message, card()!.closest('[aria-hidden="true"]')]).toEqual(['', null, null]);
+  // nothing of it is seen yet
+  expect(card()!.shadowRoot!.querySelector('.card')).toBeNull();
+  expect(region!.closest('.unseen')).not.toBeNull();
+  s.element.message = { text: 'Er staat iemand aan de voordeur.', at: NOW.getTime(), until: null };
+  await settle(s.element);
+  // the same region, so it is read out
+  expect(status()).toBe(region);
+  expect([region!.isConnected, card()!.closest('[aria-hidden="true"]')]).toEqual([true, null]);
+  expect(region!.textContent).toContain('Er staat iemand aan de voordeur.');
+  // at night too
+  s.element.message = null;
+  s.element.night = true;
+  await settle(s.element);
+  const night = status();
+  expect([night?.textContent?.trim(), card()!.closest('[aria-hidden="true"]')]).toEqual(['', null]);
+  s.element.message = { text: 'Het tuinhek staat nog open.', at: NOW.getTime(), until: null };
+  await settle(s.element);
+  expect(status()).toBe(night);
+  expect(night!.textContent).toContain('Het tuinhek staat nog open.');
+});
+
 test('for a screen reader and the keyboard it is one button', async () => {
   const s = await setup();
   const buttons = s.all('button');
   expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rustbeeld. Tik om het dashboard te openen.']);
-  expect(s.all('.picture')[0]!.getAttribute('aria-hidden')).toBe('true');
-  expect(s.element.shadowRoot!.querySelectorAll('[aria-live], [role="status"], [role="alert"]')).toHaveLength(0);
+  // of the picture a screen reader finds only where a message will be read out, and that is empty; by day and at night
+  await s.report('remote', 'alarm_battery', true);
+  await s.report('leak', 'alarm_water', true);
+  for (const night of [false, true]) {
+    s.element.night = night;
+    await settle(s.element);
+    expect(s.all('.pill, .faint').length).toBeGreaterThan(0);
+    const found = s.all('.picture *').filter((e) => e.localName !== 'mh-wall-message' && !e.querySelector('mh-wall-message') && !e.closest('[aria-hidden="true"]'));
+    expect([night, found]).toEqual([night, []]);
+    expect(s.element.shadowRoot!.querySelectorAll('[aria-live], [role="status"], [role="alert"]')).toHaveLength(0);
+    const regions = [...s.element.shadowRoot!.querySelectorAll('mh-wall-message')].map((card) => card.shadowRoot!.querySelector('[role="status"]')!.textContent!.trim());
+    expect(regions).toEqual(['']);
+  }
+  s.element.night = false;
+  await settle(s.element);
   s.element.focus();
   expect(s.element.shadowRoot!.activeElement).toBe(buttons[0]);
 });

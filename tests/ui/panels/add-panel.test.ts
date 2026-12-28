@@ -156,10 +156,35 @@ test('widgets have their own list; the plus adds one with its defaults, nothing 
   deep(p.element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
   await wait(p.element);
   const rows = deepAll(p.element, '[data-widget]');
-  expect(rows.map((row) => row.getAttribute('data-widget'))).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy', 'calendar']);
+  expect(rows.map((row) => row.getAttribute('data-widget'))).toEqual(['clock', 'note', 'board', 'gauge', 'countdown', 'group', 'weather', 'energy', 'calendar',
+    'mood', 'logic', 'care', 'people', 'timeline', 'chart']);
   expect(p.adds).toEqual([]);
   p.plus(rows[0]!).click();
   expect(p.adds).toEqual([{ name: 'Klok', tiles: [{ id: 't-1', spec: { kind: 'widget', id: 't-1', size: 'wide', widget: 'clock', settings: {} }, size: 'wide', label: null, icon: null, source: 'device' }] }]);
+});
+
+test('a widget that needs a right this key lacks is offered all the same, with a grey line that says which', async () => {
+  const fake = camper({ missingWidgets: ['readMoods', 'setMood', 'readNotifications'] });
+  const element = await mount<MhAddPanel>('mh-add-panel', { open: true, ctx: fake.ctx, sectionName: 'Klimaat', boardName: 'Overzicht', board: boardFromDashboard(fake.dashboard, 'overview'), newId: () => 't-1' });
+  deep(element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
+  await wait(element);
+  const needs = (id: string) => deepAll(element, `[data-widget="${id}"] .needs`).map((line) => line.textContent!.trim());
+  expect(needs('mood')).toEqual(['Vraagt het recht om moods te zien']);
+  expect(needs('timeline')).toEqual(['Vraagt het recht om meldingen te zien']);
+  expect([needs('logic'), needs('people'), needs('care'), needs('chart'), needs('clock')]).toEqual([[], [], [], [], []]);
+  expect(deepAll(element, '[data-widget="mood"] mh-button')).toHaveLength(1);
+});
+
+test('away from home Who’s home is not offered to place: that is done at home', async () => {
+  const fake = camper();
+  (fake.ctx as { widgets?: unknown }).widgets = { boards: () => [], openBoard: () => {}, ownAtHomeOnly: () => true };
+  const element = await mount<MhAddPanel>('mh-add-panel', { open: true, ctx: fake.ctx, sectionName: 'Klimaat', boardName: 'Overzicht', board: boardFromDashboard(fake.dashboard, 'overview'), newId: () => 't-1' });
+  deep(element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
+  await wait(element);
+  expect(deepAll(element, '[data-widget="people"] mh-button')).toHaveLength(0);
+  expect(deepAll(element, '[data-widget="people"] .needs').map((line) => line.textContent!.trim())).toEqual(['Alleen thuis neer te zetten']);
+  // the rest may, Logic too: it only shows until changing is turned on at home
+  expect([deepAll(element, '[data-widget="logic"] mh-button'), deepAll(element, '[data-widget="mood"] mh-button')].map((buttons) => buttons.length)).toEqual([1, 1]);
 });
 
 test('choosing devices, flows or widgets keeps the same choice, so the focus stays on it and Escape still closes', async () => {
@@ -172,3 +197,39 @@ test('choosing devices, flows or widgets keeps the same choice, so the focus sta
     expect(choice.isConnected).toBe(true);
   }
 });
+
+test('in single mode a multi-tile device emits only its primary tile and closes immediately', async () => {
+  const emptyBoard = { id: 'b-panel', left: [], right: [], arrangement: { kind: 'panel' as const } };
+  const p = await panel({ single: true, sectionName: 'Paneel', board: emptyBoard });
+  const closes = record(p.element, 'close');
+  expect((deep(p.element, 'mh-sheet') as HTMLElement & { heading: string }).heading).toBe('Toevoegen aan Paneel');
+  p.plus(p.row('device-13')).click();
+  expect(p.adds).toHaveLength(1);
+  expect(p.adds[0]!.tiles).toHaveLength(1);
+  expect(p.adds[0]!.tiles[0]!.spec).toMatchObject({ kind: 'sensor', deviceId: 'device-13', capabilityId: 'measure_temperature' });
+  expect(closes).toHaveLength(1);
+});
+
+test('in single mode adding a value, flow or widget emits one tile and closes', async () => {
+  const p = await panel({ single: true, sectionName: 'Paneel' });
+  const closes = record(p.element, 'close');
+
+  await p.expand('device-3');
+  const value = p.list().shadowRoot!.querySelector<HTMLElement>('[data-value="measure_starlink_download"]')!;
+  p.plus(value).click();
+  expect(p.adds).toHaveLength(1);
+  expect(closes).toHaveLength(1);
+
+  deep(p.element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'flows' }, bubbles: true, composed: true }));
+  await wait(p.element);
+  p.plus(deepAll(p.element, '[data-flow]')[0]!).click();
+  expect(p.adds).toHaveLength(2);
+  expect(closes).toHaveLength(2);
+
+  deep(p.element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
+  await wait(p.element);
+  p.plus(deepAll(p.element, '[data-widget]')[0]!).click();
+  expect(p.adds).toHaveLength(3);
+  expect(closes).toHaveLength(3);
+});
+

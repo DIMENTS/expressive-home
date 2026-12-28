@@ -2,7 +2,9 @@ import { expect, test } from 'vitest';
 import { createTranslate, t } from '../../../src/i18n';
 import type { Device } from '../../../src/homey/types';
 import { sectionFor } from '../../../src/dashboard/classify';
-import { attention, shiftAt, tanksOf, temperature, temperatureSources } from '../../../src/ui/model/rest-view';
+import { attention, careOf, shiftAt, tanksOf, temperature, temperatureSources } from '../../../src/ui/model/rest-view';
+import { board, heroSection, hubLayout, overview, ownSection, tileLayout } from '../../helpers/layout';
+import type { LimitNote } from '../../../src/smart/past';
 import { cap, device } from '../../helpers/build';
 import { camperSnapshot } from '../../helpers/fake-hub';
 
@@ -100,6 +102,30 @@ test('at night only alarms, without empty batteries, and two at most', () => {
   expect(look({ devices: devices.slice(0, 3), night: true }).items).toEqual([]);
 });
 
+const note = (id: string, level: 'warn' | 'alarm', name: string, what: string, deviceId = id): LimitNote => ({ id: `limit:${deviceId}/${id}`, deviceId, level, name, what, full: what });
+
+test('a value past a limit: an alarm after the alarms of devices, attention after the tanks, both with their own icon', () => {
+  const devices = [alarming('Keuken', 'alarm_smoke'), tank('t1', 'Afval', 95)];
+  const limits = [note('measure_temperature', 'warn', 'Kelder', 'boven 18 °C'), note('fr', 'alarm', 'Vriezer', 'boven -12 °C')];
+  expect(look({ devices, tanks: { t1: 'high' }, limits }).items.map((i) => [i.tone, i.icon, i.text])).toEqual([
+    ['alarm', 'warning', 'Keuken · Melding alarm_smoke'], ['alarm', 'error', 'Vriezer · boven -12 °C'], ['warn', 'water_drop', 'Afval bijna vol · 95%'],
+  ]);
+  expect(look({ devices, tanks: { t1: 'high' }, limits }).more).toBe(1);
+  expect(look({ limits }).items.map((i) => [i.tone, i.icon, i.text])).toEqual([['alarm', 'error', 'Vriezer · boven -12 °C'], ['warn', 'warning', 'Kelder · boven 18 °C']]);
+});
+
+test('at night a limit is told only as an alarm', () => {
+  const limits = [note('a', 'warn', 'Kelder', 'boven 18 °C'), note('b', 'alarm', 'Vriezer', 'boven -12 °C')];
+  expect(texts({ limits, night: true })).toEqual(['Vriezer · boven -12 °C']);
+});
+
+test('a tank that is watched and has a limit too is told once: the alarm of the limit, or else the watch as it was', () => {
+  const water = tank('w', 'Water', 10);
+  expect(texts({ devices: [water], tanks: { w: 'low' }, limits: [note('level', 'warn', 'Water', 'onder 30%', 'w')] })).toEqual(['Water bijna leeg · 10%']);
+  expect(texts({ devices: [water], tanks: { w: 'low' }, limits: [note('level', 'alarm', 'Water', 'onder 12%', 'w')] })).toEqual(['Water · onder 12%']);
+  expect(look({ devices: [water], tanks: { w: 'low' }, limits: [note('level', 'alarm', 'Water', 'onder 12%', 'w')] }).active).toEqual(new Set(['tank:w']));
+});
+
 test('in English, and without a name', () => {
   expect(texts({ devices: [battery(12), tank('t', ' ', 95)], away: true, tanks: { t: 'high' } }, en)).toEqual(['Your Homey isn’t answering', 'Battery almost empty · 12%', 'Unnamed device almost full · 95%']);
 });
@@ -110,6 +136,56 @@ test('what is told has a name and what is the matter, so a long name can be cut 
     ['Badkamer', true, 'Melding alarm_water'], ['', false, 'Accu bijna leeg · 12%'], ['Schoon water', false, 'bijna leeg · 3%'],
   ]);
   expect(look({ devices: [], away: true }).items.map((i) => [i.name, i.what])).toEqual([['', 'Je Homey antwoordt niet']]);
+});
+
+// ----- maintenance -----
+
+const sensor = (name: string, level: number, extra: Partial<Device> = {}): Device =>
+  device({ id: `s-${name}`, name, caps: [cap('measure_battery', { units: '%', value: level })], ...extra });
+const DEVICES = [
+  sensor('Deur', 12), sensor('Raam', 8), sensor('Bel', 80, { available: false }),
+  // its own alarm is a red pill already
+  device({ id: 'rook', name: 'Rook', caps: [cap('alarm_battery', { type: 'boolean', value: true, title: 'Batterij bijna leeg' })] }),
+  // a home battery is used, not maintained
+  battery(5),
+];
+const CARE = { below: 20, unresponsive: true, skip: [] };
+
+test('maintenance by day, as attention, after the rest, with the limit of the widget; a red pill is not counted again', () => {
+  const seen = look({ devices: DEVICES, care: CARE, lowBattery: false });
+  expect(seen.items.map((i) => [i.id, i.tone, i.icon, i.text])).toEqual([
+    ['alarm:rook:alarm_battery', 'alarm', 'warning', 'Rook · Batterij bijna leeg'],
+    ['care', 'warn', 'battery_alert', 'Onderhoud · 2 batterijen bijna leeg, 1 reageert niet'],
+  ]);
+  expect(texts({ devices: DEVICES, care: { ...CARE, below: 10 }, lowBattery: false }).at(-1)).toBe('Onderhoud · 1 batterij bijna leeg, 1 reageert niet');
+  expect(texts({ devices: DEVICES, care: { ...CARE, unresponsive: false, skip: ['s-Raam'] }, lowBattery: false }).at(-1)).toBe('Onderhoud · 1 batterij bijna leeg');
+  expect(texts({ devices: DEVICES, care: CARE, lowBattery: false }, en).at(-1)).toBe('Maintenance · 2 batteries almost flat, 1 not responding');
+  expect(texts({ devices: [DEVICES[2]!, sensor('Kast', 3, { available: false })], care: CARE }, en)).toEqual(['Maintenance · 2 not responding']);
+});
+
+test('maintenance takes one of the three places', () => {
+  const devices = [...['a', 'b', 'c'].map((name) => alarming(name, 'alarm_smoke')), ...DEVICES.slice(0, 3)];
+  expect([look({ devices, care: CARE }).items.length, look({ devices, care: CARE }).more]).toEqual([3, 1]);
+});
+
+test('no maintenance without a widget, at night, or with nothing to do', () => {
+  expect(look({ devices: DEVICES, lowBattery: false }).items.map((i) => i.id)).toEqual(['alarm:rook:alarm_battery']);
+  expect(look({ devices: DEVICES, care: null, lowBattery: false }).items.map((i) => i.id)).toEqual(['alarm:rook:alarm_battery']);
+  expect(look({ devices: DEVICES, care: CARE, night: true }).items.map((i) => i.id)).toEqual([]);
+  expect(look({ devices: [sensor('Deur', 50), DEVICES[3]!, battery(5)], care: CARE, lowBattery: false }).items.map((i) => i.id)).toEqual(['alarm:rook:alarm_battery']);
+});
+
+test('the maintenance of the house: the first widget of it on a dashboard, with its settings; none without one', () => {
+  const care = (id: string, settings: Record<string, string | boolean>) => tileLayout({ kind: 'widget', id, size: 'single', widget: 'care', settings });
+  const clock = tileLayout({ kind: 'widget', id: 'w-c', size: 'single', widget: 'clock', settings: {} });
+  expect(careOf(hubLayout([overview([ownSection('own:a', [clock])])]))).toBeNull();
+  expect(careOf(hubLayout([overview(null)]))).toBeNull();
+  const layout = hubLayout([
+    overview([ownSection('own:a', [clock])]),
+    board('d-1', [heroSection(), ownSection('own:b', [care('w-1', { below: '10', unresponsive: false, skip: 'x,y' })])]),
+    board('d-2', [ownSection('own:c', [care('w-2', { below: '30' })])]),
+  ]);
+  expect(careOf(layout)).toEqual({ below: 10, unresponsive: false, skip: ['x', 'y'] });
 });
 
 // ----- the temperatures -----

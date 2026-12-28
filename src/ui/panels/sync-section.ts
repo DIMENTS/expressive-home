@@ -7,7 +7,7 @@ import { panelStyles } from './panel-styles';
 import '../parts/button';
 import '../parts/dialog';
 import '../parts/icon';
-import '../parts/text-field';
+import { onlyDigits } from '../parts/text-field';
 
 /** Where a page with a key stands with the app on its hub. */
 export interface AwayState { paired: boolean; role: 'use' | 'edit' | null; up: boolean; mismatch: Mismatch | null }
@@ -67,7 +67,7 @@ export class MhSyncSection extends LitElement {
   }
 
   private async submit(): Promise<void> {
-    const code = this.code.replace(/\s+/g, '');
+    const code = onlyDigits(this.code);
     if (!CODE.test(code)) { this.issue = 'missing'; return; }
     if (!this.pairAway || this.busy) return;
     this.busy = true;
@@ -103,7 +103,7 @@ export class MhSyncSection extends LitElement {
           <p class="why">${t('sync.dialog.text')}</p>
           <mh-text-field label=${t('sync.dialog.name')} placeholder=${t('sync.dialog.namePlaceholder')} .value=${live(this.name)} maxlength="60"
             @input=${(e: CustomEvent<{ value: string }>) => { this.name = e.detail.value; }}></mh-text-field>
-          <mh-text-field label=${t('sync.dialog.code')} placeholder=${t('sync.dialog.codePlaceholder')} .value=${live(this.code)} digits maxlength="9"
+          <mh-text-field label=${t('sync.dialog.code')} placeholder=${t('sync.dialog.codePlaceholder')} .value=${live(this.code)} digits maxlength="8"
             state=${this.issue ? 'error' : 'idle'}
             @input=${(e: CustomEvent<{ value: string }>) => { this.code = e.detail.value; this.issue = null; }} @submit=${() => { void this.submit(); }}></mh-text-field>
           ${this.issue ? html`<p class="issue" role="alert">${t(`sync.issue.${this.issue}`)}</p>` : nothing}

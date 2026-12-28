@@ -112,3 +112,20 @@ test('a hub that is too busy is said so; a phone without a typed name gets a nam
   expect(pairAway).toHaveBeenCalledWith('12345678', 'Telefoon onderweg');
   expect(text(s)).toContain('Even te veel tegelijk. Probeer het over een minuut opnieuw.');
 });
+
+test('a code for away typed or pasted with spaces before, between or after its digits fits and is sent whole', async () => {
+  for (const written of [' 1234 5678', '12 34 56 78', '1234  5678 ', '1234-5678']) {
+    const pairAway = vi.fn(async () => 'code');
+    const s = await open({ away: { paired: false, role: null, up: false, mismatch: null }, pairAway });
+    press(buttons(s).find((b) => b.textContent!.trim() === 'Koppelen met je Homey')!);
+    await settle(s);
+    const input = fields(s)[1]!.shadowRoot!.querySelector('input')!;
+    // as a browser does it: nothing past the limit it is given
+    type(fields(s)[1]!, input.maxLength > 0 ? written.slice(0, input.maxLength) : written);
+    await settle(s);
+    press(buttons(s).find((b) => b.textContent!.trim() === 'Koppelen')!);
+    await settle(s);
+    expect([written, pairAway.mock.calls.map((call) => (call as unknown[])[0])]).toEqual([written, ['12345678']]);
+    s.remove();
+  }
+});

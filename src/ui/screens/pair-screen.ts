@@ -10,7 +10,7 @@ import { connectCardStyles } from './connect-card';
 import '../parts/button';
 import '../parts/digit-pad';
 import '../parts/note';
-import '../parts/text-field';
+import { onlyDigits } from '../parts/text-field';
 
 /** Why pairing did not work. */
 export type PairIssue = 'none' | 'code' | 'locked' | 'full' | 'unreachable';
@@ -151,14 +151,14 @@ export class MhPairScreen extends LitElement {
   private addDigit(digit: string): void {
     if (this.busy) return;
     const wrong = this.issue === 'code' && !this.dismissed;
-    const code = wrong ? '' : this.code.replace(/\s/g, '');
+    const code = wrong ? '' : onlyDigits(this.code);
     if (code.length < CODE_LENGTH) this.setCode(code + digit);
     this.counting = true;
   }
 
   private erase(): void {
     if (this.busy) return;
-    this.setCode(this.code.replace(/\s/g, '').slice(0, -1));
+    this.setCode(onlyDigits(this.code).slice(0, -1));
     this.counting = true;
   }
 
@@ -170,7 +170,7 @@ export class MhPairScreen extends LitElement {
 
   private submit(): void {
     if (this.busy) return;
-    const code = this.byScan ? this.scanned : this.code.replace(/\s/g, '');
+    const code = this.byScan ? this.scanned : onlyDigits(this.code);
     this.incomplete = !CODE.test(code);
     if (this.incomplete) return;
     this.dispatchEvent(new CustomEvent('pair', { detail: { code, name: this.name.trim() || this.t('pair.defaultName') } }));
@@ -214,7 +214,7 @@ export class MhPairScreen extends LitElement {
     const code = this.codeField();
     return html`<h2>${t('pair.heading')}</h2>
       ${this.renderName()}
-      <mh-text-field data-code label=${t('pair.code')} icon="key" placeholder=${t('pair.codePlaceholder')} state=${code.state} help=${code.help} maxlength="7" digits ?ownKeys=${this.pad || this.onCode}
+      <mh-text-field data-code label=${t('pair.code')} icon="key" placeholder=${t('pair.codePlaceholder')} state=${code.state} help=${code.help} maxlength=${CODE_LENGTH} digits ?ownKeys=${this.pad || this.onCode}
         .value=${live(this.code)}
         @click=${() => this.openPad()} @input=${(e: CustomEvent<{ value: string }>) => this.setCode(e.detail.value)} @submit=${() => this.submit()}></mh-text-field>
       <div class="actions"><mh-button block ?busy=${this.busy} @click=${() => this.submit()}>${t(this.busy ? 'pair.busy' : 'pair.submit')}</mh-button></div>`;
@@ -223,7 +223,7 @@ export class MhPairScreen extends LitElement {
   /** What a screen reader hears of the digits: that they came, and then how many there are; never which. */
   private padNews(): string {
     if (!this.pad || this.byScan) return '';
-    return this.counting ? this.t('pair.padTyped', { count: this.code.replace(/\s/g, '').length }) : this.t('pair.padLead');
+    return this.counting ? this.t('pair.padTyped', { count: onlyDigits(this.code).length }) : this.t('pair.padLead');
   }
 
   private renderPad() {

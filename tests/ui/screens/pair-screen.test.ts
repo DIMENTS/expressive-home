@@ -318,3 +318,18 @@ test('typing another code than the scanned one brings the digits at once when a 
   await settle(host);
   expect([pad(host), deepText(host).includes('De code is gescand')]).toEqual([null, true]);
 });
+
+test('a code typed or pasted with spaces before, between or after its digits fits and is sent whole', async () => {
+  for (const written of [' 123 456', '12 34 56', '123  456 ', '123-456']) {
+    const host = await screen();
+    const pairs = record<{ code: string }>(host, 'pair');
+    const input = field(host, 'Code').shadowRoot!.querySelector('input')!;
+    // as a browser does it: nothing past the limit it is given
+    input.value = input.maxLength > 0 ? written.slice(0, input.maxLength) : written;
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    await settle(host);
+    button(host).click();
+    expect([written, pairs.map((pair) => pair.code)]).toEqual([written, ['123456']]);
+    host.remove();
+  }
+});

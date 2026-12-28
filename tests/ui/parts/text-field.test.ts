@@ -92,3 +92,42 @@ test('with keys of the page itself the keyboard of the device stays away', async
   await host.updateComplete;
   expect(mode()).toBe('none');
 });
+
+const codeField = () => mount<MhTextField>('mh-text-field', { digits: true, maxlength: 6 });
+
+test('in a field for digits only the digits count for its limit, whatever stands between them', async () => {
+  const field = await codeField();
+  const input = inside<HTMLInputElement>(field, 'input');
+  expect(input.hasAttribute('maxlength')).toBe(false);
+  for (const text of ['123456', '123 456', ' 123 456', '12 34 56', '123  456', '123\u00a0456 ', '123-456']) {
+    type(input, text);
+    expect([input.value, field.value]).toEqual([text, text]);
+  }
+});
+
+test('a digit too many is not taken, and leaves those that were there as they were', async () => {
+  const field = await codeField();
+  const input = inside<HTMLInputElement>(field, 'input');
+  type(input, '123 456');
+  type(input, '123 4567');
+  expect(input.value).toBe('123 456');
+  // typed in the middle
+  input.value = '1293 456';
+  input.setSelectionRange(3, 3);
+  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  expect([input.value, field.value, input.selectionStart]).toEqual(['123 456', '123 456', 2]);
+});
+
+test('a code that is pasted with more after it keeps its first digits', async () => {
+  const field = await codeField();
+  const input = inside<HTMLInputElement>(field, 'input');
+  const inputs = record<{ value: string }>(field, 'input');
+  type(input, '123 456 789');
+  expect(input.value).toBe('123 456');
+  expect(inputs).toEqual([{ value: '123 456' }]);
+});
+
+test('any other field keeps the limit of the browser', async () => {
+  const field = await mount<MhTextField>('mh-text-field', { maxlength: 60 });
+  expect(inside(field, 'input').getAttribute('maxlength')).toBe('60');
+});

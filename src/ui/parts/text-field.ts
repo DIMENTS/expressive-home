@@ -4,6 +4,9 @@ import type { IconName } from '../icons/icons';
 import { sharedStyles } from './shared-styles';
 import './icon';
 
+/** A code as it is meant: without the spaces and marks it was written with. */
+export const onlyDigits = (text: string): string => text.replace(/\D/g, '');
+
 /**
  * A text field: label above, a 56 high box with an icon, help text below. The help text is
  * linked to the input and read out; an error marks the input invalid. The value is only ever a
@@ -43,9 +46,9 @@ export class MhTextField extends LitElement {
   declare quiet: boolean;
   /** Without a visible label, such as under a heading that says the same; the label is still its name. */
   declare hideLabel: boolean;
-  /** At most this many characters; 0 is no limit. */
+  /** At most this many characters, or digits in a field for `digits`; 0 is no limit. */
   declare maxlength: number;
-  /** A touch screen shows the keyboard of digits. */
+  /** For a code of digits: a touch screen shows their keyboard, and what stands between them, such as a space, does not count for the limit. */
   declare digits: boolean;
   /** A touch screen shows the keyboard of digits with a comma or point, for a number with decimals. */
   declare decimals: boolean;
@@ -102,10 +105,22 @@ export class MhTextField extends LitElement {
     :host([disabled]) { opacity: var(--state-disabled-content); }
   `];
 
+  /** A digit too many is not taken; of a longer text that comes at once the first digits are. */
+  private keepToLimit(input: HTMLInputElement | HTMLTextAreaElement): void {
+    if (onlyDigits(input.value).length <= this.maxlength) return;
+    const caret = input.selectionStart ?? input.value.length;
+    const typed = onlyDigits(this.value).length === this.maxlength && input.value.length === this.value.length + 1;
+    input.value = typed ? this.value : input.value.slice(0, [...input.value.matchAll(/\d/g)][this.maxlength]!.index).trimEnd();
+    const at = Math.min(typed ? caret - 1 : caret, input.value.length);
+    input.setSelectionRange(at, at);
+  }
+
   private onInput(event: Event): void {
     // the native event would also leave the shadow root; report one event with the value instead
     event.stopPropagation();
-    this.value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+    const input = event.target as HTMLInputElement | HTMLTextAreaElement;
+    if (this.digits && this.maxlength > 0) this.keepToLimit(input);
+    this.value = input.value;
     this.dispatchEvent(new CustomEvent('input', { detail: { value: this.value }, bubbles: true, composed: true }));
   }
 
@@ -125,7 +140,7 @@ export class MhTextField extends LitElement {
           aria-label=${this.quiet || this.hideLabel ? this.label : nothing} maxlength=${this.maxlength > 0 ? this.maxlength : nothing} aria-describedby=${this.quiet ? nothing : 'help'}
           @input=${(event: Event) => this.onInput(event)}></textarea>` : html`<input id="input" type=${this.type} .value=${live(this.value)} placeholder=${this.placeholder || nothing}
           inputmode=${this.ownKeys ? 'none' : this.decimals ? 'decimal' : this.digits ? 'numeric' : nothing} autocomplete="off" spellcheck="false" autocapitalize="off" ?disabled=${this.disabled}
-          aria-label=${this.quiet || this.hideLabel ? this.label : nothing} maxlength=${this.maxlength > 0 ? this.maxlength : nothing} aria-describedby=${this.quiet ? nothing : 'help'} aria-invalid=${this.state === 'error' ? 'true' : 'false'}
+          aria-label=${this.quiet || this.hideLabel ? this.label : nothing} maxlength=${this.maxlength > 0 && !this.digits ? this.maxlength : nothing} aria-describedby=${this.quiet ? nothing : 'help'} aria-invalid=${this.state === 'error' ? 'true' : 'false'}
           @input=${(event: Event) => this.onInput(event)} @keydown=${(event: KeyboardEvent) => this.onKey(event)}>`}
       </div>
       ${this.quiet ? nothing : html`<div class="help" id="help" aria-live="polite">${helpIcon ? html`<mh-icon name=${helpIcon} filled></mh-icon>` : nothing}<span>${this.help}</span></div>`}`;

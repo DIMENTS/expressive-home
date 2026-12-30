@@ -52,7 +52,7 @@ async function connected() {
   clients.push(client);
   const connecting = client.connect();
   await settle();
-  FakeStream.all[0]!.hello();
+  FakeStream.all.at(-1)!.hello();
   await connecting;
   return { env, config, client };
 }
@@ -99,6 +99,93 @@ test('what is not saved yet is sent when the page goes out of sight or closes', 
     await settle();
     expect([puts.length, puts.at(-1)!.includes(`"name":"${name}"`)]).toEqual([count + 1, true]);
   }
+});
+
+test('what the app on the hub can do is what its session says of it', async () => {
+  const { env } = await connected();
+  // an app of before says nothing
+  expect(env.served!.can?.()).toEqual([]);
+});
+
+test('what widgets keep is on the hub, once the app there said that it can; asked again when it said nothing as the page opened', async () => {
+  const usual = vi.mocked(window.fetch).getMockImplementation()!;
+  const said: { answers: boolean; can?: string[] } = { answers: true };
+  vi.mocked(window.fetch).mockImplementation(async (path, init) => {
+    if (path !== 'api/session') return usual(path, init);
+    if (!said.answers) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify({ paired: true, device: { name: 'x', role: 'edit' }, homeyId: HOMEY_ID, ...(said.can ? { can: said.can } : {}) }), { status: 200 });
+  });
+  const { env } = await connected();
+  expect([env.served!.stores!.where, env.served!.stores!.can()]).toEqual(['home', false]);
+  said.can = ['stores'];
+  expect((await connected()).env.served!.stores!.can()).toBe(true);
+  // paired before, and the hub is only just starting
+  said.answers = false;
+  const late = servedEnvironment(() => fakeHub());
+  await late.configStore.load();
+  expect([late.served!.can!(), late.served!.stores!.can()]).toEqual([null, null]);
+  said.answers = true;
+  const client = late.createRealClient({ homeyId: HOMEY_ID, localAddress: null, apiKey: 'paired' })!;
+  clients.push(client);
+  void client.connect();
+  await settle();
+  FakeStream.all.at(-1)!.hello();
+  await settle();
+  expect([late.served!.can!(), late.served!.stores!.can()]).toEqual([['stores'], true]);
+});
+
+test('a page that stays open while the app on the hub becomes one of before, or a newer one again, knows what that one can do, and what widgets keep hears of it', async () => {
+  const usual = vi.mocked(window.fetch).getMockImplementation()!;
+  let can: string[] | undefined = ['widgets-2', 'stores'];
+  vi.mocked(window.fetch).mockImplementation(async (path, init) => (path === 'api/session' ? new Response(JSON.stringify({ paired: true, device: { name: 'x', role: 'edit' }, homeyId: HOMEY_ID, can }), { status: 200 }) : usual(path, init)));
+  const { served } = (await connected()).env;
+  const news = vi.fn();
+  const stop = served!.stores!.onNews(news);
+  const stream = open()[0]!;
+  stream.hello({ build: 'one' });
+  await settle();
+  expect([served!.can!(), served!.stores!.can(), news.mock.calls]).toEqual([['widgets-2', 'stores'], true, []]);
+  can = undefined;
+  stream.hello({ build: 'before' });
+  await settle();
+  expect([served!.can!(), served!.stores!.can(), news.mock.calls]).toEqual([[], false, [[null]]]);
+  can = ['widgets-2', 'stores'];
+  stream.hello({ build: 'one' });
+  await settle();
+  expect([served!.can!(), served!.stores!.can(), news.mock.calls]).toEqual([['widgets-2', 'stores'], true, [[null], [null]]]);
+  stop();
+  can = undefined;
+  stream.hello({ build: 'before' });
+  await settle();
+  expect([served!.stores!.can(), news.mock.calls.length]).toEqual([false, 2]);
+});
+
+test('whom this device is paired with is what the hub itself says, and so are the dashboards', async () => {
+  const { env } = await connected();
+  expect([env.served!.pairedWith!(), env.served!.givenByHub!()]).toEqual([HOMEY_ID, true]);
+  const usual = vi.mocked(window.fetch).getMockImplementation()!;
+  let session: () => unknown = () => { throw new TypeError('Failed to fetch'); };
+  vi.mocked(window.fetch).mockImplementation(async (path, init) => (path === 'api/session' ? new Response(JSON.stringify(session()), { status: 200 }) : usual(path, init)));
+  const [silent, gone] = [servedEnvironment(() => fakeHub()), servedEnvironment(() => fakeHub())];
+  await silent.configStore.load();
+  expect(silent.served!.pairedWith!()).toBeUndefined();
+  session = () => ({ paired: false });
+  await gone.configStore.load();
+  expect([gone.served!.pairedWith!(), gone.served!.givenByHub!()]).toEqual([null, false]);
+});
+
+test.each(['unpairs itself', 'is told by the hub'])('a page that %s says that it is not paired any more', async (how) => {
+  const { env, client } = await connected();
+  const unpaired = vi.fn();
+  env.served!.onUnpaired!(unpaired);
+  if (how === 'is told by the hub') {
+    open()[0]!.send('unpaired', null);
+  } else {
+    client.disconnect();
+    await env.configStore.clearConnection();
+  }
+  await settle();
+  expect(unpaired).toHaveBeenCalled();
 });
 
 test('a theme that is chosen in another tab of this device comes in', async () => {
@@ -264,4 +351,65 @@ test('what waited for a drawing when the screen went off is done all the same, a
   expect(later).not.toHaveBeenCalled();
   frames.at(-1)!(0);
   expect(later).toHaveBeenCalledTimes(1);
+});
+
+test('while pairing, a device is what its pointer and the shorter side of its screen say, however it is turned', () => {
+  const env = servedEnvironment(() => fakeHub());
+  const kind = (coarse: boolean, width: number, height: number) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: coarse && query === '(pointer: coarse)' }));
+    vi.stubGlobal('screen', { width, height });
+    return env.served!.kind();
+  };
+  expect([kind(true, 390, 844), kind(true, 844, 390), kind(true, 1280, 800), kind(false, 1920, 1080), kind(false, 390, 844)]).toEqual(['phone', 'phone', 'tablet', 'laptop', 'laptop']);
+  vi.stubGlobal('matchMedia', undefined);
+  expect(env.served!.kind()).toBe('laptop');
+});
+
+test.each(['unpairs itself', 'is refused before its stream could tell why'])('the files of the house come from the hub; of a page that %s the browser lets go of every one it had an address of', async (how) => {
+  const id = 'a'.repeat(32);
+  const file = { id, name: 'avondmeer', aliases: [], kind: 'photo', type: 'image/jpeg', bytes: 3, small: 0, light: false, added: '2026-01-01T00:00:00.000Z' };
+  const usual = vi.mocked(window.fetch).getMockImplementation()!;
+  const asked: [string, string | undefined][] = [];
+  vi.mocked(window.fetch).mockImplementation(async (path, init) => {
+    if (/files?\b/.test(String(path))) asked.push([String(path), init?.cache]);
+    return path === 'api/files' ? new Response(JSON.stringify({ revision: 2, files: [file] })) : usual(path, init);
+  });
+  const { env, client, config } = await connected();
+  expect([env.files!.where, env.files!.why()]).toEqual(['home', 'none']);
+  open()[0]!.hello({ files: 2 });
+  await settle();
+  expect([env.files!.view().files.map(({ name }) => name), env.files!.mayChange(), env.files!.address(id)]).toEqual([['avondmeer'], true, `/api/file/${id}`]);
+  open()[0]!.send('role', { role: 'use' });
+  expect(env.files!.mayChange()).toBe(false);
+  asked.length = 0;
+  // the page lets go of its stream first, so the hub cannot tell it
+  client.disconnect();
+  if (how === 'unpairs itself') await env.configStore.clearConnection();
+  else await env.configStore.save({ ...config, connection: { ...config.connection, apiKey: null } });
+  await settle();
+  expect([env.files!.view().files, env.files!.address(id), asked]).toEqual([[], null, [[`/api/file/${id}`, 'reload']]]);
+  env.files!.stop();
+});
+
+test.each(['unpairs itself', 'is told by the hub', 'is refused before its stream could tell why'])('the templates of the house come from the hub; a page that %s has none of them any more', async (how) => {
+  const { env, client, config } = await connected();
+  const usual = vi.mocked(window.fetch).getMockImplementation()!;
+  const entry = { id: 'tpl-aaaaaaaaaaaaaaaa', text: '<template name="Strak" for="any"><face size="small"><name/></face></template>', from: 'house', rev: 2 };
+  vi.mocked(window.fetch).mockImplementation(async (path, init) => (path === 'api/templates' ? new Response(JSON.stringify({ revision: 2, items: [entry], themes: {} })) : usual(path, init)));
+  const { templates } = env;
+  // an app of before says nothing of them
+  expect([templates!.where(), templates!.why()]).toEqual(['house', 'update']);
+  open()[0]!.hello({ templates: 2 });
+  await settle();
+  expect([templates!.why(), templates!.list().items]).toEqual([null, [entry]]);
+  if (how === 'is told by the hub') {
+    open()[0]!.send('unpaired', null);
+  } else {
+    // the page lets go of its stream first, so the hub cannot tell it
+    client.disconnect();
+    if (how === 'unpairs itself') await env.configStore.clearConnection();
+    else await env.configStore.save({ ...config, connection: { ...config.connection, apiKey: null } });
+  }
+  await settle();
+  expect([templates!.why(), templates!.list().items]).toEqual(['none', []]);
 });

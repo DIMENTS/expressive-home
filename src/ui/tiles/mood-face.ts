@@ -8,7 +8,8 @@ import type { UiContext } from '../app/context';
 import { pulseStyles, sharedStyles } from '../parts/shared-styles';
 import '../parts/hold-button';
 import '../parts/icon';
-import { readSay, sameSaid, sayFace, type Said } from './read-say';
+import { drawnHead, drawnPart } from '../parts/drawn-head';
+import { readSay, sameSaid, sayFace, tellFault, wentWrong, type Said } from './read-say';
 
 /** At most one mood per widget in this time: a second tap meanwhile does nothing. */
 export const MOOD_EVERY_MS = 2000;
@@ -99,6 +100,7 @@ export const moodPillStyles = css`
   mh-hold-button.pill {
     --control-bg: var(--widget-mood-pill-bg); color: var(--widget-mood-pill-fg);
     --control-main-bg: var(--widget-mood-done-bg); --control-main-fg: var(--widget-mood-done-fg);
+    --_control: initial; --photo-control-fill: initial; --photo-control-edge: transparent;
   }
   :host(:not([compact])) mh-hold-button.pill { --control-height: var(--widget-mood-pill-height); }
   /* what does not fit is there to be measured only: not seen, not reached */
@@ -131,7 +133,7 @@ export const moodPillStyles = css`
  */
 export class MhMoodFace extends LitElement {
   static override properties = {
-    ctx: { attribute: false }, spec: { attribute: false },
+    ctx: { attribute: false }, spec: { attribute: false }, ownStates: { attribute: false },
     wide: { type: Boolean, reflect: true }, compact: { type: Boolean, reflect: true }, editing: { type: Boolean, reflect: true },
     read: { state: true }, fit: { state: true },
   };
@@ -139,6 +141,8 @@ export class MhMoodFace extends LitElement {
   declare spec: WidgetTileSpec;
   declare wide: boolean;
   declare compact: boolean;
+  /** With which states own CSS draws its head, after the name of each part; empty when it does not. */
+  declare ownStates: string;
   declare editing: boolean;
   declare read: ReadState<Mood[]> | null;
   /** How many pills fit; null while not measured. */
@@ -172,6 +176,7 @@ export class MhMoodFace extends LitElement {
     this.spec = undefined as unknown as WidgetTileSpec;
     this.wide = false;
     this.compact = false;
+    this.ownStates = '';
     this.editing = false;
     this.read = null;
     this.fit = null;
@@ -181,6 +186,8 @@ export class MhMoodFace extends LitElement {
     super.connectedCallback();
     this.listen();
     if (typeof ResizeObserver !== 'undefined') this.resize ??= new ResizeObserver(() => this.measure());
+    // what is watched is only known once it is drawn
+    if (this.hasUpdated) this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
@@ -203,6 +210,8 @@ export class MhMoodFace extends LitElement {
   }
 
   protected override updated(): void {
+    // a read that has not come yet says neither
+    if (this.read && (this.read.value !== null || this.read.error !== null)) tellFault(this, wentWrong(this.read));
     // the room, and every pill: one grows with its tick, and shrinks again
     const box = this.renderRoot.querySelector<HTMLElement>('.pills');
     if (this.resize) {
@@ -252,7 +261,9 @@ export class MhMoodFace extends LitElement {
     const { t } = this.ctx;
     const shown = this.moods();
     const { name, room: roomText } = moodTitle(this.ctx, this.spec, this.read?.value ?? []);
-    const head = this.compact ? nothing : html`<div class="head"><mh-icon name="palette"></mh-icon><span class="titles"><span class="name">${name}</span>${name === t('widget.mood') ? nothing : html`<span class="kind">${t('widget.mood')}</span>`}</span></div>`;
+    const words = (drawn: string) => html`<mh-icon part=${drawnPart('tile-icon', drawn)} name="palette"></mh-icon><span class="titles"><span class="name" part=${drawnPart('tile-name', drawn)}>${name}</span>${name === t('widget.mood') ? nothing
+      : html`<span class="kind" part=${drawnPart('tile-state', drawn)}>${t('widget.mood')}</span>`}</span>`;
+    const head = this.compact ? nothing : html`<div class="head">${words('')}${drawnHead(this.ownStates, 'head', words(this.ownStates))}</div>`;
     const message = this.message(shown);
     const status = html`<span class="unseen" role="status">${this.setting.said}</span>`;
     if (message !== null) return html`${head}${sayFace(message)}${status}`;

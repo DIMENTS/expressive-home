@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { trapFocus } from './focus-trap';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 
 /**
  * The dialog, to confirm something that is hard to undo, or with a form in it (`form`). Centred, an
@@ -11,12 +11,15 @@ export class MhDialog extends LitElement {
     open: { type: Boolean, reflect: true },
     heading: { type: String },
     form: { type: Boolean },
+    wide: { type: Boolean, reflect: true },
   };
 
   declare open: boolean;
   declare heading: string;
   /** It holds a form instead of a question. */
   declare form: boolean;
+  /** Broader, for an editor with long rows. */
+  declare wide: boolean;
   private releaseFocus: (() => void) | null = null;
 
   constructor() {
@@ -24,6 +27,7 @@ export class MhDialog extends LitElement {
     this.open = false;
     this.heading = '';
     this.form = false;
+    this.wide = false;
     this.addEventListener('keydown', (event) => {
       if (this.open && event.key === 'Escape') {
         event.preventDefault();
@@ -35,6 +39,7 @@ export class MhDialog extends LitElement {
 
   static override styles = [sharedStyles, css`
     :host { display: contents; }
+    :host([wide]) { --dialog-width: var(--dialog-wide-width); }
     .scrim {
       position: fixed; inset: 0; z-index: var(--layer-dialog-scrim); background: var(--scrim); opacity: 0; pointer-events: none;
       transition: opacity var(--motion-effects);
@@ -42,7 +47,7 @@ export class MhDialog extends LitElement {
     :host([open]) .scrim { opacity: 1; pointer-events: auto; }
     .box {
       position: fixed; z-index: var(--layer-dialog); top: 50%; left: 50%; width: min(var(--dialog-width), calc(100vw - var(--space-32))); max-height: calc(100vh - var(--space-32)); overflow: auto; padding: var(--space-24);
-      background: var(--dialog-bg); color: var(--c-on-surface); border-radius: var(--dialog-radius); box-shadow: var(--shadow-overlay);
+      background: var(--dialog-bg); color: var(--c-on-surface); border-radius: var(--dialog-radius); box-shadow: var(--shadow-overlay); ${keptLetters}
       transform: translate(-50%, -46%) scale(var(--dialog-enter-scale)); opacity: 0; pointer-events: none; visibility: hidden;
       transition: transform var(--motion-spatial), opacity var(--motion-effects), visibility 0s linear var(--duration-spatial);
     }

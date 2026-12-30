@@ -1,3 +1,4 @@
+import { assetName } from '../../files/resolve';
 import { COLOR_ROLES, EXTRA_ROLES } from '../engine';
 
 /**
@@ -11,9 +12,14 @@ export type Kind =
   | { kind: 'sizes'; unit: Unit; min: number; max: number; also: readonly string[] }
   | { kind: 'corner'; min: number; max: number; also: readonly string[] }
   | { kind: 'number'; min: number; max: number; also: readonly string[] }
-  | { kind: 'time'; max: number; also: readonly string[] }
+  /** least: the shortest it may be, in ms, where shorter would flash; points: its curve may be one of points too, linear() */
+  | { kind: 'time'; least?: number; points?: boolean; max: number; also: readonly string[] }
   | { kind: 'weight'; also: readonly string[] }
-  | { kind: 'choice'; also: readonly string[] }
+  | { kind: 'choice'; points?: boolean; also: readonly string[] }
+  /** one of the letters there are, or a file of the house by its name, 'asset:name' */
+  | { kind: 'letter'; also: readonly string[] }
+  /** a file of the house by its name, 'asset:name' */
+  | { kind: 'asset'; also: readonly string[] }
   | { kind: 'fixed' };
 
 export type KindName = Kind['kind'];
@@ -114,17 +120,44 @@ function checkSize(text: string, unit: Unit, min: number, max: number): string |
   return value === 0 ? `0${unit}` : `${write(value)}${unit}`;
 }
 
-function checkTime(text: string, max: number): string | null {
+/** A curve of points goes no further past where it starts and ends than this. */
+const [LOWEST, HIGHEST] = [-0.5, 1.5];
+const MOST_NUMBERS = 40;
+
+const fileOf = (text: string): string | null => {
+  const name = assetName(text);
+  return name === null ? null : `asset:${name}`;
+};
+
+/** Whether a text has a curve of points in it. */
+export const hasPoints = (text: string): boolean => /\blinear\(/i.test(text);
+
+/** A curve of points, linear(): how far it is, each time with the percentage of the time or without, and never back in time. */
+function checkPoints(text: string): string | null {
+  const stops = /^linear\((.*)\)$/i.exec(text)?.[1]!.split(',').map((stop) => stop.trim().split(' ')) ?? [];
+  if (stops.length < 2 || stops.flat().length > MOST_NUMBERS) return null;
+  let last = 0;
+  const written = stops.map(([far, at, ...more]) => {
+    const [value, share] = [readNumber(far!), at === undefined ? last : at.endsWith('%') ? readNumber(at.slice(0, -1)) : null];
+    if (value === null || share === null || more.length > 0 || !within(value, LOWEST, HIGHEST) || !within(share, last, 100)) return null;
+    last = share;
+    return [value, ...(at === undefined ? [] : [share])].map((number) => write(number).replace(/^(-?)0\./, '$1.')).join(' ') + (at === undefined ? '' : '%');
+  });
+  return written.includes(null) ? null : `linear(${written.join(',')})`;
+}
+
+function checkTime(text: string, least: number, max: number, points: boolean): string | null {
   const match = /^(\S+?)(ms|s)(?:\s+(.+))?$/.exec(text);
   if (!match) return null;
   const value = readNumber(match[1]!);
   if (value === null) return null;
   const ms = match[2] === 's' ? value * 1000 : value;
-  if (!within(ms, 0, max)) return null;
-  const curve = match[3];
-  if (curve !== undefined && !CURVES.includes(curve.replace(/\s+/g, ''))) return null;
+  if (!within(ms, least, max)) return null;
   const time = `${write(value)}${match[2]}`;
-  return curve === undefined ? time : `${time} ${curve.replace(/\s+/g, '')}`;
+  if (match[3] === undefined) return time;
+  const plain = match[3].replace(/\s+/g, '');
+  const curve = CURVES.includes(plain) ? plain : points ? checkPoints(match[3]) : null;
+  return curve === null ? null : `${time} ${curve}`;
 }
 
 /** The value as the kind allows it, written anew; null when the kind refuses it. */
@@ -157,13 +190,16 @@ export function checkValue(kind: Kind, raw: string): string | null {
       return value !== null && within(value, kind.min, kind.max) ? write(value) : null;
     }
     case 'time':
-      return checkTime(text, kind.max);
+      return checkTime(text, kind.least ?? 0, kind.max, kind.points === true);
     case 'weight': {
       const value = readNumber(text);
       return value !== null && Number.isInteger(value) && value % 100 === 0 && within(value, 100, 900) ? String(value) : null;
     }
+    case 'asset':
+    case 'letter':
+      return fileOf(text);
     case 'choice':
-      return null;
+      return kind.points ? checkPoints(text) : null;
   }
 }
 

@@ -1,6 +1,6 @@
 import type { ShowRule } from '../dashboard/types';
 import type { Capability } from '../homey/types';
-import { formatValue, inPercent, joinValue } from '../i18n/format';
+import { atMost, formatValue, inPercent, joinValue } from '../i18n/format';
 import type { Translate } from '../i18n';
 import { valueRef } from '../layout/types';
 import type { Devices } from './rules';
@@ -8,7 +8,7 @@ import type { Devices } from './rules';
 /** A limit or condition number with the unit of its value, as the dashboard shows it. */
 /** A number as numbers are written here, without a unit: "12,5", "1.000". */
 export function plainNumber(value: number, t: Translate): string {
-  return new Intl.NumberFormat(t.locale, { maximumFractionDigits: 2 }).format(value);
+  return atMost(value, 2, t);
 }
 
 export function limitText(cap: Capability | undefined, value: number, t: Translate): string {

@@ -2,15 +2,17 @@
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { Device } from '../../../src/homey/types';
 import { ASK_MS, SURE_MS, type MhApp } from '../../../src/ui/app/app';
+import { loadApp } from '../../helpers/app';
 import { deep, deepAll } from '../../helpers/deep';
 import { key } from '../../helpers/mount';
 import { guards, heating } from '../../helpers/devices';
 import { fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
 import { snapshot } from '../../helpers/build';
+import '../../helpers/quick-style';
 
 // A short tap on something dangerous: the question, and what is done after the answer.
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+beforeAll(loadApp, 60_000);
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   window.localStorage.clear();

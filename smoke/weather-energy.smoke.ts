@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { tipSeen } from './touch';
 
 // The weather and the energy with the example hub: both widgets in every size, on a laptop, a tablet and a phone, light,
 // dark and compact, and the weather on the rest screen.
@@ -16,6 +17,7 @@ const MONDAY_EVENING = new Date('2026-12-07T21:30:00+01:00');
 
 async function open(browser: Browser, options: BrowserContextOptions, theme: { mode?: 'light' | 'dark'; density?: 'comfortable' | 'compact' } = {}) {
   const context = await browser.newContext(options);
+  await tipSeen(context);
   const page = await context.newPage();
   await page.clock.setSystemTime(MONDAY_EVENING);
   const problems: string[] = [];

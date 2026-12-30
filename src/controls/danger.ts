@@ -6,7 +6,7 @@ import { HEATS_FOOD } from './cooking';
 import { mowerOf } from './mower';
 
 /** What lets somebody in. Of a lock or a garage door everything that can be set is: nobody knows what it does. */
-const GUARDED: readonly string[] = ['locked', 'lock_mode', 'garagedoor_closed', 'homealarm_state'];
+export const GUARDED_VALUES: readonly string[] = ['locked', 'lock_mode', 'garagedoor_closed', 'homealarm_state'];
 const GUARDED_CLASSES: readonly string[] = ['lock', 'garagedoor'];
 /** How much an alarm watches. */
 const WATCHES: Record<string, number> = { disarmed: 0, partially_armed: 1, armed: 2 };
@@ -21,7 +21,7 @@ const onIsDanger = (device: Device): boolean => HEATS_FOOD.includes(device.devic
 export function isGuarded(device: Device, capabilityId: string): boolean {
   const cap = Object.hasOwn(device.capabilities, capabilityId) ? device.capabilities[capabilityId] : undefined;
   if (cap === undefined || !cap.setable) return false;
-  if (GUARDED.includes(cap.baseId) || GUARDED_CLASSES.includes(device.deviceClass) || cap.baseId === 'evcharger_charging') return true;
+  if (GUARDED_VALUES.includes(cap.baseId) || GUARDED_CLASSES.includes(device.deviceClass) || cap.baseId === 'evcharger_charging') return true;
   // of a car whatever is switched, pressed or chosen can open it or let it drive; a temperature or a limit cannot
   if (isCar(device)) return cap.type !== 'number';
   // of what heats food whatever is switched, pressed or chosen can switch it on; a temperature cannot

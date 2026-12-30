@@ -1,6 +1,10 @@
 import { defineConfig, type Plugin } from 'vite';
+import { BROWSERS } from './tools/browsers.mjs';
 import { appManifest } from './tools/app-manifest.mjs';
+import { appChunks } from './tools/chunks.mjs';
 import { contentSecurityPolicy } from './tools/csp.mjs';
+import { licencesFile } from './tools/licences.mjs';
+import { oldBrowser } from './tools/old-browser.mjs';
 import { widgetFrame } from './tools/widget-frame.mjs';
 import packageJson from './package.json' with { type: 'json' };
 
@@ -22,7 +26,7 @@ function servedPage(): Plugin {
 export default defineConfig({
   base: './',
   publicDir: false,
-  plugins: [servedPage(), appManifest(), widgetFrame()],
+  plugins: [servedPage(), appChunks(), appManifest(), widgetFrame(), licencesFile(), oldBrowser()],
   define: { __APP_VERSION__: JSON.stringify(packageJson.version), __SERVED_BY_HOMEY__: 'true' },
-  build: { outDir: 'homey-app/public', emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: { main: 'index.html' } } },
+  build: { target: BROWSERS, outDir: 'homey-app/public', emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: { main: 'index.html' } } },
 });

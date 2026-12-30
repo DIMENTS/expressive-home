@@ -2,8 +2,9 @@ import { cameraOf } from '../controls/camera';
 import { NO_ROOM } from '../dashboard/types';
 import type { HomeySnapshot } from '../homey/types';
 import type { Translate } from '../i18n';
-import { defaultHubLayout, OVERVIEW_ID, roomBoardId, ROOMS_ID, type HubLayout } from '../layout/types';
+import { defaultHubLayout, roomBoardId, ROOMS_ID, type HubLayout } from '../layout/types';
 import { hasRooms, zonesWithDevices } from '../rooms/zones';
+import { boardTitle } from '../ui/model/board-names';
 import type { PairedDevice } from './pairing';
 
 // What the flow cards of the wall tablets offer while somebody types: the tablets, the dashboards, and the cameras.
@@ -52,7 +53,7 @@ export function tabletChoices(devices: readonly PairedDevice[], query: string, t
 /** The dashboards of the house, then the screen with the rooms and its rooms, as the page has them. */
 export function boardChoices(layout: HubLayout | null, snapshot: HomeySnapshot | null, query: string, t: Translate): FlowChoice[] {
   const house = layout ?? defaultHubLayout();
-  const boards = house.dashboards.map((board): FlowChoice => ({ id: board.id, name: board.name ?? t(board.id === OVERVIEW_ID ? 'nav.overview' : 'board.defaultName') }));
+  const boards = house.dashboards.map((board): FlowChoice => ({ id: board.id, name: boardTitle(board, t) }));
   const rooms = snapshot && house.rooms !== false && hasRooms(snapshot)
     ? [
       { id: ROOMS_ID, name: t('nav.rooms') },

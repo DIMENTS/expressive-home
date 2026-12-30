@@ -6,7 +6,7 @@ import { createFlowKey } from '../../src/home-server/flow-key';
 import { createHubLink } from '../../src/home-server/hub-link';
 import { createNight } from '../../src/home-server/night';
 import { createPairing } from '../../src/home-server/pairing';
-import { createHomeServer } from '../../src/home-server/server';
+import { createHomeServer, type HomeServerDeps } from '../../src/home-server/server';
 import { createSharedLayouts } from '../../src/home-server/shared-layouts';
 import { createSharedLooks } from '../../src/home-server/shared-looks';
 import { createSharedWidgets } from '../../src/home-server/shared-widgets';
@@ -17,6 +17,7 @@ import { createServedClient } from '../../src/served/client';
 import { createLink, type EventStream } from '../../src/served/link';
 import { createServedStore } from '../../src/served/store';
 import { createLooksSync } from '../../src/served/looks-sync';
+import { createFollowStore } from '../../src/storage/follow-store';
 import { createLooksStore } from '../../src/storage/looks-store';
 import type { LooksDoc } from '../../src/theme/looks-doc';
 import { createStore } from '../../src/state/store';
@@ -44,7 +45,8 @@ export async function until(what: string, test: () => boolean, ms = 4000): Promi
   }
 }
 
-export async function bed() {
+/** `more`: what a hub can have besides. */
+export async function bed(more: Partial<HomeServerDeps> = {}) {
   const hub = fakeHub({ ...camperSnapshot(), homeyId: HOMEY_ID });
   const hubLink = createHubLink({ createClient: async () => hub as unknown as HomeyClient, setTimeout: later, clearTimeout: cancel, now: () => Date.now() * SPEED });
   let codes = 100_000;
@@ -56,7 +58,7 @@ export async function bed() {
   const flowKey = createFlowKey({ load: () => undefined, save: () => {}, request: async () => { throw new Error('no key here'); } });
   const version = { build: 'one' };
   const buttons = createButtons({ load: () => undefined, save: () => {}, card: null, flows: () => [], setTimeout: later, clearTimeout: cancel, now: () => Date.now() });
-  const server = createHomeServer({ pairing, layouts, looks, widgets: createSharedWidgets({ load: () => undefined, save: () => {} }), night, flowKey, buttons, build: () => version.build, hub: hubLink, homeyId: () => HOMEY_ID, setInterval: (fn, ms) => setInterval(fn, ms / SPEED), clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>), file: async () => null });
+  const server = createHomeServer({ pairing, layouts, looks, widgets: createSharedWidgets({ load: () => undefined, save: () => {} }), night, flowKey, buttons, build: () => version.build, hub: hubLink, homeyId: () => HOMEY_ID, setInterval: (fn, ms) => setInterval(fn, ms / SPEED), clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>), file: async () => null, ...more });
   await new Promise<void>((done) => { server.server.listen(0, '127.0.0.1', () => done()); });
   const { port } = server.server.address() as AddressInfo;
   hubLink.start();
@@ -84,7 +86,7 @@ export function device(b: Bed, delays: { up?: number; down?: number; stream?: nu
     await sleep(net.up);
     if (net.away || net.failing === `${method} ${path}`) throw new TypeError('Failed to fetch');
     const response = await new Promise<IncomingMessage>((done, fail) => {
-      const sent = httpRequest({ host: '127.0.0.1', port: b.port, method, path: `/${path}`, headers: { host: b.host, origin: `http://${b.host}`, 'content-type': 'application/json', cookie } }, done);
+      const sent = httpRequest({ host: '127.0.0.1', port: b.port, method, path: `/${path.replace(/^\//, '')}`, headers: { host: b.host, origin: `http://${b.host}`, 'content-type': 'application/json', cookie } }, done);
       sent.on('error', fail);
       sent.end(init?.body as string | undefined);
     });
@@ -94,7 +96,7 @@ export function device(b: Bed, delays: { up?: number; down?: number; stream?: nu
     if (set) cookie = set.split(';')[0]!;
     await sleep(net.down);
     if (net.away) throw new TypeError('Failed to fetch');
-    return new Response(Buffer.concat(parts).toString('utf8'), { status: response.statusCode! });
+    return new Response(Buffer.concat(parts), { status: response.statusCode!, headers: { 'cache-control': response.headers['cache-control'] ?? '' } });
   }
 
   function openStream(path: string): EventStream {
@@ -144,7 +146,7 @@ export function device(b: Bed, delays: { up?: number; down?: number; stream?: nu
     configStore: served.store, store, createRealClient: () => createServedClient(link), createDemoClient: () => { throw new Error('there is no example here'); },
     notify: (message) => { notices.push(message.text); }, setTimeout: later, clearTimeout: cancel, t: createSwitchableTranslate('nl'), browserLanguages: ['nl'],
     mayArrange: () => served.mayArrange(), served: true,
-    looksStore: createLooksStore(storage), lookRole: () => served.knownRole(), sendLooks: (ops) => looksSync.send(ops),
+    looksStore: createLooksStore(storage), followStore: createFollowStore(storage), lookRole: () => served.knownRole(), sendLooks: (ops) => looksSync.send(ops),
   });
   onLooks = (doc) => controller.adoptHubLooks(doc);
   served.onChanged(() => { void controller.reloadStored(); });
@@ -153,7 +155,7 @@ export function device(b: Bed, delays: { up?: number; down?: number; stream?: nu
   closing.unshift(() => controller.disconnect());
 
   return {
-    net, link, served, store, controller, notices, log, storage, values,
+    net, fetch, link, served, store, controller, notices, log, storage, values,
     /** The wifi of this device goes, or comes back. */
     leave(): void { net.away = true; for (const socket of sockets) socket.destroy(); },
     comeBack(): void { net.away = false; },

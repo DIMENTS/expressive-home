@@ -1,4 +1,6 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { besideMore } from './fits';
+import { tipSeen } from './touch';
 
 // Tiles of their own in the example house: shown only when, a tap of their own, and colours at a limit.
 // What a tile gets is set as its panel sets it; the example house itself keeps nothing of it.
@@ -10,6 +12,7 @@ const PHONE: BrowserContextOptions = { ...WIDE, viewport: { width: 390, height: 
 
 async function house(browser: Browser, options: BrowserContextOptions = WIDE) {
   const context = await browser.newContext(options);
+  await tipSeen(context);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') problems.push(`console: ${message.text()}`); });
@@ -162,6 +165,36 @@ test('a state line too narrow for why says only the limit; a wide one says the w
       await expect(tile(page, outside).locator('.state .said')).toHaveText(/^onder 12 °C$/);
       await page.setViewportSize({ width: 1440, height: 900 });
       await expect(tile(page, outside).locator('.state .said')).toHaveText(said);
+    }
+    await clean();
+  }
+});
+
+test('in the narrow columns of a compact dashboard nothing lies under the button of a tile with a gesture of its own, and there is a name beside it', async ({ browser }) => {
+  for (const [width, columns] of [[1440, 4], [1180, 3]] as const) {
+    const { page, clean } = await house(browser, { ...WIDE, viewport: { width, height: 900 } });
+    for (const size of ['single', 'wide'] as const) {
+      await page.evaluate(({ columns, size }) => {
+        type Tile = { id: string; kind: string };
+        type Block = { type: string; section: { tiles: Tile[] } };
+        const { controller } = document.querySelector('mh-app') as unknown as { controller: { setEditing(on: boolean): void; setTheme(theme: unknown): void; getState(): { theme: object; boardId: string; board: { left: Block[]; right: Block[] } }; edit(change: unknown): void } };
+        const { board, boardId, theme } = controller.getState();
+        controller.setTheme({ ...theme, density: 'compact' });
+        controller.setEditing(true);
+        controller.edit({ type: 'set-arrangement', dashboardId: boardId, arrangement: { kind: 'grid', columns } });
+        for (const block of [...board.left, ...board.right]) {
+          for (const { id, kind } of block.type === 'section' ? block.section.tiles : []) {
+            if (kind !== 'flow' && kind !== 'widget') controller.edit({ type: 'set-tile', dashboardId: boardId, tileId: id, patch: { hold: { do: 'open' }, size: kind === 'multi' ? 'wide' : size } });
+          }
+        }
+        controller.setEditing(false);
+      }, { columns, size });
+      await expect(page.locator('mh-dashboard .flow-grid')).toHaveAttribute('data-columns', String(columns));
+      await expect(page.locator('mh-sensor-tile[gestures][density="compact"]').first()).toBeVisible();
+      await expect(page.locator('mh-sensor-tile[wide]')).toHaveCount(size === 'wide' ? await page.locator('mh-sensor-tile').count() : 0);
+      await expect.poll(async () => (await besideMore(page)).found, `${width} wide, ${size}`).toEqual([]);
+      const { tiles } = await besideMore(page);
+      expect(Object.keys(tiles)).toEqual(expect.arrayContaining(['light', 'sensor', 'climate', 'guard'].map((kind) => (size === 'wide' ? `${kind} wide` : kind))));
     }
     await clean();
   }

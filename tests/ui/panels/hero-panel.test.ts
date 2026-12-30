@@ -177,9 +177,9 @@ test('stats can be dragged to another place', async () => {
 
 test('the hero can have a name of its own', async () => {
   const p = await panel(TANK);
-  const field = p.group('Naam van de blikvanger').querySelector('mh-text-field') as HTMLElement & { placeholder: string; help: string };
+  const field = p.group('Naam van de blikvanger').querySelector('mh-value-text-field') as HTMLElement & { placeholder: string; help: string };
   expect([field.placeholder, field.help]).toEqual([p.snapshot.devices['device-4']!.name, 'Leeg laten volgt het apparaat van het grote getal.']);
-  field.dispatchEvent(new CustomEvent('input', { detail: { value: 'Water' }, bubbles: true, composed: true }));
+  field.dispatchEvent(new CustomEvent('input', { detail: { text: 'Water' }, bubbles: true, composed: true }));
   expect(p.sets).toEqual([{ hero: { ...TANK, name: 'Water' }, typing: true }]);
 });
 
@@ -240,4 +240,11 @@ test('after taking a box away the focus stays in the panel', async () => {
   expect((active()!.getRootNode() as ShadowRoot).host).toBe(remove().at(-1));
   active()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true }));
   expect(closes).toHaveLength(1);
+});
+
+test('the big number has its decimals to choose', async () => {
+  const p = await panel(TANK);
+  const sets = record<unknown>(p.element, 'set-places');
+  p.group('Cijfers achter de komma').querySelector('mh-choice-group')!.dispatchEvent(new CustomEvent('change', { detail: { value: '2' }, bubbles: true, composed: true }));
+  expect([sets, p.sets]).toEqual([[{ ref: TANK.main, places: 2 }], []]);
 });

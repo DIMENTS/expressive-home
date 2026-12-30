@@ -35,3 +35,15 @@ export const GRID_3_MIN_PX = 1180;
 export const GRID_4_MIN_PX = 1440;
 /** Below this section width in a narrow grid column the hero's big number scales down. */
 export const HERO_NARROW_MAX_PX = 360;
+/** In the narrow columns of a dashboard with three or four of them a tile of one place, less than 180 wide, has less room than this beside its button for a menu. */
+export const TILE_ROW_NARROW_PX = 120;
+/** And a tile of two such places, with the gap between them. */
+export const TILE_ROW_WIDE_NARROW_PX = 308;
+/** And a tile of one place on the narrowest phones. */
+export const TILE_ROW_PHONE_NARROW_PX = 90;
+/** And from this much on a sensor of one place has its value beside its name. */
+export const VALUE_BESIDE_MIN_PX = 180;
+/** From this width a tile that is cut to a shape has room for its words beside its icon. */
+export const TILE_SHAPE_ROW_PX = 190;
+/** On a floor plan narrower than this the label of an alarm says only the alarm, without the name of its device. */
+export const PLAN_NARROW_MAX_PX = 480;

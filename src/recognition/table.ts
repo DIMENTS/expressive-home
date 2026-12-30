@@ -30,5 +30,5 @@ export const LOW_BATTERY_PERCENT = 15;
  * Activity: something happens, shown as "on" in the primary colour. Every other alarm_* flag is a status,
  * neutral, such as an app's own flags. The danger list may grow per Homey app.
  */
-export const ALARM_DANGER = ['alarm_smoke', 'alarm_co', 'alarm_co2', 'alarm_fire', 'alarm_heat', 'alarm_water', 'alarm_tamper', 'alarm_generic', 'alarm_battery'];
+export const ALARM_DANGER = ['alarm_smoke', 'alarm_co', 'alarm_co2', 'alarm_fire', 'alarm_heat', 'alarm_water', 'alarm_burglar', 'alarm_tamper', 'alarm_generic', 'alarm_battery'];
 export const ALARM_ACTIVITY = ['alarm_motion', 'alarm_contact', 'alarm_vibration', 'alarm_occupancy', 'alarm_presence', 'presence'];

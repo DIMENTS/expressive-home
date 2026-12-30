@@ -1,17 +1,25 @@
 import { netSources, pickHero } from '../dashboard/hero';
-import { isKnownKind, roomTitleKey, type CapRef, type Dashboard, type HeroSpec, type HeroStat, type Section, type SectionSpan, type TileSize, type TileSpec } from '../dashboard/types';
+import { isKnownKind, roomTitleKey, type CapRef, type Dashboard, type DrawnPlan, type HeroSpec, type HeroStat, type Section, type SectionSpan, type TileSize, type TileSpec } from '../dashboard/types';
+import { missingFeatures } from '../homey/permissions';
 import type { HomeySnapshot } from '../homey/types';
 import { splitColumns } from '../ui/model/layout';
-import { isNet } from './refs';
+import type { PlanView } from '../plan/types';
+import type { ValueText } from '../value-text/types';
+import { isPage } from './pages';
+import { isNet, tileRefs } from './refs';
+import { withFields } from './slots';
 import { sectionShow, smartOf } from './smart';
-import { currentSpec, fitCols, fitRows, fitSize, phoneSizeOf, waitsForValue } from './tiles';
-import { heroSectionId, type BoardArrangement, type DashboardLayout, type HeroChoice, type SectionLayout, type TileLayout } from './types';
+import { currentSpec, fitCols, fitRows, fitSize, lookOf, phoneSizeOf, waitsForValue } from './tiles';
+import { heroSectionId, OVERVIEW_ID, type BoardArrangement, type DashboardLayout, type HeroChoice, type HubLayout, type PanelCorner, type SectionLayout, type TileLayout } from './types';
 
 /** What stands in a column or flowing grid: a hero (null when there is nothing to show) or a section with its tiles. */
 export type Block = { type: 'hero'; id: string; hero: HeroSpec | null; span?: SectionSpan } | { type: 'section'; section: Section };
 
-/** Panel view state for a dashboard with a panel arrangement. */
-export interface PanelView { hideHeader: boolean; sectionId: string | null; tile: TileSpec | null; missing: boolean }
+/**
+ * Panel view state for a dashboard with a panel arrangement; the corner stands there only for one over the whole screen.
+ * `plan`: the whole section when it is a floor plan; `tile` is null then, and nothing is `missing`.
+ */
+export type PanelView = { hideHeader: boolean; sectionId: string | null; tile: TileSpec | null; missing: boolean; plan?: Section } & ({ full: true; corner: PanelCorner } | { full?: false; corner?: PanelCorner });
 
 /** A dashboard as it is drawn: the blocks of its two columns, plus optional flowing grid or panel view data. */
 export interface BoardView {
@@ -51,7 +59,7 @@ export function drawnTile(tile: TileLayout, snapshot: HomeySnapshot): TileSpec |
     if (!snapshot.flows.some((flow) => flow.id === spec.flowId)) return null;
     const cols = fitCols('flow', tile.cols, 'single');
     return {
-      ...spec, id: tile.id, size: 'single', phoneSize: 'single', label: tile.label, icon: tile.icon, ...smartOf(tile, spec),
+      ...spec, id: tile.id, size: 'single', phoneSize: 'single', label: tile.label, icon: tile.icon, ...smartOf(tile, spec), ...lookOf(tile, spec),
       ...(cols === undefined ? {} : { cols }),
     };
   }
@@ -77,6 +85,27 @@ export function drawnTiles(tiles: readonly TileLayout[], snapshot: HomeySnapshot
   });
 }
 
+/** The tiles of which the hub does not have what they stand on. What the key may not read is not taken for gone. */
+export function goneTiles(tiles: readonly TileLayout[], snapshot: HomeySnapshot): TileLayout[] {
+  const missing = missingFeatures(snapshot.scopes);
+  return tiles.filter((tile) => isKnownKind(tile.spec.kind) && !missing.includes(tile.spec.kind === 'flow' ? 'readFlows' : 'readDevices') && drawnTile(tile, snapshot) === null);
+}
+
+/** What a tile that is not drawn stood on: its device or flow, or its value when the device is still there. */
+function lostRef(tile: TileLayout, snapshot: HomeySnapshot): string {
+  const [base = '', value] = tileRefs(tile);
+  return value !== undefined && Object.hasOwn(snapshot.devices, base) ? value : base;
+}
+
+/** The floor plan of a section, with where its tiles stand and what stood where something is gone; a tile beneath the plan is in neither. */
+function drawnPlan(view: PlanView, tiles: readonly TileLayout[], shown: readonly { tile: TileLayout }[], snapshot: HomeySnapshot): DrawnPlan {
+  return {
+    view,
+    spots: Object.fromEntries(shown.flatMap(({ tile: { id, at } }) => (at ? [[id, at]] : []))),
+    gone: goneTiles(tiles, snapshot).flatMap((tile) => (tile.at ? [{ tileId: tile.id, ref: lostRef(tile, snapshot), label: tile.label, spots: tile.at }] : [])),
+  };
+}
+
 function blockOf(section: SectionLayout, snapshot: HomeySnapshot, locale: string): Block {
   if (section.kind === 'hero') {
     return {
@@ -85,7 +114,8 @@ function blockOf(section: SectionLayout, snapshot: HomeySnapshot, locale: string
       ...(section.span && section.span !== 1 ? { span: section.span } : {}),
     };
   }
-  const tiles = drawnTiles(section.tiles, snapshot).map(({ spec }) => spec);
+  const shown = drawnTiles(section.tiles, snapshot);
+  const tiles = shown.map(({ spec }) => spec);
   const { zone } = section;
   return sectionBlock({
     id: section.id, kind: section.kind, titleKey: zone === undefined ? `section.${section.kind}` : roomTitleKey(zone), tiles, name: section.name, icon: section.icon,
@@ -94,6 +124,11 @@ function blockOf(section: SectionLayout, snapshot: HomeySnapshot, locale: string
     ...(section.span && section.span !== 1 ? { span: section.span } : {}),
     ...(section.frame === false ? { frame: false } : {}),
     ...(section.heading === false ? { heading: false } : {}),
+    ...(section.folded ? { folded: true } : {}),
+    ...(section.title ? { title: section.title } : {}),
+    ...(section.counter === false ? { counter: false } : {}),
+    ...(section.backdrop ? { backdrop: section.backdrop } : {}),
+    ...(section.plan ? { plan: drawnPlan(section.plan, section.tiles, shown, snapshot) } : {}),
   });
 }
 
@@ -108,17 +143,22 @@ export function boardFromLayout(board: DashboardLayout, snapshot: HomeySnapshot,
   const left = paired.filter((entry) => entry.column === 'left').map((entry) => entry.block);
   const right = paired.filter((entry) => entry.column === 'right').map((entry) => entry.block);
   if (!board.arrangement) return { id: board.id, left, right };
+  if (board.arrangement.kind === 'pages') return { id: board.id, left: paired.filter((_, at) => isPage(sections[at]!)).map((entry) => entry.block), right: [], arrangement: board.arrangement };
   if (board.arrangement.kind === 'grid') {
     return { id: board.id, left, right, arrangement: board.arrangement, blocks: paired.map((entry) => entry.block) };
   }
-  const sec = sections.find((s) => s.kind !== 'hero');
-  const firstTile = sec?.tiles[0];
-  const tile = firstTile ? drawnTile(firstTile, snapshot) : null;
-  const missing = firstTile !== undefined && tile === null;
-  return {
-    id: board.id, left, right, arrangement: board.arrangement,
-    panel: { hideHeader: board.arrangement.hideHeader === true, sectionId: sec?.id ?? null, tile, missing },
-  };
+  const at = sections.findIndex((s) => s.kind !== 'hero');
+  return { id: board.id, left, right, arrangement: board.arrangement, panel: panelView(board.arrangement, sections[at], paired[at]?.block, snapshot) };
+}
+
+/** What a panel shows, and how: the whole of its section when that is a floor plan, otherwise the first tile of it. */
+function panelView({ hideHeader, full, corner = 'br' }: Extract<BoardArrangement, { kind: 'panel' }>, section: SectionLayout | undefined, block: Block | undefined, snapshot: HomeySnapshot): PanelView {
+  // it fills the dashboard, so it is never one row there, and there is no photo behind it
+  const plan = block?.type === 'section' && block.section.plan ? withFields(block.section, { folded: undefined, backdrop: undefined }) : null;
+  const first = plan ? undefined : section?.tiles[0];
+  const tile = first ? drawnTile(first, snapshot) : null;
+  const view = { hideHeader: hideHeader === true, sectionId: section?.id ?? null, tile, missing: first !== undefined && tile === null, ...(plan ? { plan } : {}) };
+  return full ? { ...view, full, corner } : view;
 }
 
 /**
@@ -169,5 +209,13 @@ export function heroFromChoice(choice: HeroChoice, snapshot: HomeySnapshot, loca
     line: choice.line && exists(choice.line, snapshot) ? choice.line : null,
     name: choice.name,
     net: stats.some((stat) => stat.role === 'net') ? sources : null,
+    ...(choice.nameText ? { nameText: choice.nameText } : {}),
+    ...(choice.lineText ? { lineText: choice.lineText } : {}),
   };
+}
+
+/** The own greeting of a dashboard, otherwise that of the Overzicht, also for the screen with the rooms and a room; null is the usual one. */
+export function greetingOf(layout: HubLayout, boardId: string): ValueText | null {
+  const of = (id: string): ValueText | undefined => layout.dashboards.find((d) => d.id === id)?.greeting;
+  return of(boardId) ?? of(OVERVIEW_ID) ?? null;
 }

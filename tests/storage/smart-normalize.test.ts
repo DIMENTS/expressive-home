@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import type { TileSpec } from '../../src/dashboard/types';
+import type { GestureAction, TileSpec } from '../../src/dashboard/types';
 import { LIMITS, type HubLayout, type SectionLayout, type TileLayout } from '../../src/layout/types';
 import { normalizeHubLayout } from '../../src/storage/layout-normalize';
 import { flowTile, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../helpers/layout';
@@ -121,4 +121,79 @@ test('a section can be shown when, but never on the tile itself and never the he
   expect(Object.hasOwn(hero!, 'show')).toBe(false);
   expect(a!.show).toEqual([{ value: ref('p', 'onoff'), is: true }]);
   expect(Object.hasOwn(b!, 'show')).toBe(false);
+});
+
+test('a tap that opens a pop-up keeps its dashboard, its section or its room', () => {
+  const tapOf = (tap: unknown): unknown => tileOf(rawTile(tileLayout(lamp), { tap })).tap;
+  for (const tap of [
+    { do: 'popup', boardId: 'd-buiten' }, { do: 'popup', boardId: 'overview', sectionId: 'type:lights' }, { do: 'popup', zoneId: 'zone-1' },
+  ]) expect(tapOf({ ...tap, extra: 1 })).toEqual(tap);
+  expect(tileOf(rawTile(flowTile('t-2', 'f'), { tap: { do: 'popup', zoneId: 'zone-1' } }))).not.toHaveProperty('tap');
+});
+
+test('a pop-up that cannot be is no own tap at all: a wrong section never opens the whole dashboard', () => {
+  const tapOf = (tap: unknown): unknown => tileOf(rawTile(tileLayout(lamp), { tap })).tap;
+  for (const tap of [
+    { do: 'popup' }, { do: 'popup', boardId: 'view:rooms' }, { do: 'popup', boardId: '' }, { do: 'popup', boardId: 5, zoneId: 'zone-1' },
+    { do: 'popup', boardId: 'd-buiten', sectionId: 'no section' }, { do: 'popup', boardId: 'd-buiten', sectionId: '' }, { do: 'popup', boardId: 'd-buiten', sectionId: null },
+    { do: 'popup', sectionId: 'own:s-a' }, { do: 'popup', zoneId: '' }, { do: 'popup', zoneId: '__proto__' },
+  ]) expect([tap, tapOf(tap)]).toEqual([tap, undefined]);
+});
+
+// ----- holding and a double tap, and on which screens -----
+
+const ACTIONS: GestureAction[] = [
+  { do: 'self' }, { do: 'open' }, { do: 'nothing' }, { do: 'rooms' }, { do: 'room', zoneId: 'zone-1' }, { do: 'board', boardId: 'd-buiten' }, { do: 'flow', flowId: 'f1', flowKind: 'advanced' },
+  { do: 'popup', boardId: 'd-buiten', sectionId: 'own:s-a' }, { do: 'popup', boardId: 'd-buiten' }, { do: 'popup', zoneId: 'zone-1' },
+];
+
+test('holding and a double tap come back with every sort of action, each only with its own fields', () => {
+  for (const [at, action] of ACTIONS.entries()) {
+    const other = ACTIONS[(at + 1) % ACTIONS.length]!;
+    const tile = tileOf(rawTile(tileLayout(lamp), { hold: { ...action, extra: 1 }, double: { ...other, evil: '<b>' } }));
+    expect([tile.hold, tile.double]).toEqual([action, other]);
+    expect(tileOf(round(tile) as TileLayout)).toEqual(tile);
+  }
+});
+
+test('what a tile does of itself is a choice for holding and a double tap, never for the tap', () => {
+  const tile = tileOf(rawTile(tileLayout(lamp), { tap: { do: 'self' }, hold: { do: 'self' }, double: { do: 'self' } }));
+  expect(tile).not.toHaveProperty('tap');
+  expect([tile.hold, tile.double]).toEqual([{ do: 'self' }, { do: 'self' }]);
+});
+
+test('a gesture that cannot be falls away and leaves the rest', () => {
+  for (const wrong of [{ do: 'explode' }, { do: 'popup' }, { do: 'flow', flowId: 'f1' }, { do: 'board', boardId: 'view:rooms' }, 'self', null, [], 5]) {
+    const tile = tileOf(rawTile(tileLayout(lamp), { hold: wrong, double: wrong, tap: { do: 'rooms' } }));
+    expect([wrong, tile]).toEqual([wrong, tileLayout(lamp, { tap: { do: 'rooms' } })]);
+  }
+});
+
+test('a widget and a flow button have no gesture of their own, but can belong on some screens; the hero belongs on all', () => {
+  const extra = { hold: { do: 'open' }, double: { do: 'nothing' }, screens: ['wall'] };
+  for (const plain of [tileLayout(widget), flowTile('t-2', 'f')]) expect(tileOf(rawTile(plain, extra))).toEqual({ ...plain, screens: ['wall'] });
+  const layout = hubLayout([overview([{ ...heroSection('hero:main'), ...extra } as unknown as SectionLayout, { ...ownSection('own:s-a'), ...extra } as unknown as SectionLayout])]);
+  expect(normalizeHubLayout(round(layout))!.dashboards[0]!.sections).toEqual([heroSection('hero:main'), ownSection('own:s-a', [], { screens: ['wall'] })]);
+});
+
+test('the screens of a tile and a section are kept once each, in one order; none that can be, or all of them, is no choice', () => {
+  const kept = (screens: unknown): unknown[] => {
+    const layout = hubLayout([overview([ownSection('own:s-a', [rawTile(sensorTile('t-1', 'd1'), { screens })], { screens } as Partial<SectionLayout>)])]);
+    const section = sectionOf(round(layout));
+    return [section.tiles[0]!.screens, section.screens];
+  };
+  for (const [screens, expected] of [
+    [['laptop', 'phone'], ['phone', 'laptop']], [['wall', 'fridge', 'wall', 5, null, 'tablet'], ['tablet', 'wall']], [['phone'], ['phone']],
+    [['phone', 'tablet', 'wall', 'laptop'], undefined], [['laptop', 'wall', 'tablet', 'phone', 'phone'], undefined], [[], undefined], [['fridge', '__proto__'], undefined],
+    ['phone', undefined], [{ 0: 'phone' }, undefined], [null, undefined],
+  ]) expect([screens, kept(screens)]).toEqual([screens, [expected, expected]]);
+});
+
+test('a layout without them keeps the same text, letter by letter', () => {
+  const before = JSON.stringify(normalizeHubLayout(round(smart())));
+  expect(before).toBe(JSON.stringify(normalizeHubLayout(JSON.parse(before))));
+  expect(before).not.toMatch(/"(hold|double|screens)"/);
+  // and what is chosen stands between the limits and the photo, whatever the order it came in
+  const tile = tileOf({ ...sensorTile('t-1', 'd1', 'measure_co2'), photo: 'asset:zee', screens: ['wall'], double: { do: 'open' }, hold: { do: 'self' }, limits: { measure_co2: { warn: { above: 1 } } } });
+  expect(Object.keys(tile)).toEqual(['id', 'spec', 'size', 'label', 'icon', 'source', 'limits', 'hold', 'double', 'screens', 'photo']);
 });

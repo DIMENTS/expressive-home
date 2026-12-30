@@ -473,8 +473,100 @@ import i_show_chart from '@material-symbols/svg-400/rounded/show_chart.svg?raw';
 import i_show_chart_fill from '@material-symbols/svg-400/rounded/show_chart-fill.svg?raw';
 import i_grid_view from '@material-symbols/svg-400/rounded/grid_view.svg?raw';
 import i_grid_view_fill from '@material-symbols/svg-400/rounded/grid_view-fill.svg?raw';
+import i_bottom_sheets from '@material-symbols/svg-400/rounded/bottom_sheets.svg?raw';
+import i_bottom_sheets_fill from '@material-symbols/svg-400/rounded/bottom_sheets-fill.svg?raw';
+import i_playlist_add from '@material-symbols/svg-400/rounded/playlist_add.svg?raw';
+import i_playlist_add_fill from '@material-symbols/svg-400/rounded/playlist_add-fill.svg?raw';
+import i_swipe from '@material-symbols/svg-400/rounded/swipe.svg?raw';
+import i_swipe_fill from '@material-symbols/svg-400/rounded/swipe-fill.svg?raw';
+import i_chevron_left from '@material-symbols/svg-400/rounded/chevron_left.svg?raw';
+import i_chevron_left_fill from '@material-symbols/svg-400/rounded/chevron_left-fill.svg?raw';
+import i_folder from '@material-symbols/svg-400/rounded/folder.svg?raw';
+import i_folder_fill from '@material-symbols/svg-400/rounded/folder-fill.svg?raw';
+import i_image from '@material-symbols/svg-400/rounded/image.svg?raw';
+import i_image_fill from '@material-symbols/svg-400/rounded/image-fill.svg?raw';
+import i_text_fields from '@material-symbols/svg-400/rounded/text_fields.svg?raw';
+import i_text_fields_fill from '@material-symbols/svg-400/rounded/text_fields-fill.svg?raw';
+import i_interests from '@material-symbols/svg-400/rounded/interests.svg?raw';
+import i_interests_fill from '@material-symbols/svg-400/rounded/interests-fill.svg?raw';
+import i_photo_library from '@material-symbols/svg-400/rounded/photo_library.svg?raw';
+import i_photo_library_fill from '@material-symbols/svg-400/rounded/photo_library-fill.svg?raw';
+import i_wallpaper from '@material-symbols/svg-400/rounded/wallpaper.svg?raw';
+import i_wallpaper_fill from '@material-symbols/svg-400/rounded/wallpaper-fill.svg?raw';
+import i_add_photo_alternate from '@material-symbols/svg-400/rounded/add_photo_alternate.svg?raw';
+import i_add_photo_alternate_fill from '@material-symbols/svg-400/rounded/add_photo_alternate-fill.svg?raw';
+import i_slideshow from '@material-symbols/svg-400/rounded/slideshow.svg?raw';
+import i_slideshow_fill from '@material-symbols/svg-400/rounded/slideshow-fill.svg?raw';
+import i_checklist from '@material-symbols/svg-400/rounded/checklist.svg?raw';
+import i_checklist_fill from '@material-symbols/svg-400/rounded/checklist-fill.svg?raw';
 import i_backspace from '@material-symbols/svg-400/rounded/backspace.svg?raw';
 import i_backspace_fill from '@material-symbols/svg-400/rounded/backspace-fill.svg?raw';
+import i_view_column from '@material-symbols/svg-400/rounded/view_column.svg?raw';
+import i_view_column_fill from '@material-symbols/svg-400/rounded/view_column-fill.svg?raw';
+import i_layers from '@material-symbols/svg-400/rounded/layers.svg?raw';
+import i_layers_fill from '@material-symbols/svg-400/rounded/layers-fill.svg?raw';
+import i_space_bar from '@material-symbols/svg-400/rounded/space_bar.svg?raw';
+import i_space_bar_fill from '@material-symbols/svg-400/rounded/space_bar-fill.svg?raw';
+import i_label from '@material-symbols/svg-400/rounded/label.svg?raw';
+import i_label_fill from '@material-symbols/svg-400/rounded/label-fill.svg?raw';
+import i_chat_bubble from '@material-symbols/svg-400/rounded/chat_bubble.svg?raw';
+import i_chat_bubble_fill from '@material-symbols/svg-400/rounded/chat_bubble-fill.svg?raw';
+import i_pin from '@material-symbols/svg-400/rounded/pin.svg?raw';
+import i_pin_fill from '@material-symbols/svg-400/rounded/pin-fill.svg?raw';
+import i_linear_scale from '@material-symbols/svg-400/rounded/linear_scale.svg?raw';
+import i_linear_scale_fill from '@material-symbols/svg-400/rounded/linear_scale-fill.svg?raw';
+import i_donut_large from '@material-symbols/svg-400/rounded/donut_large.svg?raw';
+import i_donut_large_fill from '@material-symbols/svg-400/rounded/donut_large-fill.svg?raw';
+import i_sell from '@material-symbols/svg-400/rounded/sell.svg?raw';
+import i_sell_fill from '@material-symbols/svg-400/rounded/sell-fill.svg?raw';
+import i_view_quilt from '@material-symbols/svg-400/rounded/view_quilt.svg?raw';
+import i_view_quilt_fill from '@material-symbols/svg-400/rounded/view_quilt-fill.svg?raw';
+import i_data_object from '@material-symbols/svg-400/rounded/data_object.svg?raw';
+import i_data_object_fill from '@material-symbols/svg-400/rounded/data_object-fill.svg?raw';
+import i_format_indent_increase from '@material-symbols/svg-400/rounded/format_indent_increase.svg?raw';
+import i_format_indent_increase_fill from '@material-symbols/svg-400/rounded/format_indent_increase-fill.svg?raw';
+import i_format_indent_decrease from '@material-symbols/svg-400/rounded/format_indent_decrease.svg?raw';
+import i_format_indent_decrease_fill from '@material-symbols/svg-400/rounded/format_indent_decrease-fill.svg?raw';
+import i_touch_long from '@material-symbols/svg-400/rounded/touch_long.svg?raw';
+import i_touch_long_fill from '@material-symbols/svg-400/rounded/touch_long-fill.svg?raw';
+import i_touch_double from '@material-symbols/svg-400/rounded/touch_double.svg?raw';
+import i_touch_double_fill from '@material-symbols/svg-400/rounded/touch_double-fill.svg?raw';
+import i_laptop_windows from '@material-symbols/svg-400/rounded/laptop_windows.svg?raw';
+import i_laptop_windows_fill from '@material-symbols/svg-400/rounded/laptop_windows-fill.svg?raw';
+import i_wb_twilight from '@material-symbols/svg-400/rounded/wb_twilight.svg?raw';
+import i_wb_twilight_fill from '@material-symbols/svg-400/rounded/wb_twilight-fill.svg?raw';
+import i_ads_click from '@material-symbols/svg-400/rounded/ads_click.svg?raw';
+import i_ads_click_fill from '@material-symbols/svg-400/rounded/ads_click-fill.svg?raw';
+import i_fullscreen from '@material-symbols/svg-400/rounded/fullscreen.svg?raw';
+import i_fullscreen_fill from '@material-symbols/svg-400/rounded/fullscreen-fill.svg?raw';
+import i_terminal from '@material-symbols/svg-400/rounded/terminal.svg?raw';
+import i_terminal_fill from '@material-symbols/svg-400/rounded/terminal-fill.svg?raw';
+import i_flag from '@material-symbols/svg-400/rounded/flag.svg?raw';
+import i_flag_fill from '@material-symbols/svg-400/rounded/flag-fill.svg?raw';
+import i_handyman from '@material-symbols/svg-400/rounded/handyman.svg?raw';
+import i_handyman_fill from '@material-symbols/svg-400/rounded/handyman-fill.svg?raw';
+import i_zoom_in from '@material-symbols/svg-400/rounded/zoom_in.svg?raw';
+import i_zoom_in_fill from '@material-symbols/svg-400/rounded/zoom_in-fill.svg?raw';
+import i_zoom_out from '@material-symbols/svg-400/rounded/zoom_out.svg?raw';
+import i_zoom_out_fill from '@material-symbols/svg-400/rounded/zoom_out-fill.svg?raw';
+import i_fit_screen from '@material-symbols/svg-400/rounded/fit_screen.svg?raw';
+import i_fit_screen_fill from '@material-symbols/svg-400/rounded/fit_screen-fill.svg?raw';
+import i_arrow_selector_tool from '@material-symbols/svg-400/rounded/arrow_selector_tool.svg?raw';
+import i_arrow_selector_tool_fill from '@material-symbols/svg-400/rounded/arrow_selector_tool-fill.svg?raw';
+import i_crop_square from '@material-symbols/svg-400/rounded/crop_square.svg?raw';
+import i_crop_square_fill from '@material-symbols/svg-400/rounded/crop_square-fill.svg?raw';
+import i_grid_on from '@material-symbols/svg-400/rounded/grid_on.svg?raw';
+import i_grid_on_fill from '@material-symbols/svg-400/rounded/grid_on-fill.svg?raw';
+import i_add_location_alt from '@material-symbols/svg-400/rounded/add_location_alt.svg?raw';
+import i_add_location_alt_fill from '@material-symbols/svg-400/rounded/add_location_alt-fill.svg?raw';
+import i_rotate_right from '@material-symbols/svg-400/rounded/rotate_right.svg?raw';
+import i_rotate_right_fill from '@material-symbols/svg-400/rounded/rotate_right-fill.svg?raw';
+import i_pentagon from '@material-symbols/svg-400/rounded/pentagon.svg?raw';
+import i_pentagon_fill from '@material-symbols/svg-400/rounded/pentagon-fill.svg?raw';
+import i_window from '@material-symbols/svg-400/rounded/window.svg?raw';
+import i_window_fill from '@material-symbols/svg-400/rounded/window-fill.svg?raw';
+import i_flip from '@material-symbols/svg-400/rounded/flip.svg?raw';
+import i_flip_fill from '@material-symbols/svg-400/rounded/flip-fill.svg?raw';
 
 export const ICON_NAMES = [
   'tablet', 'bedtime',
@@ -502,6 +594,12 @@ export const ICON_NAMES = [
   'cleaning_services', 'dishwasher', 'electric_car', 'swap_horiz', 'home_pin',
   'oven_gen', 'skillet_cooktop', 'range_hood', 'humidity_low', 'humidity_high', 'door_open', 'calendar_add_on',
   'fit_width', 'visibility_off', 'show_chart', 'grid_view',
+  'bottom_sheets', 'playlist_add', 'swipe', 'chevron_left',
+  'folder', 'image', 'text_fields', 'interests', 'photo_library', 'wallpaper', 'add_photo_alternate', 'slideshow', 'checklist',
+  'view_column', 'layers', 'space_bar', 'label', 'chat_bubble', 'pin', 'linear_scale', 'donut_large', 'sell', 'view_quilt', 'data_object', 'format_indent_increase', 'format_indent_decrease',
+  'touch_long', 'touch_double', 'laptop_windows', 'wb_twilight',
+  'ads_click', 'fullscreen', 'terminal', 'flag', 'handyman',
+  'zoom_in', 'zoom_out', 'fit_screen', 'arrow_selector_tool', 'crop_square', 'grid_on', 'add_location_alt', 'rotate_right', 'pentagon', 'window', 'flip',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -530,6 +628,19 @@ export const ICONS: Readonly<Record<IconName, { outline: string; fill: string }>
   visibility_off: { outline: i_visibility_off, fill: i_visibility_off_fill },
   show_chart: { outline: i_show_chart, fill: i_show_chart_fill },
   grid_view: { outline: i_grid_view, fill: i_grid_view_fill },
+  bottom_sheets: { outline: i_bottom_sheets, fill: i_bottom_sheets_fill },
+  playlist_add: { outline: i_playlist_add, fill: i_playlist_add_fill },
+  swipe: { outline: i_swipe, fill: i_swipe_fill },
+  chevron_left: { outline: i_chevron_left, fill: i_chevron_left_fill },
+  folder: { outline: i_folder, fill: i_folder_fill },
+  image: { outline: i_image, fill: i_image_fill },
+  text_fields: { outline: i_text_fields, fill: i_text_fields_fill },
+  interests: { outline: i_interests, fill: i_interests_fill },
+  photo_library: { outline: i_photo_library, fill: i_photo_library_fill },
+  wallpaper: { outline: i_wallpaper, fill: i_wallpaper_fill },
+  add_photo_alternate: { outline: i_add_photo_alternate, fill: i_add_photo_alternate_fill },
+  slideshow: { outline: i_slideshow, fill: i_slideshow_fill },
+  checklist: { outline: i_checklist, fill: i_checklist_fill },
   cloud: { outline: i_cloud, fill: i_cloud_fill },
   cloud_off: { outline: i_cloud_off, fill: i_cloud_off_fill },
   progress_activity: { outline: i_progress_activity, fill: i_progress_activity_fill },
@@ -744,4 +855,37 @@ export const ICONS: Readonly<Record<IconName, { outline: string; fill: string }>
   block: { outline: i_block, fill: i_block_fill },
   code: { outline: i_code, fill: i_code_fill },
   open_in_new: { outline: i_open_in_new, fill: i_open_in_new_fill },
+  view_column: { outline: i_view_column, fill: i_view_column_fill },
+  layers: { outline: i_layers, fill: i_layers_fill },
+  space_bar: { outline: i_space_bar, fill: i_space_bar_fill },
+  label: { outline: i_label, fill: i_label_fill },
+  chat_bubble: { outline: i_chat_bubble, fill: i_chat_bubble_fill },
+  pin: { outline: i_pin, fill: i_pin_fill },
+  linear_scale: { outline: i_linear_scale, fill: i_linear_scale_fill },
+  donut_large: { outline: i_donut_large, fill: i_donut_large_fill },
+  sell: { outline: i_sell, fill: i_sell_fill },
+  view_quilt: { outline: i_view_quilt, fill: i_view_quilt_fill },
+  data_object: { outline: i_data_object, fill: i_data_object_fill },
+  format_indent_increase: { outline: i_format_indent_increase, fill: i_format_indent_increase_fill },
+  format_indent_decrease: { outline: i_format_indent_decrease, fill: i_format_indent_decrease_fill },
+  touch_long: { outline: i_touch_long, fill: i_touch_long_fill },
+  touch_double: { outline: i_touch_double, fill: i_touch_double_fill },
+  laptop_windows: { outline: i_laptop_windows, fill: i_laptop_windows_fill },
+  wb_twilight: { outline: i_wb_twilight, fill: i_wb_twilight_fill },
+  ads_click: { outline: i_ads_click, fill: i_ads_click_fill },
+  fullscreen: { outline: i_fullscreen, fill: i_fullscreen_fill },
+  terminal: { outline: i_terminal, fill: i_terminal_fill },
+  flag: { outline: i_flag, fill: i_flag_fill },
+  handyman: { outline: i_handyman, fill: i_handyman_fill },
+  zoom_in: { outline: i_zoom_in, fill: i_zoom_in_fill },
+  zoom_out: { outline: i_zoom_out, fill: i_zoom_out_fill },
+  fit_screen: { outline: i_fit_screen, fill: i_fit_screen_fill },
+  arrow_selector_tool: { outline: i_arrow_selector_tool, fill: i_arrow_selector_tool_fill },
+  crop_square: { outline: i_crop_square, fill: i_crop_square_fill },
+  grid_on: { outline: i_grid_on, fill: i_grid_on_fill },
+  add_location_alt: { outline: i_add_location_alt, fill: i_add_location_alt_fill },
+  rotate_right: { outline: i_rotate_right, fill: i_rotate_right_fill },
+  pentagon: { outline: i_pentagon, fill: i_pentagon_fill },
+  window: { outline: i_window, fill: i_window_fill },
+  flip: { outline: i_flip, fill: i_flip_fill },
 };

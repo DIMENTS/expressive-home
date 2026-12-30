@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createWall, type Wall } from '../../../src/ui/app/wall';
+import { createWall, FRAME_USE_MOST_MS, FRAME_USE_MS, type Wall } from '../../../src/ui/app/wall';
 import { defaultWall, type WallSettings } from '../../../src/wall/settings';
 
 const MINUTE = 60_000;
@@ -616,5 +616,110 @@ test('what stands on the rest screen to be touched, a message, takes its own tou
   expect(send('pointerdown', { pointerType: 'touch' })).toEqual(swallowed);
   expect(send('click', {}, inside)).toEqual(swallowed);
   vi.advanceTimersByTime(1000);
+  expect(s.wall.shown).toBe('none');
+});
+
+// ----- a widget that is used: the page sees nothing of what happens in its box -----
+
+test('the use of a widget is a sign of life, as a touch is', () => {
+  const s = setup();
+  vi.advanceTimersByTime(MINUTE);
+  s.wall.used();
+  vi.advanceTimersByTime(2 * MINUTE - 1);
+  expect(s.wall.shown).toBe('none');
+  vi.advanceTimersByTime(1);
+  expect(s.wall.shown).toBe('rest');
+});
+
+test('twice within five seconds counts once', () => {
+  const s = setup();
+  s.wall.used();
+  vi.advanceTimersByTime(FRAME_USE_MS - 1);
+  s.wall.used();
+  vi.advanceTimersByTime(2 * MINUTE - FRAME_USE_MS + 1);
+  expect(s.wall.shown).toBe('rest');
+});
+
+test('five seconds later it counts again', () => {
+  const s = setup();
+  s.wall.used();
+  vi.advanceTimersByTime(FRAME_USE_MS);
+  s.wall.used();
+  vi.advanceTimersByTime(2 * MINUTE - 1);
+  expect(s.wall.shown).toBe('none');
+  vi.advanceTimersByTime(1);
+  expect(s.wall.shown).toBe('rest');
+});
+
+test('a widget cannot wake the tablet, nor end a look at the rest screen', () => {
+  const s = setup();
+  vi.advanceTimersByTime(2 * MINUTE);
+  s.update.mockClear();
+  s.wall.used();
+  vi.advanceTimersByTime(1000);
+  expect([s.wall.shown, s.wall.leaving, s.ended.mock.calls.length]).toEqual(['rest', false, 0]);
+  s.wall.wake();
+  s.wall.preview('night');
+  s.wall.used();
+  expect([s.wall.shown, s.wall.leaving]).toEqual(['preview', false]);
+});
+
+/** A widget that says all the time that it is used. */
+function usedFor(wall: Wall, ms: number): void {
+  for (let gone = 0; gone < ms; gone += FRAME_USE_MS) {
+    wall.used();
+    vi.advanceTimersByTime(FRAME_USE_MS);
+  }
+}
+
+test('a widget that says so all the time keeps the tablet awake for half an hour at the most, and a true sign begins that anew', () => {
+  const s = setup();
+  usedFor(s.wall, 20 * MINUTE);
+  send('pointerdown');
+  send('pointerup');
+  usedFor(s.wall, FRAME_USE_MOST_MS);
+  expect(s.wall.shown).toBe('none');
+  // from here it does not count any more
+  usedFor(s.wall, 2 * MINUTE - FRAME_USE_MS);
+  expect(s.wall.shown).toBe('rest');
+  usedFor(s.wall, 5 * MINUTE);
+  expect([s.wall.shown, s.began.mock.calls.length]).toEqual(['rest', 1]);
+});
+
+test('the touch that wakes is a true sign, and so is a flow that wakes', () => {
+  const s = setup();
+  usedFor(s.wall, 40 * MINUTE);
+  expect(s.wall.shown).toBe('rest');
+  send('pointerdown', { pointerType: 'mouse', pointerId: 1 });
+  send('pointerup', { pointerType: 'mouse', pointerId: 1 });
+  send('click');
+  vi.advanceTimersByTime(1000);
+  usedFor(s.wall, 20 * MINUTE);
+  expect(s.wall.shown).toBe('none');
+  usedFor(s.wall, 20 * MINUTE);
+  expect(s.wall.shown).toBe('rest');
+  s.wall.wake();
+  usedFor(s.wall, 20 * MINUTE);
+  expect(s.wall.shown).toBe('none');
+});
+
+test('a clock that is set back neither stops the use of a widget from counting nor makes it count for longer', () => {
+  const s = setup();
+  s.wall.used();
+  s.state.shift = -60 * MINUTE;
+  usedFor(s.wall, 20 * MINUTE);
+  expect(s.wall.shown).toBe('none');
+  usedFor(s.wall, 13 * MINUTE);
+  expect(s.wall.shown).toBe('rest');
+});
+
+test('on a device that is no wall tablet it does nothing, and the minutes begin when it becomes one', () => {
+  const s = setup({ on: false });
+  s.wall.used();
+  expect([s.wall.shown, vi.getTimerCount(), s.update.mock.calls.length]).toEqual(['none', 0, 0]);
+  vi.advanceTimersByTime(60 * MINUTE);
+  s.state.settings = { ...s.state.settings, on: true };
+  s.wall.changed();
+  usedFor(s.wall, 20 * MINUTE);
   expect(s.wall.shown).toBe('none');
 });

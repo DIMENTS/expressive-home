@@ -1,0 +1,89 @@
+{
+  "format": 3,
+  "id": "t-4k2p9x0q7m1c8z3r",
+  "name": "Nachtzwaluw",
+  "maker": "voorbeeldmaker",
+  "base": "rustig",
+  "seed": "#3a5ba9",
+  "userSeed": false,
+  "knobs": {
+    "roundness": "very-round"
+  },
+  "app": "1.9.0",
+  "values": {
+    "both": {
+      "font-family": "asset:nachtletter",
+      "icon-file-power": "asset:maan",
+      "pick-living": "on"
+    },
+    "light": {
+      "page-bg": "#e8e4ff"
+    },
+    "dark": {
+      "page-bg": "#17132b"
+    }
+  },
+  "css": {
+    "version": 2,
+    "text": "::part(tile) { border-radius: 7px; box-shadow: 0 2px 6px #00000040; }\n"
+  },
+  "live": {
+    "light": {
+      "page-bg": {
+        "source": "sky",
+        "colours": {
+          "night": "#d9d6f5",
+          "morning": "#ffe9d6",
+          "day": "#e4f0ff",
+          "evening": "#f8dfe8"
+        }
+      }
+    }
+  },
+  "templates": {
+    "version": 1,
+    "items": [
+      {
+        "id": "tpl-aaaaaaaaaaaaaaaa",
+        "text": "<template name=\"Maanring\" for=\"light\"><face size=\"small wide\"><row><icon src=\"asset:ster\"/><stack><name/><state/></stack></row></face></template>"
+      },
+      {
+        "id": "tpl-bbbbbbbbbbbbbbbb",
+        "text": "<template name=\"Alles goed\" for=\"guard generic\"><face size=\"small wide\"><stack><name/><text part=\"woord\" size=\"l\">Op slot</text></stack></face><css>::part(woord) { color: #0a5c0a; }</css></template>"
+      }
+    ],
+    "kinds": {
+      "light": "tpl-aaaaaaaaaaaaaaaa",
+      "guard": "tpl-bbbbbbbbbbbbbbbb",
+      "generic": "tpl-bbbbbbbbbbbbbbbb"
+    }
+  },
+  "files": [
+    {
+      "name": "nachtletter",
+      "kind": "font",
+      "type": "font/woff2",
+      "bytes": 948,
+      "crc": "59cd8f46"
+    },
+    {
+      "name": "maan",
+      "kind": "icon",
+      "type": "image/svg+xml",
+      "bytes": 117,
+      "crc": "2596cb93"
+    },
+    {
+      "name": "ster",
+      "kind": "icon",
+      "type": "image/svg+xml",
+      "bytes": 120,
+      "crc": "517f5792"
+    }
+  ],
+  "embedded": {
+    "nachtletter": "d09GMgABAAAAAAO0AAoAAAAAFZwAAANoAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAagqjCJYJATYCJAOCFAuBDAAEIAVgByAb4A0IngVO2Tx6kh6F4OWcQvdFsCsEg+f5Y++5776fgeuiLJCKBCmw2cAriNY2kPH7+XW1djtPOrv5TztA76Bpd87r6gq1waHtHhvUoAZlkxteuzXF7IYo9v60u/MPf0gkg8OhEKoZjzHc/KOVxAUU8kmiiH7RXXUVZUu1MuMjXenORgaBTbHRq0dBFZVRxvCQ4dfjGexTRM2NGPFgSdYLtsHVHE5122FwPYYPHOTQzCuQPpB61jK4F88O9OWXF1JFA42McurcYLaCmuxg5iPulyzAi9+9O9c0hrdixaGbdpA98BEuQaJg68ET0Pe0d9qGP0qv78hkCHlCNnLOr4qc5e22u8yvOZPYDSXbRhkaFkXKsC/OJNJzfZOsxu6+Z30Xe9K5/nrsG47Hv/XwmMQ2UrIvyuaq41+SkbV8Sf73ZC3UPSWdCA6upMIQkRCbnL6tuJLZmc2h+RUoXn7TPAIeaHGJZj/4GZcyroABWvc8piyPHcWx19Tltau49pmWfPYUz34zlN++4lse88kDDZ4a1lKTOjRGSckoRCLqITl56CAOPacqz53Fufc05b27uPedjnz3Fu/+M5b//uJfEcspAl+INLCVhvRhEMOUWGmBmY8j88uLfGvxZS3URK04ZOKAArebWHZDV3Q7yUVOwkRMSvCQBKwG4S4fuQs7sasVdlrBElbdKNMNrnAbJOEsCAFvYXUfUwR5JDyKCo8iq63pZkhcf0CfFU177vJRQE0r7AJqulEWUDNIQgE1GTKSAToYjynLY0dx7PX1OrRl1HympVDzm6FiI3vdQQ1rFdCMklJAzUNyCjXPqSrUvKepUPOdjkLNf8YKNUUsF1DTwFZBE8NU0MzHUdCsxVfQxCGL6AqL8pfhv9uKzfMf3T4RITJf5MU1OI/z62V528K6Z5CEDEIggopYThH4QiQOmTigwGXIOGOALkae68hnOSuteetTVv6LVP9YwO9DiHpOywx1rhjI1oN++SLQrOnIhLf1mHaaxQuapFmTc7OttNF2RtOI0CBmvrXidjsp4a5W3QZlPPbaZ75TeTyxEMZfzhzP5RfedV2TFbv33NBMl7XQQxz7EEOyyFKLcC74qr6x58uWKmIDCNFuaR7N2Fv9y5yj4Z/J3sLa44gZtg0LzNNbDUscsD568V2UBAAA",
+    "maan": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTEyIDJhMTAgMTAgMCAxIDAgMTAgMTBBOCA4IDAgMCAxIDEyIDJ6Ii8+PC9zdmc+",
+    "ster": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTEyIDJsMyA3IDcgMS01IDUgMSA3LTYtNC02IDQgMS03LTUtNSA3LTF6Ii8+PC9zdmc+"
+  }
+}

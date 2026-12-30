@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { tipSeen } from './touch';
 
 // The charts with the example hub: the window of a sensor and of a window, a wide sensor tile, and the hero.
 
@@ -7,6 +8,7 @@ const PHONE: BrowserContextOptions = { ...WIDE, viewport: { width: 390, height: 
 
 async function open(browser: Browser, house: 'camper' | 'voorbeeldhuis', options: BrowserContextOptions = WIDE) {
   const context = await browser.newContext(options);
+  await tipSeen(context);
   const page = await context.newPage();
   const problems: string[] = [];
   const outside: string[] = [];

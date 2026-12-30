@@ -32,8 +32,9 @@ const KEEPALIVE_BYTES = 60_000;
 const CALLS: Record<string, DoorCall> = {
   'GET api/session': 'session', 'POST api/pair': 'pair', 'POST api/unpair': 'unpair',
   'GET api/layouts': 'layouts', 'PUT api/layouts': 'put-layouts', 'GET api/looks': 'looks', 'POST api/looks': 'looks-ops', 'GET api/widgets': 'widgets', 'POST api/widgets': 'widgets-ops',
+  'GET api/templates': 'templates', 'POST api/templates': 'templates-ops',
 };
-const CHANGES = new Set<DoorCall>(['put-layouts', 'looks-ops', 'widgets-ops']);
+const CHANGES = new Set<DoorCall>(['put-layouts', 'looks-ops', 'widgets-ops', 'templates-ops']);
 
 /** A no of the door as the answer the stores know from a hub at home. */
 const REFUSALS: Record<string, [number, unknown]> = {
@@ -46,10 +47,12 @@ const REFUSALS: Record<string, [number, unknown]> = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-interface Session { role: Role; boot: string; format: number; revisions: { layouts: number; looks: number; rescue: number; widgets: number }; can: DoorCan[] }
+/** `files`, `stores` and `templates`: only of an app on the hub that has them. */
+interface Revisions { layouts: number; looks: number; rescue: number; widgets: number; files?: number; stores?: number; templates?: number }
+interface Session { role: Role; boot: string; format: number; revisions: Revisions; can: DoorCan[] }
 
-/** The questions of the widgets, asked as they are. */
-type WidgetCall = 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar' | 'people';
+/** The questions of the widgets, of the files and of what widgets keep, asked as they are. */
+type WidgetCall = 'app-widget' | 'app-widget-api' | 'app-news' | 'calendar' | 'people' | 'files' | 'file' | 'stores' | 'store-ops';
 
 /** Which side is older when the shape of the documents differs: the app on the hub, or this page. */
 export type Mismatch = 'update-app' | 'reload';
@@ -57,16 +60,20 @@ export type Mismatch = 'update-app' | 'reload';
 function sessionOf(value: unknown): Session | null {
   if (!isRecord(value) || !isRecord(value['device']) || !isRecord(value['revisions'])) return null;
   const role = value['device']['role'];
-  const { layouts, looks, rescue, widgets } = value['revisions'];
+  const { layouts, looks, rescue, widgets, files, stores, templates } = value['revisions'];
   if ((role !== 'use' && role !== 'edit') || typeof value['boot'] !== 'string' || typeof value['format'] !== 'number') return null;
   if (![layouts, looks, rescue, widgets].every((n) => typeof n === 'number')) return null;
   // another shape of the documents: this page only looks, so neither side loses what the other knows
   const can = Array.isArray(value['can']) ? DOOR_CAN.filter((one) => (value['can'] as unknown[]).includes(one)) : [];
-  return { role: value['format'] === SHARED_FORMAT ? role : 'use', boot: value['boot'], format: value['format'], revisions: { layouts, looks, rescue, widgets } as Session['revisions'], can };
+  const revisions = {
+    layouts, looks, rescue, widgets, ...(typeof files === 'number' ? { files } : {}), ...(typeof stores === 'number' ? { stores } : {}),
+    ...(typeof templates === 'number' ? { templates } : {}),
+  } as Revisions;
+  return { role: value['format'] === SHARED_FORMAT ? role : 'use', boot: value['boot'], format: value['format'], revisions, can };
 }
 
 export function createDoorLink(deps: DoorLinkDeps) {
-  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), night: new Set(), build: new Set(), role: new Set(), access: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set(), wall: new Set(), name: new Set() };
+  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), files: new Set(), store: new Set(), templates: new Set(), night: new Set(), build: new Set(), role: new Set(), access: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set(), wall: new Set(), name: new Set() };
   const holders = new Set<object>();
   let timer: unknown = null;
   let asleep = false;
@@ -134,7 +141,7 @@ export function createDoorLink(deps: DoorLinkDeps) {
       }
     }
     const answer = await ask({ call, token, ...(CHANGES.has(call) ? { format: SHARED_FORMAT } : {}), ...sent });
-    return call === 'put-layouts' ? answer['doc'] : call === 'looks-ops' || call === 'widgets-ops' ? answer['doc'] : answer;
+    return CHANGES.has(call) ? answer['doc'] : answer;
   }
 
   function stopTimer(): void {
@@ -147,15 +154,23 @@ export function createDoorLink(deps: DoorLinkDeps) {
     if (holders.size > 0 && !asleep) timer = deps.setTimeout(() => { void look(); }, resting ? REST_POLL_MS : POLL_MS);
   }
 
+  function unpaired(): void {
+    holders.clear();
+    up = false;
+    last = null;
+    emit('unpaired', null);
+  }
+
   /** A look is on its way: another waits for it. */
   let looking = false;
 
   /** One look at the revisions: what changed is told, and the first look after nothing or a failure opens. */
   async function look(): Promise<void> {
     stopTimer();
-    if (looking) return;
+    if (looking || holders.size === 0) return;
     const token = deps.token();
-    if (token === null || holders.size === 0) return;
+    // another page of this browser ended the pairing: it counts for this one too
+    if (token === null) { unpaired(); return; }
     looking = true;
     try {
       await lookWith(token);
@@ -171,10 +186,7 @@ export function createDoorLink(deps: DoorLinkDeps) {
       seen = sessionOf(await ask({ call: 'session', token }));
     } catch (error) {
       if (error instanceof RequestError && error.status === 401) {
-        holders.clear();
-        up = false;
-        last = null;
-        emit('unpaired', null);
+        unpaired();
         return;
       }
     }
@@ -192,11 +204,16 @@ export function createDoorLink(deps: DoorLinkDeps) {
       }
       const { revisions } = seen;
       if (before === null || before.boot !== seen.boot) {
-        emit('open', { revision: revisions.layouts, role: seen.role, looks: revisions.looks, rescue: revisions.rescue, widgets: revisions.widgets });
+        const { layouts: revision, ...others } = revisions;
+        emit('open', { revision, role: seen.role, ...others });
       } else {
         if (revisions.layouts !== before.revisions.layouts) emit('layouts', { revision: revisions.layouts });
         if (revisions.looks !== before.revisions.looks || revisions.rescue !== before.revisions.rescue) emit('looks', { revision: revisions.looks });
         if (revisions.widgets !== before.revisions.widgets) emit('widgets', { revision: revisions.widgets });
+        if (revisions.files !== undefined && revisions.files !== before.revisions.files) emit('files', { revision: revisions.files });
+        // in which store it was, the door does not say
+        if (revisions.stores !== undefined && revisions.stores !== before.revisions.stores) emit('store', { id: null, revision: revisions.stores });
+        if (revisions.templates !== undefined && revisions.templates !== before.revisions.templates) emit('templates', { revision: revisions.templates });
         if (seen.role !== before.role) emit('role', seen.role);
       }
     }
@@ -212,7 +229,7 @@ export function createDoorLink(deps: DoorLinkDeps) {
     return () => deps.clearTimeout(handle);
   }
 
-  /** A question of the widgets to the door, with the pairing of this page; its no comes back as the error of a hub at home. */
+  /** A question of the widgets, the files or what widgets keep to the door, with the pairing of this page; its no comes back as the error of a hub at home. */
   async function call(name: WidgetCall, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const token = deps.token();
     if (token === null) throw new RequestError(401, { error: 'not-paired' });
@@ -229,6 +246,8 @@ export function createDoorLink(deps: DoorLinkDeps) {
       return () => { canListeners.delete(listener); };
     },
     up: (): boolean => up,
+    /** Which start of the app on the hub the last look was at; null: none. */
+    boot: (): string | null => last?.boot ?? null,
     /** Whether the app on the hub keeps the documents in another shape than this page, and which side is older. */
     mismatch: (): Mismatch | null => (last === null || last.format === SHARED_FORMAT ? null : last.format < SHARED_FORMAT ? 'update-app' : 'reload'),
     /** Looks at once, and every so often, until what is returned is called. */

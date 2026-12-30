@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
 import { addWidgets, everyTileWide, notWide } from './fits';
+import { finger, tipSeen } from './touch';
 
 // The dashboard on a phone, with the example hub, in Chromium and WebKit.
 
@@ -9,6 +10,7 @@ const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, sc
 /** A phone with the example hub open; collects what must never happen. */
 async function phone(browser: Browser, options: BrowserContextOptions = {}) {
   const context = await browser.newContext({ ...PHONE, ...options });
+  await tipSeen(context);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') problems.push(`console: ${message.text()}`); });
@@ -58,12 +60,6 @@ const textOver = (page: Page) => page.evaluate(() => {
   return found;
 });
 
-/** A finger, over the protocol of Chromium: the only one that makes real touches. */
-async function finger(page: Page) {
-  const client = await page.context().newCDPSession(page);
-  return (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-}
-
 for (const [width, colorScheme, locale] of [[320, 'light', 'nl-NL'], [320, 'dark', 'en-GB'], [360, 'light', 'en-GB'], [390, 'dark', 'nl-NL'], [430, 'light', 'nl-NL']] as const) {
   test(`nothing is outside the window: ${width} wide, ${colorScheme}, ${locale}`, async ({ browser }) => {
     const { context, page, clean, example } = await phone(browser, { viewport: { width, height: 800 }, screen: { width, height: 800 }, colorScheme, locale });
@@ -101,6 +97,8 @@ const twice = (page: Page) => page.evaluate(() => {
 
 for (const [width, locale] of [[320, 'nl-NL'], [360, 'en-GB'], [390, 'nl-NL']] as const) test(`text twice as large stays inside the window: ${width} wide, ${locale}`, async ({ browser }) => {
   const { context, page, clean, example } = await phone(browser, { viewport: { width, height: 800 }, screen: { width, height: 800 }, locale });
+  // the sizes are there once the app is, which in English waits for its texts
+  await expect(page.getByRole('button', { name: /in een camper|camper van/i }).first()).toBeVisible();
   await twice(page);
   await page.waitForTimeout(200);
   expect(await inside(page)).toBe(true);

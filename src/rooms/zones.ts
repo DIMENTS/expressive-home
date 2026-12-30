@@ -15,7 +15,7 @@ export function zoneIcon(icon: string | undefined): IconName {
 }
 
 /** The zones as the hub orders them where it tells, otherwise by name; each followed by its own. */
-function zonesInOrder(zones: Record<string, Zone>, locale: string): Zone[] {
+export function zonesInOrder(zones: Record<string, Zone>, locale: string): Zone[] {
   const first = (zone: Zone): number => zone.order ?? Number.POSITIVE_INFINITY;
   const all = Object.values(zones).sort((a, b) => (first(a) === first(b) ? a.name.localeCompare(b.name, locale) : first(a) - first(b)));
   const seen = new Set<string>();

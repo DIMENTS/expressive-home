@@ -200,3 +200,9 @@ test('an hour of points every five seconds is one line on a narrow chart, not pi
   expect((inside(chart, 'path.line').getAttribute('d')!.match(/M/g) ?? []).length).toBe(1);
   expect([...chart.shadowRoot!.querySelectorAll('.times span')].map((span) => span.textContent)).toEqual(['14:30', '14:45', '15:00', '15:15', 'nu']);
 });
+
+test('a finger that goes across on a chart is for the chart, and on the soft area of a tile for what it lies on', async () => {
+  const own = async (props: Record<string, unknown>) => inside(await mount<MhChart>('mh-chart', { ...base(), ...props }), '.plot').hasAttribute('data-own-swipe');
+  expect([await own({}), await own({ variant: 'hero' }), await own({ series: null, loading: true }), await own(together())]).toEqual([true, true, true, true]);
+  expect([await own({ variant: 'tile' }), await own({ variant: 'tile', series: null, loading: true }), await own({ ...together(), variant: 'tile' })]).toEqual([false, false, false]);
+});

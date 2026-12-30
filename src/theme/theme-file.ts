@@ -1,5 +1,7 @@
 import { isValidSeed } from './engine';
 import { EMPTY_BASE, KNOB_VALUES, VALUE_LAYERS, isBase, type KnobName, type Knobs, type ThemeCss, type ThemeFile, type ThemeValues } from './look';
+import { isPickName } from './picks';
+import { withoutAssets } from './theme-assets';
 
 /** The limits of what is kept of themes. */
 export const LIMITS_LOOKS = { themes: 50, nameLength: 60, fileBytes: 65536, valuesPerLayer: 600, valueLength: 200, totalBytes: 1_048_576 } as const;
@@ -37,6 +39,13 @@ const LATEST_FORMAT = 2;
 const VALUE_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const UNSAFE_KEYS = new Set(['__proto__']);
 
+/** Whether something can stand in a layer of a theme: a name of the right shape, with text of a sane length. */
+export const isThemeValue = (name: string, value: unknown): value is string =>
+  VALUE_NAME.test(name) && typeof value === 'string' && value.length <= LIMITS_LOOKS.valueLength && !UNPRINTABLE_ONE.test(value);
+
+/** Whether something is a knob, in one of its positions. */
+export const isKnob = (name: string, value: unknown): boolean => Object.hasOwn(KNOB_VALUES, name) && (KNOB_VALUES[name as KnobName] as readonly unknown[]).includes(value);
+
 /** The values of a format-2 theme, layer by layer: names of the right shape with text of a sane length, the rest named. */
 function parseValues(raw: unknown, dropped: string[]): ThemeValues | undefined {
   if (raw === undefined) return undefined;
@@ -57,8 +66,7 @@ function parseValues(raw: unknown, dropped: string[]): ThemeValues | undefined {
     for (const name of Object.keys(layerRaw)) {
       if (UNSAFE_KEYS.has(name)) continue;
       const value = layerRaw[name];
-      const fits = VALUE_NAME.test(name) && typeof value === 'string' && value.length <= LIMITS_LOOKS.valueLength && !UNPRINTABLE_ONE.test(value);
-      if (!fits || count >= LIMITS_LOOKS.valuesPerLayer) {
+      if (!isThemeValue(name, value) || count >= LIMITS_LOOKS.valuesPerLayer) {
         dropped.push(`values.${layer}.${name}`);
         continue;
       }
@@ -70,17 +78,21 @@ function parseValues(raw: unknown, dropped: string[]): ThemeValues | undefined {
   return Object.keys(values).length > 0 ? values : undefined;
 }
 
+/** A version of own CSS: a whole number from 1 to 99. */
+export const isCssVersion = (raw: unknown): raw is number => typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 99;
+
 /** CSS of a theme from outside: a version and a text; anything else is named and left out. */
 function parseCss(raw: unknown, dropped: string[]): ThemeCss | undefined {
   if (raw === undefined) return undefined;
-  if (isRecord(raw) && typeof raw['version'] === 'number' && Number.isInteger(raw['version']) && raw['version'] >= 1 && typeof raw['text'] === 'string') {
+  if (isRecord(raw) && isCssVersion(raw['version']) && typeof raw['text'] === 'string') {
     return { version: raw['version'], text: raw['text'] };
   }
   dropped.push('css');
   return undefined;
 }
 
-const hasCss = (file: ThemeFile): boolean => file.css !== undefined && file.css.text.trim() !== '';
+/** Whether a theme has CSS of its own: blank text does not count. */
+export const hasCss = (file: ThemeFile): file is ThemeFile & { css: ThemeCss } => file.css !== undefined && file.css.text.trim() !== '';
 
 /** The format a theme is written in: 2 only when it has values or CSS of its own, or the empty base. */
 export function fileFormat(file: ThemeFile): 1 | 2 {
@@ -90,17 +102,23 @@ export function fileFormat(file: ThemeFile): 1 | 2 {
 /** The longest share code the theme gallery takes: a form on GitHub holds 65 536 characters. */
 export const GALLERY_CODE_LIMIT = 60_000;
 
-/** The oldest version of the app that shows all of a theme: 1.2.0 brought own values and the empty base, 1.3.0 own CSS. */
-export function minimumApp(file: ThemeFile): '1.1.0' | '1.2.0' | '1.3.0' {
-  if (hasCss(file)) return '1.3.0';
+export type MinimumApp = '1.1.0' | '1.2.0' | '1.3.0' | '1.9.0';
+
+/** What only the newest version shows of the values: the choices of letters, icons, shapes and movement, a letter for headings, and a curve of points. */
+const isNewValue = ([name, value]: [string, string]): boolean => isPickName(name) || name === 'font-display' || /\blinear\(/i.test(value);
+
+/** The oldest version of the app that shows all of a theme: 1.2.0 brought own values and the empty base, 1.3.0 own CSS, 1.9.0 its version 2, values that name a file of the house, and those above. */
+export function minimumApp(file: ThemeFile): MinimumApp {
+  if (withoutAssets(file) !== file || VALUE_LAYERS.some((layer) => Object.entries(file.values?.[layer] ?? {}).some(isNewValue))) return '1.9.0';
+  if (hasCss(file)) return file.css.version > 1 ? '1.9.0' : '1.3.0';
   return fileFormat(file) === 2 ? '1.2.0' : '1.1.0';
 }
 
 /** A theme as it is written: in the lowest format that holds it. */
 export function written(file: ThemeFile): ThemeFile {
   const format = fileFormat(file);
-  const { css, ...rest } = file;
-  const kept: ThemeFile = hasCss(file) ? { ...rest, css: css! } : rest;
+  const { css: _css, ...rest } = file;
+  const kept: ThemeFile = hasCss(file) ? { ...rest, css: file.css } : rest;
   if (format === 2) return { ...kept, format };
   const { values: _values, ...plain } = kept;
   return { ...plain, format };
@@ -145,8 +163,7 @@ export function parseThemeFile(raw: unknown): ParsedTheme {
     const knobsRaw = own(raw, 'knobs');
     if (isRecord(knobsRaw)) {
       for (const key of Object.keys(knobsRaw)) {
-        const allowed = Object.hasOwn(KNOB_VALUES, key) ? (KNOB_VALUES[key as KnobName] as readonly unknown[]) : null;
-        if (allowed?.includes(knobsRaw[key])) (knobs as Record<string, unknown>)[key] = knobsRaw[key];
+        if (isKnob(key, knobsRaw[key])) (knobs as Record<string, unknown>)[key] = knobsRaw[key];
         else dropped.push(`knobs.${key}`);
       }
     } else if (knobsRaw !== undefined) {

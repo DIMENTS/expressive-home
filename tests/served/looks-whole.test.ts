@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import type { ThemeFile } from '../../src/theme/look';
+import { ownCss } from '../../src/ui/own-css';
+import { BY_LAMP, BY_SKY, PAGE_BY_SKY } from '../helpers/live-themes';
 import { bed, closeBeds, device, until } from './bed';
 
 afterEach(closeBeds);
@@ -138,4 +140,76 @@ test('a device that is unpaired forgets the looks of the house and keeps its own
   b.pairing.remove(b.pairing.list()[0]!.id);
   await until('the tablet forgot the house', () => stored(tablet).hub === null);
   expect(stored(tablet)).toMatchObject({ role: null, rescue: null, device: { helder: true } });
+});
+
+test('CSS that came in from a page away from home is narrow on every screen, until one yes at home gives it in full, also on a tablet that may only use', async () => {
+  const b = await bed();
+  const laptop = device(b);
+  const tablet = device(b);
+  await laptop.pair('edit');
+  await tablet.pair('use');
+  const gloed: ThemeFile = { ...avond, id: 't-00000000000000c1', format: 2, css: { version: 1, text: '::part(tile) { color: #ffffff; box-shadow: 0 0 4px #33ff33 }' } };
+  const css = (page: typeof laptop) => {
+    const { look } = page.controller.getState();
+    const shown = page.controller.chosenLook(null).file;
+    return ownCss({ shown, resting: shown, cssFrom: look.cssFrom, role: look.role, off: false, allowed: () => false }).dashboard;
+  };
+  const { css: own, ...plain } = gloed;
+  b.looks.apply([{ save: plain }, { css: { id: gloed.id, text: own!.text, from: 'house' } }, { house: { theme: gloed.id } }], { away: true });
+  await until('both show the narrow CSS', () => [laptop, tablet].every((page) => css(page) === 'mh-app::part(tile){color:#ffffff}'));
+  expect(tablet.controller.houseCss(gloed.id)).toBe(false);
+  expect(laptop.controller.houseCss(gloed.id)).toBe(true);
+  await until('both show all of it', () => [laptop, tablet].every((page) => css(page).includes('box-shadow')));
+  expect(b.looks.get().cssFrom).toEqual({ [gloed.id]: 'house' });
+});
+
+test('CSS of a later version reaches every screen with its text and number, and is there after a restart of the page', async () => {
+  const b = await bed();
+  const laptop = device(b);
+  const tablet = device(b);
+  await laptop.pair('edit');
+  await tablet.pair('use');
+  const later: ThemeFile = { ...avond, format: 2, css: { version: 2, text: '::part(tile-state) { opacity: 0.5 }' } };
+  expect(laptop.controller.saveTheme(later)).toBe(true);
+  const themes = (page: typeof laptop) => page.controller.getState().look.themes.filter((file) => file.id === later.id);
+  await until('the tablet has the theme with its CSS', () => themes(tablet)[0]?.css !== undefined);
+  expect([b.looks.get().themes, themes(laptop), themes(tablet)]).toEqual([[later], [later], [later]]);
+  expect(b.looks.get().cssFrom).toEqual({ [later.id]: 'house' });
+  const again = device(b, {}, Object.fromEntries(tablet.values));
+  expect(themes(again)).toEqual([later]);
+  // a page of before that was still open sends the CSS without a number: it stays what it was
+  b.looks.apply([{ css: { id: later.id, text: later.css!.text, from: 'house' } }]);
+  expect(b.looks.get().themes).toEqual([later]);
+});
+
+test('what the house and its theme follow is the same on every screen, waits while the wifi is away, and stops for the house at the rescue', async () => {
+  const b = await bed();
+  const laptop = device(b);
+  const tablet = device(b);
+  await laptop.pair('edit');
+  await tablet.pair('use');
+  const live = (from: typeof laptop) => from.controller.getState().look.live;
+  expect(laptop.controller.saveTheme(avond, 'house', false, PAGE_BY_SKY)).toBe(true);
+  expect(laptop.controller.setFollow('house', BY_LAMP)).toBe(true);
+  const all = { house: { seed: BY_LAMP }, themes: { [avond.id]: PAGE_BY_SKY } };
+  expect(live(laptop)).toEqual(all);
+  await until('the tablet follows as well', () => JSON.stringify(live(tablet)) === JSON.stringify(all));
+  expect(b.looks.get().live).toEqual(all);
+  // the next page on that tablet knows before the hub answers, and a tablet that may only use changes nothing
+  expect(live(device(b, {}, Object.fromEntries(tablet.values)))).toEqual(all);
+  expect(tablet.controller.setFollow('house', BY_SKY)).toBe(false);
+  // a choice made while the wifi is away goes along later
+  laptop.leave();
+  laptop.controller.setFollow('house', BY_SKY);
+  await until('the change waits', () => laptop.looksWaiting() === 1);
+  expect(live(tablet)!.house).toEqual({ seed: BY_LAMP });
+  laptop.comeBack();
+  await until('the tablet follows the sky', () => live(tablet)?.house?.seed?.source === 'sky', 8000);
+  // what the laptop follows itself is its own, until every device follows the house again
+  laptop.controller.setFollow('device', BY_LAMP);
+  b.looks.reset();
+  await until('nothing of the house follows anything', () => [laptop, tablet].every((from) => live(from) !== undefined && !live(from)!.house));
+  expect([live(laptop), live(tablet)]).toEqual([{ themes: all.themes }, { themes: all.themes }]);
+  await until('and nothing of the laptop itself', () => laptop.controller.getState().look.follow === null);
+  expect(laptop.values.has('dashboard.looks.follow')).toBe(false);
 });

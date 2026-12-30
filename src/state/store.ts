@@ -1,5 +1,6 @@
 import type { ClientEvent } from '../homey/client';
 import type { CapabilityValue, Device, HomeySnapshot, Route } from '../homey/types';
+import { valueRef } from '../layout/types';
 import { layoutKey } from './layout-key';
 
 export interface Store {
@@ -12,6 +13,8 @@ export interface Store {
   subscribeDevice(id: string, listener: () => void): () => void;
   /** Who listens to a device draws it again: something beside its values changed. */
   touch(id: string): void;
+  /** How many decimals each value has, by its valueRef; whatever the hub sends, they stay with it. */
+  setPlaces(places: Readonly<Record<string, number>>): void;
   /** Devices added or removed, route changes, and reloads. */
   subscribeStructure(listener: () => void): () => void;
   control(deviceId: string, capabilityId: string, value: CapabilityValue, send: () => Promise<void>): Promise<void>;
@@ -39,9 +42,20 @@ export function createStore(schedule: (flush: () => void) => void, options: Stor
   const dirty = new Set<string>();
   let structureDirty = false;
   let scheduled = false;
+  let places: Readonly<Record<string, number>> = {};
   const pending = new Map<string, PendingControl>();
 
   const pendingKey = (deviceId: string, capabilityId: string) => `${deviceId}\u0000${capabilityId}`;
+
+  /** A device with the chosen decimals on its values; the same object when they are there already. */
+  function placed(device: Device): Device {
+    let next = device.capabilities;
+    for (const [id, cap] of Object.entries(device.capabilities)) {
+      const chosen = places[valueRef(device.id, id)];
+      if (cap.places !== chosen) next = { ...next, [id]: { ...cap, places: chosen } };
+    }
+    return next === device.capabilities ? device : { ...device, capabilities: next };
+  }
 
   function flush(): void {
     scheduled = false;
@@ -100,7 +114,7 @@ export function createStore(schedule: (flush: () => void) => void, options: Stor
         // A new device, one whose make-up changed or one that went to another room changes the layout; a new name or value does not.
         const known = devices[event.device.id];
         if (!known || known.zoneId !== event.device.zoneId || layoutKey(known) !== layoutKey(event.device)) structureDirty = true;
-        devices[event.device.id] = event.device;
+        devices[event.device.id] = placed(event.device);
         dirty.add(event.device.id);
         request();
         return;
@@ -192,7 +206,7 @@ export function createStore(schedule: (flush: () => void) => void, options: Stor
   return {
     load(snapshot) {
       base = snapshot;
-      devices = { ...snapshot.devices };
+      devices = Object.fromEntries(Object.entries(snapshot.devices).map(([id, device]) => [id, placed(device)]));
       pending.clear();
       for (const id of Object.keys(devices)) dirty.add(id);
       structureDirty = true;
@@ -206,6 +220,16 @@ export function createStore(schedule: (flush: () => void) => void, options: Stor
     touch(id) {
       dirty.add(id);
       request();
+    },
+    setPlaces(next) {
+      places = next;
+      for (const [id, device] of Object.entries(devices)) {
+        const now = placed(device);
+        if (now === device) continue;
+        devices[id] = now;
+        dirty.add(id);
+        request();
+      }
     },
     subscribeDevice: (id, listener) => subscribe(deviceListeners, id, listener),
     subscribeStructure(listener) {

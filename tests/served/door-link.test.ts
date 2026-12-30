@@ -42,7 +42,7 @@ function setup(answers: (call: Call) => unknown = () => ({}), base: string | nul
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
-  return { link, calls, urls, tick, token: () => token };
+  return { link, calls, urls, tick, token: () => token, takeToken: () => { token = null; } };
 }
 
 const session = (revisions = { layouts: 1, looks: 2, rescue: 0, widgets: 3 }, role = 'use', boot = 'b1') => ({ device: { name: 'Telefoon', role }, format: SHARED_FORMAT, boot, revisions });
@@ -150,6 +150,24 @@ test('taken away on the hub: it says so once and stops looking', async () => {
   const after = s.calls.length;
   await s.tick(POLL_MS * 3);
   expect([seen, s.calls.length]).toEqual([['unpaired'], after]);
+});
+
+test('taken away by another page of the same browser: it says so once too, without a question, also when it was out of sight', async () => {
+  for (const seen of [true, false]) {
+    const s = setup(() => session());
+    const heard: string[] = [];
+    s.link.on('unpaired', () => heard.push('unpaired'));
+    s.link.hold();
+    if (seen) await s.tick(0);
+    else s.link.sleep();
+    const asked = s.calls.length;
+    s.takeToken();
+    await s.tick(POLL_MS);
+    expect(heard).toEqual(seen ? ['unpaired'] : []);
+    s.link.wake();
+    await s.tick(POLL_MS * 3);
+    expect([heard, s.calls.length, s.link.up()]).toEqual([['unpaired'], asked, false]);
+  }
 });
 
 test('asleep it does not look; looked at again it looks at once; at rest it looks less often', async () => {
@@ -291,4 +309,95 @@ test('the questions of the widgets go to the door with the pairing; its no is th
   // the pairing and the question are the door's own: what a widget sends does not change them
   await s.link.call('app-widget-api', { ref: 'app:a/w', call: 'unpair', token: 'other' }).catch(() => {});
   expect(s.calls.at(-1)).toEqual({ ref: 'app:a/w', call: 'app-widget-api', token: 'tok' });
+});
+
+test('a hub that tells how far its files and what widgets keep are: it opens with them, and tells which changed', async () => {
+  let current: unknown = session({ layouts: 1, looks: 2, rescue: 0, widgets: 3, files: 4, stores: 9 } as never);
+  const s = setup(() => current);
+  const seen: string[] = [];
+  for (const type of ['open', 'layouts', 'files', 'store', 'lost'] as const) s.link.on(type, (value) => seen.push(`${type}:${JSON.stringify(value)}`));
+  s.link.hold();
+  await s.tick(0);
+  expect(seen).toEqual(['open:{"revision":1,"role":"use","looks":2,"rescue":0,"widgets":3,"files":4,"stores":9}']);
+  await s.tick(POLL_MS);
+  expect(seen).toHaveLength(1);
+  // which store it was, the door does not say
+  current = session({ layouts: 1, looks: 2, rescue: 0, widgets: 3, files: 5, stores: 11 } as never);
+  await s.tick(POLL_MS);
+  expect(seen.slice(1)).toEqual(['files:{"revision":5}', 'store:{"id":null,"revision":11}']);
+  // no longer said, as by an app of before that was put back: nothing changed that could be asked for
+  current = session();
+  await s.tick(POLL_MS);
+  expect(seen).toHaveLength(3);
+});
+
+test('an app of before says nothing of files or stores, and stays a hub like any other', async () => {
+  let current: unknown = session();
+  const s = setup(() => current);
+  const seen: string[] = [];
+  for (const type of ['open', 'files', 'store', 'lost'] as const) s.link.on(type, (value) => seen.push(`${type}:${JSON.stringify(value)}`));
+  s.link.hold();
+  await s.tick(0);
+  expect([s.link.up(), seen]).toEqual([true, ['open:{"revision":1,"role":"use","looks":2,"rescue":0,"widgets":3}']]);
+  // what is no number is not said
+  current = session({ layouts: 1, looks: 2, rescue: 0, widgets: 3, files: 'x', stores: null } as never);
+  await s.tick(POLL_MS);
+  expect([s.link.up(), seen.length]).toEqual([true, 1]);
+});
+
+test('what this page asks of files and stores goes to the door with the pairing, without the shape of the documents', async () => {
+  const s = setup(() => ({ ok: true }));
+  const { call } = s.link;
+  await call('files', {});
+  await call('file', { id: 'f1', part: 'whole', piece: 0 });
+  await call('stores', { of: [] });
+  await call('store-ops', { id: 's1', ops: [] });
+  expect(s.calls).toEqual([
+    { call: 'files', token: 'tok' }, { id: 'f1', part: 'whole', piece: 0, call: 'file', token: 'tok' }, { of: [], call: 'stores', token: 'tok' }, { id: 's1', ops: [], call: 'store-ops', token: 'tok' },
+  ]);
+});
+
+test('what the door can do now names files and stores, when the hub says so', async () => {
+  const s = setup(() => ({ ...session(), can: ['calendar', 'files', 'stores', 'widgets-2'] }));
+  s.link.hold();
+  await s.tick(0);
+  expect(s.link.can()).toEqual(['calendar', 'files', 'stores']);
+});
+
+test('reading and changing the templates are questions to the door: only a change carries the shape of the documents', async () => {
+  const doc = { revision: 5, items: [], themes: {} };
+  const s = setup((call) => (call['call'] === 'templates-ops' ? { doc } : doc));
+  expect(await s.link.request('GET', 'api/templates')).toEqual(doc);
+  expect(await s.link.request('POST', 'api/templates', { ops: [{ remove: 'x' }] })).toEqual(doc);
+  expect(s.calls).toEqual([{ call: 'templates', token: 'tok' }, { call: 'templates-ops', token: 'tok', format: SHARED_FORMAT, ops: [{ remove: 'x' }] }]);
+});
+
+test('a small change of the templates goes on also when the page closes', async () => {
+  const inits: RequestInit[] = [];
+  const link = createDoorLink({
+    fetch: async (_url, init) => { inits.push(init!); return new Response(JSON.stringify({ doc: {} }), { status: 200 }); },
+    base: () => 'https://hub.example', token: () => 'tok', keepToken: () => {}, setTimeout: () => 0, clearTimeout: () => {}, now: () => 0,
+  });
+  await link.request('POST', 'api/templates', { ops: [] });
+  await link.request('GET', 'api/templates');
+  expect(inits.map((init) => init.keepalive)).toEqual([true, undefined]);
+});
+
+test('a hub with templates opens with how far they are, and tells when they changed; one of before says nothing of them and stays a hub', async () => {
+  let current: unknown = { ...session({ layouts: 1, looks: 2, rescue: 0, widgets: 3, templates: 7 } as never), can: ['templates'] };
+  const s = setup(() => current);
+  const seen: string[] = [];
+  for (const type of ['open', 'templates', 'lost'] as const) s.link.on(type, (value) => seen.push(`${type}:${JSON.stringify(value)}`));
+  s.link.hold();
+  await s.tick(0);
+  expect([s.link.up(), s.link.can(), seen]).toEqual([true, ['templates'], ['open:{"revision":1,"role":"use","looks":2,"rescue":0,"widgets":3,"templates":7}']]);
+  current = session({ layouts: 1, looks: 2, rescue: 0, widgets: 3, templates: 8 } as never);
+  await s.tick(POLL_MS);
+  expect(seen.slice(1)).toEqual(['templates:{"revision":8}']);
+  // an app of before that was put back, or something that is no number: nothing that could be asked for
+  for (const revisions of [undefined, { layouts: 1, looks: 2, rescue: 0, widgets: 3, templates: 'x' } as never]) {
+    current = session(revisions);
+    await s.tick(POLL_MS);
+    expect([s.link.up(), seen.length]).toEqual([true, 2]);
+  }
 });

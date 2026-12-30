@@ -3,6 +3,8 @@ import { houseKind, plainTilesFor, tilesFor } from '../dashboard/classify';
 import { HOUSE_KINDS, isDeviceTile, type DeviceTileSpec, type TileCols, type TileRows, type TileSize, type TileSpec } from '../dashboard/types';
 import type { Capability, Device } from '../homey/types';
 import { isTank, mainValues } from '../recognition/recognize';
+import { canTemplate } from '../templates/types';
+import { canPhoto } from './photos';
 import { valueCapability } from './refs';
 import { smartOf } from './smart';
 import type { TileLayout } from './types';
@@ -174,6 +176,22 @@ export function waitsForValue(tile: TileLayout, tiles: readonly TileLayout[], de
 }
 
 /**
+ * Whether an icon of the library can stand in the place of the icon of a tile: a tank shows its level there, a camera its
+ * picture, and a widget has no icon.
+ */
+export const canIconFile = (spec: TileSpec): boolean => spec.kind !== 'tank' && spec.kind !== 'camera' && spec.kind !== 'widget';
+
+/**
+ * What a stored tile has of a photo, an icon of the library and a template, as far as a tile drawn as `spec` can have
+ * them; only what is there.
+ */
+export const lookOf = (tile: TileLayout, spec: TileSpec): Pick<TileLayout, 'photo' | 'iconFile' | 'template'> => ({
+  ...(tile.photo !== undefined && canPhoto(spec) ? { photo: tile.photo } : {}),
+  ...(tile.iconFile !== undefined && canIconFile(spec) ? { iconFile: tile.iconFile } : {}),
+  ...(tile.template !== undefined && canTemplate(spec) ? { template: tile.template } : {}),
+});
+
+/**
  * The spec a stored device tile is drawn with now: with the layout's id, size, width on a phone and own look; null
  * when it is gone.
  */
@@ -185,6 +203,7 @@ export function currentSpec(tile: TileLayout, device: Device | undefined): Devic
   const rows = fitRows(spec.kind, tile.rows);
   return {
     ...spec, id: tile.id, size, phoneSize: phoneSizeOf(tile.spec.kind, tile.size, tile.phoneSize), label: tile.label, icon: tile.icon, ...smartOf(tile, spec),
+    ...lookOf(tile, spec),
     ...(cols === undefined ? {} : { cols }),
     ...(rows === undefined ? {} : { rows }),
   };

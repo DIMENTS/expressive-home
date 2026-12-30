@@ -39,3 +39,10 @@ test('frames come only from our own origin and from widget pages of apps on the 
   // the page the app on the hub serves frames only its own pages
   expect(frame(contentSecurityPolicy('homey'))).toBeUndefined();
 });
+
+test('the whole of both policies, for the page of its own and for the one the app on the hub serves', () => {
+  const hub = 'https://*.homey.homeylocal.com wss://*.homey.homeylocal.com https://*.connect.athom.com wss://*.connect.athom.com';
+  expect(contentSecurityPolicy('build')).toBe("default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; "
+    + `connect-src 'self' ${hub}; frame-src 'self' https://*.connect.athom.com/app/; object-src 'none'; base-uri 'none'; form-action 'none'`);
+  expect(contentSecurityPolicy('homey')).toBe("default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'");
+});

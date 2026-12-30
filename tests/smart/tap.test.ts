@@ -54,10 +54,48 @@ test('a red tile opens its window, whatever its own tap', () => {
 
 test('a screen reader hears what a tap does', () => {
   expect(tapText({ do: 'flow', flowId: 'f-1', flowKind: 'flow', name: 'Avondsfeer', guarded: false }, t)).toBe('tik: start Avondsfeer');
+  for (const name of ['', '  ']) expect(tapText({ do: 'flow', flowId: 'f-1', flowKind: 'flow', name, guarded: false }, t)).toBe('tik: start Naamloze flow');
   expect(tapText({ do: 'board', boardId: 'own:living', name: 'Woonkamer', kind: 'board' }, t)).toBe('tik: opent dashboard Woonkamer');
   expect(tapText({ do: 'board', boardId: ROOMS_ID, name: 'Kamers', kind: 'rooms' }, t)).toBe('tik: opent Kamers');
   expect(tapText({ do: 'board', boardId: roomBoardId('kitchen'), name: 'Keuken', kind: 'room' }, t)).toBe('tik: opent kamer Keuken');
   expect(tapText({ do: 'open' }, t)).toBe('tik: opent het venster');
   expect(tapText({ do: 'nothing' }, t)).toBe('tik doet niets');
   expect(tapText({ do: 'default' }, t)).toBe('');
+});
+
+test('a tap that opens a pop-up is never the tap of the tile itself, so a lamp does not switch', () => {
+  for (const target of [{ boardId: 'own:living' }, { boardId: 'own:living', sectionId: 'own:lamps' }, { boardId: 'own:gone' }, { zoneId: 'kitchen' }, { zoneId: 'attic' }]) {
+    const decision = decide(lampTile({ do: 'popup', ...target }));
+    expect([target, decision.do === 'default']).toEqual([target, false]);
+  }
+});
+
+// ----- a pop-up -----
+
+const named: Places = { ...places, popup: (target) => ('zoneId' in target ? (target.zoneId === 'kitchen' ? 'Keuken' : null) : target.boardId === 'own:living' ? (target.sectionId === undefined ? 'Woonkamer' : 'Lampen') : null) };
+
+test('a tap opens a pop-up by its name, with nothing but what it shows', () => {
+  expect(decide(lampTile({ do: 'popup', boardId: 'own:living', sectionId: 'own:lamps' }), lamp, named)).toEqual({ do: 'popup', target: { boardId: 'own:living', sectionId: 'own:lamps' }, name: 'Lampen' });
+  const whole = decide(lampTile({ do: 'popup', boardId: 'own:living' }), lamp, named);
+  expect(whole).toEqual({ do: 'popup', target: { boardId: 'own:living' }, name: 'Woonkamer' });
+  expect(whole.do === 'popup' && Object.keys(whole.target)).toEqual(['boardId']);
+  expect(decide(lampTile({ do: 'popup', zoneId: 'kitchen' }), lamp, named)).toEqual({ do: 'popup', target: { zoneId: 'kitchen' }, name: 'Keuken' });
+});
+
+test('a pop-up that is gone, or that nothing here can open, is never the tap of the tile itself', () => {
+  const gone = { do: 'popup', boardId: 'own:gone' } as const;
+  expect(decide(lampTile(gone), lamp, named)).toEqual({ do: 'popup-gone', target: { boardId: 'own:gone' } });
+  expect(decide(lampTile({ do: 'popup', boardId: 'own:living' }))).toEqual({ do: 'popup-gone', target: { boardId: 'own:living' } });
+});
+
+test('a red tile opens its window instead of a pop-up, and without a tap of its own does what it did', () => {
+  const smoke = device({ id: 'lock', name: 'Voordeur', deviceClass: 'lock', caps: [cap('locked', { type: 'boolean', setable: true, value: true }), cap('alarm_tamper', { type: 'boolean', value: true })] });
+  expect(decide(lockTile({ do: 'popup', boardId: 'own:living' }), smoke, named)).toEqual({ do: 'open' });
+  expect(decide(lockTile({ do: 'popup', boardId: 'own:gone' }), smoke, named)).toEqual({ do: 'open' });
+  expect(decide(lockTile(), smoke, named)).toEqual({ do: 'default' });
+});
+
+test('a screen reader hears which pop-up opens, or that it is gone', () => {
+  expect(tapText({ do: 'popup', target: { zoneId: 'kitchen' }, name: 'Keuken' }, t)).toBe('tik: opent pop-up Keuken');
+  expect(tapText({ do: 'popup-gone', target: { zoneId: 'kitchen' } }, t)).toBe('tik: deze pop-up bestaat niet meer');
 });

@@ -6,7 +6,7 @@ const PORT = 5277;
 
 export default defineConfig({
   testDir: 'smoke',
-  testMatch: ['**/performance.smoke.ts', '**/rest.perf.ts', '**/themes.perf.ts'],
+  testMatch: ['**/performance.smoke.ts', '**/rest.perf.ts', '**/themes.perf.ts', '**/popups.perf.ts', '**/photos.perf.ts', '**/templates.perf.ts', '**/full-screen.perf.ts', '**/plans.perf.ts', '**/tile-widgets.perf.ts', '**/everything.perf.ts', '**/panel.perf.ts'],
   workers: 1,
   reporter: 'list',
   use: { baseURL: `http://localhost:${PORT}/`, trace: 'off', actionTimeout: 60_000, locale: 'nl-NL', timezoneId: 'Europe/Amsterdam' },

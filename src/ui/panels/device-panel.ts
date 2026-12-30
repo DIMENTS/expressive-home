@@ -11,9 +11,10 @@ import { coverWait } from '../model/cover-view';
 import { controlFor, deviceView, parseNumberInput, type Control, type DeviceView } from '../model/device-view';
 import { goesAlong, stepOf, valueAt } from '../model/slider-math';
 import { askDanger } from '../parts/ask-danger';
+import { letGoIn, PressIn } from '../parts/let-go';
 import { richText } from '../parts/rich-text';
 import { sharedStyles } from '../parts/shared-styles';
-import type { MhCameraView } from './camera-view';
+import type { MhCameraView } from '../parts/camera-view';
 import { deviceTop, paintTop, topStyles } from './device-tops';
 import { panelStyles } from './panel-styles';
 import '../parts/button';
@@ -61,6 +62,7 @@ export class MhDevicePanel extends LitElement {
   /** Where a slider is being dragged to that is only sent when it is let go. */
   preview: { capabilityId: string; value: number } | null = null;
   private arrives: ReturnType<typeof setTimeout> | null = null;
+  private readonly press = new PressIn(this);
 
   constructor() {
     super();
@@ -116,9 +118,10 @@ export class MhDevicePanel extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    // the window closes, or shows another device: what is held now opens or closes nothing
+    // the window closes, or shows another device: what is held now opens or closes nothing, nor is anything tapped where it is lifted
     if (changed.has('deviceId')) {
-      for (const button of this.renderRoot.querySelectorAll('mh-hold-button')) button.letGo();
+      this.press.letGo();
+      letGoIn(this.renderRoot);
       this.renderRoot.querySelector<MhCameraView>('mh-camera-view')?.letGoAll();
     }
     if (changed.has('deviceId') || changed.has('ctx')) {

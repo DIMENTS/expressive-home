@@ -1,16 +1,21 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { HistorySource } from '../../src/homey/client';
 import { createServedClient } from '../../src/served/client';
 import { bed, closeBeds, device } from './bed';
 
 // History on a paired device: through the routes of the app, as it reads Insights with its own session.
 
-afterEach(closeBeds);
+afterEach(async () => {
+  await closeBeds();
+  vi.useRealTimers();
+});
 
 const power: HistorySource = { log: 'homey:device:device-5:measure_power', kind: 'device', type: 'number', deviceId: 'device-5', capabilityId: 'measure_power' };
 const lamp: HistorySource = { log: 'homey:device:device-1:onoff', kind: 'device', type: 'boolean', deviceId: 'device-1', capabilityId: 'onoff' };
 
 test('a device that may only use reads the logs, their points and the changes of on and off', async () => {
+  // the clock stands still: the app takes off how long ago it read a series, which may be a millisecond
+  vi.useFakeTimers({ toFake: ['Date'] });
   const b = await bed();
   b.hub.listHistory.mockResolvedValue([power, lamp]);
   b.hub.readSeries.mockResolvedValue({ start: 0, end: 300_000, step: 300_000, updatesIn: 60_000, points: [{ at: 0, value: null }, { at: 300_000, value: 4 }] });

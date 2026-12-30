@@ -1,14 +1,23 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { colorTokens } from '../../src/theme/engine';
 import { rustigExpressive } from '../../src/theme/rustig-expressive';
 import type { AppEnvironment, MhApp } from '../../src/ui/app/app';
-import '../../src/ui/app/app';
+import { loadApp, windowsSeen, type SeenWindow } from '../helpers/app';
 import { deep, deepAll, renderedText } from '../helpers/deep';
 import { fakeHub, HOMEY_ID, memoryConfig } from '../helpers/fake-hub';
+import { board, flowTile, hubLayout, overview, ownSection, tileLayout } from '../helpers/layout';
+import { snapshot } from '../helpers/build';
+import { DEVICES, FLOOR, planEditor } from '../helpers/plan-editor';
+import { aFloor } from '../helpers/plans';
+import type { HubLayout } from '../../src/layout/types';
+import '../helpers/quick-style';
 
 // Keyboard, names for screen readers and readable colours, checked on the whole app.
 
+/** Opened before and closed again: what these tests ask of them, they ask of a closed window. */
+const SEEN: readonly SeenWindow[] = ['mh-wall-panel', 'mh-settings-panel', 'mh-hero-panel', 'mh-theme-panel'];
+beforeAll(loadApp, 60_000);
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame'] }); });
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); });
 
@@ -19,11 +28,14 @@ async function settle(app: MhApp): Promise<void> {
   }
 }
 
-async function launch(saved: boolean): Promise<MhApp> {
+async function launch(saved: boolean, layout?: HubLayout): Promise<MhApp> {
   const hub = fakeHub();
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
+  const configStore = memoryConfig(saved ? { homeyId: HOMEY_ID, apiKey: 'k' } : null);
+  if (layout) configStore.stored().layouts = { [HOMEY_ID]: layout };
   const environment: AppEnvironment = {
-    configStore: memoryConfig(saved ? { homeyId: HOMEY_ID, apiKey: 'k' } : null),
+    configStore,
     createRealClient: () => hub, createDemoClient: () => fakeHub(),
     schedule: (flush) => { setTimeout(flush, 0); },
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -54,15 +66,15 @@ function accessibleName(element: HTMLElement): string {
   const root = element.getRootNode() as Document | ShadowRoot;
   const labelledBy = element.getAttribute('aria-labelledby');
   if (labelledBy) return labelledBy.split(' ').map((id) => root.getElementById?.(id)?.textContent ?? '').join(' ').trim();
-  if (element.id && element instanceof HTMLInputElement) {
+  if (element.id && element.matches('input, select, textarea')) {
     const forLabel = root.querySelector?.(`label[for="${element.id}"]`);
     if (forLabel?.textContent?.trim()) return forLabel.textContent.trim();
   }
   return renderedText(element).replace(/\s+/g, ' ').trim();
 }
 
-function unnamed(app: MhApp): string[] {
-  return deepAll(app, CONTROLS).filter((c) => !hiddenFromAT(c) && accessibleName(c) === '').map((c) => `${c.tagName.toLowerCase()}.${c.className} in ${(c.getRootNode() as ShadowRoot).host?.tagName.toLowerCase()}`);
+function unnamed(app: Element, controls = CONTROLS): string[] {
+  return deepAll(app, controls).filter((c) => !hiddenFromAT(c) && accessibleName(c) === '').map((c) => `${c.tagName.toLowerCase()}.${c.className} in ${(c.getRootNode() as ShadowRoot).host?.tagName.toLowerCase()}`);
 }
 
 test('every control on the dashboard, in the panels and on the connect screen has an accessible name', async () => {
@@ -87,6 +99,36 @@ test('every control on the dashboard, in the panels and on the connect screen ha
   deep(app, 'mh-settings-panel').dispatchEvent(new CustomEvent('open-wall'));
   await settle(app);
   expect(deepAll(deep(app, 'mh-wall-panel'), CONTROLS).length).toBeGreaterThan(10);
+  expect(unnamed(app)).toEqual([]);
+});
+
+test('every control in an open pop-up has a name, also the arrow of one in another, and the page under it is not heard', async () => {
+  const flow = Object.values((await fakeHub().connect()).flows)[0]!;
+  const lamp = (id: string, deviceId: string, sectionId?: string) => tileLayout({ kind: 'light', id, deviceId, size: 'wide', onoffCapabilityId: 'onoff', dimCapabilityId: 'dim' }, sectionId ? { tap: { do: 'popup', boardId: 'd-1', sectionId } } : {});
+  const app = await launch(true, hubLayout([
+    overview([ownSection('own:a', [lamp('t-1', 'device-1', 'own:b')])]),
+    board('d-1', [
+      ownSection('own:b', [lamp('t-2', 'device-2', 'own:c'), tileLayout({ kind: 'light', id: 't-3', deviceId: 'device-5', size: 'single', onoffCapabilityId: 'onoff', dimCapabilityId: 'dim' }), flowTile('t-4', flow.id)], { name: 'Lampen' }),
+      ownSection('own:c', [lamp('t-5', 'device-10')], { name: 'Meer' }),
+    ], { name: 'Buiten' }),
+  ]));
+  const popup = deep(deep(app, 'mh-popup-screen'), 'mh-popup');
+  expect(deepAll(popup, CONTROLS).every(hiddenFromAT)).toBe(true);
+  const tap = async (root: ParentNode, id: string) => {
+    deepAll(root, '[data-tile-id]').find((tile) => tile.dataset['tileId'] === id)!.shadowRoot!.querySelector<HTMLElement>('[role="button"]')!.click();
+    await settle(app);
+  };
+  const names = () => deepAll(popup, CONTROLS).filter((c) => !hiddenFromAT(c)).map(accessibleName);
+  await tap(deep(app, 'mh-dashboard'), 't-1');
+  expect(accessibleName(deep(popup, '[role="dialog"]'))).toBe('Lampen, venster');
+  expect(names()).toContain('Sluiten');
+  expect(names().length).toBeGreaterThan(4);
+  expect(unnamed(app)).toEqual([]);
+  // of the page itself nothing is left to hear
+  expect(deepAll(deep(app, 'mh-dashboard'), CONTROLS).every(hiddenFromAT)).toBe(true);
+  await tap(popup, 't-2');
+  expect(accessibleName(deep(popup, '[role="dialog"]'))).toBe('Meer, venster');
+  expect(names()).toContain('Terug');
   expect(unnamed(app)).toEqual([]);
 });
 
@@ -137,7 +179,7 @@ test('text stays readable on every surface, in light and dark, with every preset
     ['on-surface', 'surface', 4.5], ['on-surface', 'surface-container', 4.5], ['on-surface', 'surface-container-high', 4.5],
     ['on-surface-variant', 'surface', 4.5], ['on-surface-variant', 'surface-container-high', 4.5],
     ['on-primary', 'primary', 4.5], ['on-primary-container', 'primary-container', 4.5], ['on-secondary-container', 'secondary-container', 4.5],
-    ['on-error-container', 'error-container', 4.5], ['inverse-on-surface', 'inverse-surface', 4.5], ['primary', 'surface', 3],
+    ['on-error-container', 'error-container', 4.5], ['inverse-on-surface', 'inverse-surface', 4.5], ['inverse-primary', 'inverse-surface', 4.5], ['primary', 'surface', 3],
   ];
   const failures: string[] = [];
   for (const preset of rustigExpressive.color.presets) {
@@ -184,6 +226,17 @@ test('with reduced motion the rule that stops everything is stronger than any ot
   expect([moving > 25, without]).toEqual([true, []]);
   const { pageStyles } = await import('../../src/ui/page-styles');
   expect(pageStyles.cssText).toMatch(/prefers-reduced-motion: reduce\) \{\s*body \{ transition: none; \}/);
+});
+
+test('with reduced motion a pop-up is there and gone at once, and its shape stays as it is', async () => {
+  const { MhPopup } = await import('../../src/ui/parts/popup');
+  const css = MhPopup.styles.map((part) => part.cssText).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), m[2]!] as const);
+  // what moves is the window and what lies dimmed around it, and nothing in it goes on by itself
+  const moving = rules.filter(([, text]) => /(?:transition|animation): (?!none)/.test(text)).map(([selector]) => selector);
+  expect(moving).toEqual(['.scrim', '.panel', ':host([open]) .panel']);
+  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ transition: none !important; animation: none !important; \}/);
+  expect(rules.filter(([selector]) => selector.includes('.icon-box')).map(([selector]) => selector)).toEqual(['.icon-box']);
 });
 
 const MENU_PARTS = '[role="menu"], [role="menuitemradio"], [role="menuitem"], [role="radiogroup"]';
@@ -355,6 +408,69 @@ test('on a phone every control has a name too, the connection is told, and a pan
   expect(panel.shadowRoot!.activeElement).not.toBeNull();
   expect(unnamed(app)).toEqual([]);
   vi.unstubAllGlobals();
+});
+
+test('the tip about swiping: its button has a name and stands before the page, and nothing under it is hidden from who does not see it', async () => {
+  window.localStorage.clear();
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('width') || query === '(pointer: coarse)', addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('screen', { width: 390, height: 844 });
+  const app = await launch(true, hubLayout([overview([ownSection('own:a')]), board('d-1', [ownSection('own:b')], { name: 'Buiten' })]));
+  const tip = deep(app, 'mh-swipe-tip');
+  expect(unnamed(app)).toEqual([]);
+  const controls = deepAll(app, CONTROLS).filter((c) => !hiddenFromAT(c));
+  const names = controls.map(accessibleName);
+  expect(names.slice(0, names.indexOf('Begrepen') + 1)).toEqual(['Overzicht', 'Buiten', 'Kamers', 'Meer', 'Begrepen']);
+  controls[names.indexOf('Begrepen')]!.focus();
+  controls[names.indexOf('Begrepen')]!.click();
+  await settle(app);
+  expect(tip.isConnected).toBe(false);
+  expect(deep(app, 'mh-dashboard').shadowRoot!.activeElement?.localName).toBe('main');
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+test('everything to draw a floor plan with has a name, whichever tool is in the hand and whatever is chosen, also on a phone', async () => {
+  const all = `${CONTROLS}, select, textarea, [role="application"], [role="toolbar"], [role="radiogroup"], [role="group"]`;
+  for (const phone of [false, true]) {
+    const zones = Object.fromEntries([['bed', 'Slaapkamer'], ['hall', 'Hal'], ['attic', 'Zolder']].map(([id, name]) => [id, { id: id!, name: name!, parentId: null }]));
+    const s = await planEditor({
+      plan: { floors: [FLOOR({ items: [...FLOOR().items, { id: 'i-2', kind: 'stairs', x: 720, y: 60, w: 60, h: 120, turn: 0 }] }), aFloor('f-up', { name: 'Boven', rooms: [{ id: 'r-3', name: 'Zolder', shape: { x: 0, y: 0, w: 400, h: 300 } }] })] },
+      props: { phone }, context: (ctx) => { ctx.store.load(snapshot(DEVICES.map((one, i) => ({ ...one, zoneId: Object.keys(zones)[i] ?? null })), { zones })); return ctx; },
+    });
+    const checked = (what: string) => { expect([what, phone, unnamed(s.element, all)]).toEqual([what, phone, []]); };
+    const names = () => deepAll(s.element, all).map(accessibleName);
+    for (const tool of ['Kiezen', 'Kamer', 'Vrije vorm', 'Deur', 'Meubel', 'Tekst', 'Ondergrond']) {
+      await s.click(s.button(tool));
+      checked(tool);
+      if (tool === 'Meubel') expect(names()).toEqual(expect.arrayContaining(['Een meubel kiezen', 'Bed', 'Trap']));
+      if (tool === 'Vrije vorm') expect(deepAll(s.element, '[role="application"]').map(accessibleName)).toEqual([tool]);
+    }
+    await s.click(s.button('Kiezen'));
+    const seen = new Set<string>();
+    for (const id of ['r-1', 's-1', 'i-1', 'i-2', 'o-1', 'x-1', 't-left@0']) {
+      s.thing(id).focus();
+      await s.press('Enter');
+      if (phone) await s.click(s.one('.peek'));
+      checked(id);
+      for (const name of names()) seen.add(name);
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(['Hoek erbij', 'Scharnier aan de andere kant', 'Een kwartslag draaien', 'Toon als', 'Tekst eronder', 'Van de plattegrond halen']));
+    // what only comes once something is chosen in the panel of a point, and in the place of what is not on the plan
+    const choice = (name: string) => s.all('[role="radio"]').find((one) => accessibleName(one) === name);
+    for (const [name, part, inside] of [['Vlak', 'mh-plan-spot-area', ['Wat kleurt mee', 'Hal', 'Zelf tekenen']], ['Eigen tekst', 'mh-plan-spot-text', ['Tekst bij dit punt']]] as const) {
+      await s.click(choice(name));
+      expect([part, deepAll(s.one(part), all).map(accessibleName)]).toEqual([part, expect.arrayContaining([...inside])]);
+      checked(name);
+    }
+    await s.click(s.button('Sluiten'));
+    await s.click(s.button('Kamers koppelen…'));
+    const list = s.one('mh-plan-link-rooms');
+    expect([deepAll(list, 'select').map(accessibleName), deepAll(list, '[role="group"]').map(accessibleName)]).toEqual([['Slaapkamer', 'Hal', 'Zolder'], ['Kamers koppelen aan Homey', 'Binnen', 'Boven']]);
+    checked('Kamers koppelen');
+    s.element.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
 });
 
 test('the dimmer can be read on its track and in its fill', () => {

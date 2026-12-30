@@ -38,7 +38,7 @@ export const pickListStyles = css`
 /**
  * The devices per room, to add or to choose a value from (5.7). A tap on a row unfolds its values. In
  * `add` every device and value has a plus and reports `add-device` { deviceId } or `add-value` { deviceId, capabilityId };
- * in `choose` every value reports `choose`. `expand` { deviceId } says which row is open, so its values can be kept live.
+ * in `choose` every value reports `choose`, and with `whole` the device by itself too, with null for its value. `expand` { deviceId } says which row is open, so its values can be kept live.
  */
 export class MhDeviceList extends LitElement {
   static override properties = {
@@ -46,6 +46,7 @@ export class MhDeviceList extends LitElement {
     mode: { type: String },
     numericOnly: { type: Boolean },
     rulesOnly: { type: Boolean },
+    whole: { type: Boolean },
     t: { attribute: false },
     openId: { state: true },
   };
@@ -56,6 +57,8 @@ export class MhDeviceList extends LitElement {
   declare numericOnly: boolean;
   /** Only values a condition can look at: a yes or no, a number or a choice that can be read. */
   declare rulesOnly: boolean;
+  /** The device by itself can be chosen as well: whatever its main value is. */
+  declare whole: boolean;
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
   declare openId: string | null;
@@ -66,6 +69,7 @@ export class MhDeviceList extends LitElement {
     this.mode = 'add';
     this.numericOnly = false;
     this.rulesOnly = false;
+    this.whole = false;
     this.t = dutch;
     this.openId = null;
   }
@@ -82,7 +86,7 @@ export class MhDeviceList extends LitElement {
     .value small { font-size: inherit; color: var(--c-on-surface-variant); }
   `];
 
-  private emit(type: 'add-device' | 'add-value' | 'choose' | 'expand', detail: { deviceId: string | null; capabilityId?: string }): void {
+  private emit(type: 'add-device' | 'add-value' | 'choose' | 'expand', detail: { deviceId: string | null; capabilityId?: string | null }): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
@@ -107,11 +111,17 @@ export class MhDeviceList extends LitElement {
         : html`<mh-button variant="tonal" small @click=${() => this.emit('choose', ids)}>${this.t('picker.choose')}</mh-button>`}</div>`;
   }
 
+  private renderMain(device: DeviceRow) {
+    return html`<div class="value" data-main><mh-icon name=${device.icon}></mh-icon><span class="grow">${this.t('valueSlots.main')}${device.main ? html` <small>· ${device.main}</small>` : nothing}</span>
+      <mh-button variant="tonal" small @click=${() => this.emit('choose', { deviceId: device.id, capabilityId: null })}>${this.t('picker.choose')}</mh-button></div>`;
+  }
+
   private renderValues(device: DeviceRow) {
     const values = this.mode === 'add' ? device.values : device.values.filter((value) => (this.numericOnly ? value.numeric : this.rulesOnly ? value.rule : value.readable));
     return html`<div class="values" id=${`values-${device.id}`}>
       ${this.mode === 'add' ? html`<p class="none">${this.t('add.values')}</p>` : nothing}
-      ${values.length === 0 ? html`<p class="none">${this.t('picker.noNumber')}</p>` : values.map((value) => this.renderValue(device, value))}
+      ${this.whole ? this.renderMain(device) : nothing}
+      ${values.length === 0 && !this.whole ? html`<p class="none">${this.t('picker.noNumber')}</p>` : values.map((value) => this.renderValue(device, value))}
     </div>`;
   }
 

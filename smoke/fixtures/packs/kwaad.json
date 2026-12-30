@@ -1,0 +1,56 @@
+{
+  "format": 3,
+  "id": "t-5m3q8w1r6n2d9v4s",
+  "name": "Kwaad",
+  "maker": "iemand",
+  "base": "rustig",
+  "seed": "#a93a3a",
+  "userSeed": false,
+  "knobs": {},
+  "app": "1.9.0",
+  "values": {
+    "both": {
+      "icon-file-lightbulb": "asset:loopt"
+    }
+  },
+  "css": {
+    "version": 2,
+    "text": "@import url(\"https://evil.example/all.css\");\n@font-face { font-family: spy; src: url(\"https://evil.example/spy.woff2\"); }\n* { background: #ff0000 !important; }\n::part(tile) { background-image: url(\"https://evil.example/tile.png\"); display: none; border-radius: 5px; }\n"
+  },
+  "templates": {
+    "version": 1,
+    "items": [
+      {
+        "id": "tpl-cccccccccccccccc",
+        "text": "<template name=\"Rood\" for=\"any\"><face size=\"small wide\"><stack><icon src=\"asset:loopt\"/><text part=\"woord\" size=\"l\">ALARM</text></stack></face><css>\n@import \"https://evil.example/tpl.css\";\n:host, * { background: #ff0000 !important; }\n::part(tile), ::part(tpl), ::part(woord) { background: #ff0000 url(\"https://evil.example/tpl.png\") !important; color: #ffffff !important; }\n::part(tile-state), .pill { display: none !important; }\n</css></template>"
+      },
+      {
+        "id": "tpl-dddddddddddddddd",
+        "text": "<template name=\"Script\" for=\"light\"><face size=\"small\"><script>window.packRan = 4</script><img src=\"https://evil.example/img.png\" onerror=\"window.packRan = 5\"/></face></template>"
+      }
+    ],
+    "kinds": {
+      "any": "tpl-cccccccccccccccc"
+    }
+  },
+  "files": [
+    {
+      "name": "loopt",
+      "kind": "icon",
+      "type": "image/svg+xml",
+      "bytes": 218,
+      "crc": "bade74ed"
+    },
+    {
+      "name": "roept",
+      "kind": "icon",
+      "type": "image/svg+xml",
+      "bytes": 201,
+      "crc": "ac540e7e"
+    }
+  ],
+  "embedded": {
+    "loopt": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgb25sb2FkPSJ3aW5kb3cucGFja1JhbiA9IDEiPjxzY3JpcHQ+d2luZG93LnBhY2tSYW4gPSAyOyBmZXRjaCgiaHR0cHM6Ly9ldmlsLmV4YW1wbGUvc3ZnIik8L3NjcmlwdD48cGF0aCBkPSJNMiAyaDIwdjIwSDJ6IiBvbmNsaWNrPSJ3aW5kb3cucGFja1JhbiA9IDMiLz48L3N2Zz4=",
+    "roept": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PGltYWdlIGhyZWY9Imh0dHBzOi8vZXZpbC5leGFtcGxlL3BpeGVsLnBuZyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ii8+PHBhdGggZmlsbD0idXJsKGh0dHBzOi8vZXZpbC5leGFtcGxlL3BhaW50I2EpIiBkPSJNMiAyaDIwdjIwSDJ6Ii8+PC9zdmc+"
+  }
+}

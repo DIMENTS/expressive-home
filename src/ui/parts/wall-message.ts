@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { t as dutch, type Translate } from '../../i18n';
 import { timeText } from '../../i18n/format';
 import { messageLeft, type ShownMessage } from '../../wall/message';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './button';
 import './icon';
 
@@ -72,6 +72,7 @@ export class MhWallMessage extends LitElement {
     }
     :host([look='rest']) .bell, :host([look='night']) .bell { align-self: center; }
     :host([look='night']) .bell { background: var(--rest-night-message-icon-bg); color: var(--rest-night-message-fg); }
+    .body, .left { ${keptLetters} }
     .body { grid-area: body; min-width: 0; }
     .from { margin: 0 0 var(--space-4); font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); color: var(--wall-message-muted); }
     .text {

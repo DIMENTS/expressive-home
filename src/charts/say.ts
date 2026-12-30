@@ -7,11 +7,17 @@ const PERIOD_WORD: Record<HistoryPeriod, MessageKey> = {
 /** Periods whose moments are a time of day; the others are a date. */
 const BY_TIME: readonly HistoryPeriod[] = ['lastHour', 'today', 'last24Hours', 'last7Days'];
 
+/** Made once for each language, zone and way of writing: that takes many times as long as writing with it, and a page of charts asks for it all the time. */
+const formats = new Map<string, Intl.DateTimeFormat>();
+
 /** A moment as a chart of this period says it: "14:20", "di 14:20", "24 nov". */
 export function momentText(period: HistoryPeriod, at: number, zone: string | undefined, t: Translate): string {
   const options: Intl.DateTimeFormatOptions = period === 'lastHour' || period === 'today' || period === 'last24Hours' ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
     : period === 'last7Days' ? { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { day: 'numeric', month: 'short' };
-  return new Intl.DateTimeFormat(t.locale, { timeZone: zone, ...options }).format(at).replace(/\./g, '').replace(/,/g, '');
+  const which = `${t.locale} ${zone ?? ''} ${Object.keys(options).join()}`;
+  const format = formats.get(which) ?? new Intl.DateTimeFormat(t.locale, { timeZone: zone, ...options });
+  formats.set(which, format);
+  return format.format(at).replace(/\./g, '').replace(/,/g, '');
 }
 
 /** The words of the two states of a yes/no value, as on its tile. */

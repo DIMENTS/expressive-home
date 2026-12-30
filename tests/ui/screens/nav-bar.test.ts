@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
 import '../../../src/ui/screens/nav-bar';
-import type { MhNavBar } from '../../../src/ui/screens/nav-bar';
+import { MhNavBar } from '../../../src/ui/screens/nav-bar';
 import type { RailBoard } from '../../../src/ui/screens/rail';
 import type { MhMenu } from '../../../src/ui/parts/menu';
 import { mount, record, settle } from '../../helpers/mount';
@@ -52,6 +52,20 @@ test('closing the menu gives the focus back to "Meer"', async () => {
   menu(host).dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
   await settle(host);
   expect([menu(host).open, host.shadowRoot!.activeElement]).toEqual([false, named(host, 'Meer')]);
+});
+
+test('a window that is chosen in the menu can give the focus back to "Meer", as what was chosen is gone by then', async () => {
+  const host = await bar();
+  const had: (Element | null)[] = [];
+  host.addEventListener('navigate', () => { had.push(host.shadowRoot!.activeElement); });
+  for (const id of ['theme', 'settings']) {
+    named(host, 'Meer').click();
+    await settle(host);
+    named(host, 'Meer').blur();
+    menu(host).dispatchEvent(new CustomEvent('select', { detail: { id }, bubbles: true, composed: true }));
+    await settle(host);
+  }
+  expect(had).toEqual([named(host, 'Meer'), named(host, 'Meer')]);
 });
 
 test('many dashboards scroll beside "Meer", and the open one is brought into view', async () => {
@@ -130,6 +144,37 @@ test('a bar that goes after another came leaves the room of the new one', async 
   expect(document.documentElement.style.getPropertyValue('scroll-padding-bottom')).toBe('');
 });
 
+test('what lies above the bar gets room too, for as long as it is there', async () => {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: this.localName === 'nav' ? 72 : 0, toJSON: () => ({}) } as DOMRect;
+  });
+  const room = () => document.documentElement.style.getPropertyValue('scroll-padding-bottom');
+  const host = await bar({ above: 70 });
+  expect(room()).toBe('calc(142px + var(--space-24))');
+  host.above = 94.5;
+  await settle(host);
+  expect(room()).toBe('calc(166.5px + var(--space-24))');
+  host.above = 0;
+  await settle(host);
+  expect(room()).toBe('calc(72px + var(--space-24))');
+  // another bar has the room now: the old one leaves it alone
+  await bar();
+  host.above = 70;
+  await settle(host);
+  expect(room()).toBe('calc(72px + var(--space-24))');
+});
+
+test('the bar says that its menu is open, so that nothing lies over it', async () => {
+  const host = await bar();
+  expect(host.hasAttribute('menu-open')).toBe(false);
+  named(host, 'Meer').click();
+  await settle(host);
+  expect(host.hasAttribute('menu-open')).toBe(true);
+  menu(host).dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+  await settle(host);
+  expect(host.hasAttribute('menu-open')).toBe(false);
+});
+
 test('one dashboard is a bar too, and while a panel is open "Meer" is marked', async () => {
   const host = await bar({ boards: boards('Overzicht'), panel: 'theme' });
   expect(buttons(host).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Meer']);
@@ -166,4 +211,32 @@ test('in kiosk mode the lock stands at the end of the bar; "Meer" only stays for
   await settle(rooms);
   expect(buttons(rooms).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Buiten', 'Meer']);
   expect(menu(rooms).groups.flatMap((g) => (g.kind === 'items' ? g.items.map((i) => i.label) : []))).toEqual(['Kamers']);
+});
+
+test('a dashboard outside the bar is see-through while it stands there, and says so', async () => {
+  const host = await bar({ boards: [...boards('Overzicht', 'Buiten'), { id: 'd-pop', name: 'Pop-ups', icon: 'deck', badge: false, hidden: true }], activeBoard: 'd-pop' });
+  const pop = named(host, 'Pop-ups');
+  expect([pop.getAttribute('aria-label'), pop.title, pop.classList.contains('unlisted'), pop.getAttribute('aria-current')]).toEqual(['Pop-ups, niet in de balk', 'Pop-ups, niet in de balk', true, 'page']);
+  expect([named(host, 'Buiten').hasAttribute('aria-label'), named(host, 'Buiten').title, named(host, 'Buiten').classList.contains('unlisted')]).toEqual([false, 'Buiten', false]);
+  const css = MhNavBar.styles.map((s) => ('cssText' in s ? s.cssText : '')).join('\n');
+  expect(css).toMatch(/button\.unlisted > \* \{ opacity: var\(--state-stale\); \}/);
+});
+
+test('whether the rooms still fit is up to what stands in the bar', async () => {
+  // every button is as wide as a third of the bar
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.childElementCount * 100; });
+  const rooms: RailBoard = { id: ROOMS_ID, name: 'Kamers', icon: 'meeting_room', badge: false };
+  const names = (host: MhNavBar) => buttons(host).map((b) => b.textContent!.trim());
+  const host = await bar({ boards: [...boards('Overzicht', 'Buiten'), rooms] });
+  await settle(host);
+  expect(names(host)).toEqual(['Overzicht', 'Buiten', 'Kamers', 'Meer']);
+  // one outside the bar that is open takes a place too
+  host.boards = [...boards('Overzicht', 'Buiten'), { id: 'd-pop', name: 'Pop-ups', icon: 'deck', badge: false, hidden: true }, rooms];
+  await settle(host);
+  expect(names(host)).toEqual(['Overzicht', 'Buiten', 'Pop-ups', 'Meer']);
+  // it closes: there is room again
+  host.boards = [...boards('Overzicht', 'Buiten'), rooms];
+  await settle(host);
+  expect(names(host)).toEqual(['Overzicht', 'Buiten', 'Kamers', 'Meer']);
 });

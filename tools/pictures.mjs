@@ -30,6 +30,8 @@ export async function withBrowser(work) {
 /** A page with the dashboard of the example house, in English; `prepare` gets the app before the picture. */
 export async function houseOn(browser, { width, height, scale = 1, scheme = 'light', touch = false, prepare = async () => {} }) {
   const context = await browser.newContext({ viewport: { width, height }, screen: { width, height }, locale: 'en-GB', timezoneId: 'Europe/Amsterdam', deviceScaleFactor: scale, colorScheme: scheme, hasTouch: touch });
+  // the tip about swiping comes once: it is not what the dashboard looks like
+  if (touch) await context.addInitScript(() => { localStorage.setItem('dashboard.swipe.tip', 'seen'); });
   const page = await context.newPage();
   await page.clock.install({ time: new Date('2026-11-24T10:08:00') });
   await page.goto(`http://localhost:${PORT}/`);

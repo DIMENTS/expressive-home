@@ -60,3 +60,21 @@ test('a disabled option cannot be chosen, also not with the arrows', async () =>
   await settle(group);
   expect(changes).toEqual([{ value: 'x' }]);
 });
+
+test('the text of an option stays on one line, unless whoever shows it lets it go on', async () => {
+  const lines = async (inner: Record<string, unknown>) => getComputedStyle(radios(await mount<MhChoiceGroup>('mh-choice-group', { label: 'Tekst', value: 'light', options, ...inner }))[0]!).whiteSpace;
+  expect([await lines({}), await lines({ wrap: true })]).toEqual(['nowrap', 'normal']);
+});
+
+test('the options are as wide as each other, unless whoever shows them asks for as wide as their text', async () => {
+  const grows = async (inner: Record<string, unknown>) => getComputedStyle(radios(await mount<MhChoiceGroup>('mh-choice-group', { label: 'Maat', value: 'light', options, wrap: true, ...inner }))[0]!).flexBasis;
+  expect([await grows({}), await grows({ fit: true })]).toEqual(['0px', 'auto']);
+});
+
+test('an option as wide as its text keeps its words whole while a longer one goes on below', async () => {
+  const breaks = async (inner: Record<string, unknown>) => {
+    const { minWidth, overflowWrap } = getComputedStyle(radios(await mount<MhChoiceGroup>('mh-choice-group', { label: 'Maat', value: 'light', options, wrap: true, ...inner }))[0]!);
+    return [minWidth, overflowWrap];
+  };
+  expect([await breaks({}), await breaks({ fit: true })]).toEqual([['0', 'anywhere'], ['min-content', 'break-word']]);
+});

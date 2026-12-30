@@ -38,6 +38,14 @@ export function pickWaiting(read: ReadState<unknown> | null, widget: HubWidget, 
   return readSay(read?.error ?? null, widget, t, served)?.long ?? t('widget.setting.reading');
 }
 
+/** Nothing could be read; that there is none of it yet is no fault, and neither is that it is still read. */
+export const wentWrong = (read: ReadState<unknown> | null): boolean => read !== null && read.value === null && read.error !== null && read.error !== 'none';
+
+/** What a face of a widget tells its tile: whether it says that something went wrong. */
+export function tellFault(face: HTMLElement, fault: boolean): void {
+  face.dispatchEvent(new CustomEvent<boolean>('face-fault', { detail: fault, bubbles: true, composed: true }));
+}
+
 /** On a tile the short text is seen and the full one heard. */
 export const sayFace = (said: Said): TemplateResult => (said.short === said.long
   ? html`<p class="say">${said.short}</p>`

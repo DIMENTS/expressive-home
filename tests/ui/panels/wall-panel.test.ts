@@ -2,11 +2,21 @@
 import { afterEach, expect, test } from 'vitest';
 import '../../../src/ui/panels/wall-panel';
 import type { MhWallPanel } from '../../../src/ui/panels/wall-panel';
+import type { MhAlbumPart, SetAlbumDetail } from '../../../src/ui/panels/album-part';
+import type { MhFilesAdding } from '../../../src/ui/panels/files-adding';
+import type { SeenFile } from '../../../src/files/types';
 import { createTranslate } from '../../../src/i18n';
-import { defaultWall, emptyWallHub, type WallHub, type WallSettings } from '../../../src/wall/settings';
+import { applyEdit } from '../../../src/layout/edit';
+import { defaultHubLayout, type Album } from '../../../src/layout/types';
+import { FULLY_IN_FRAMES } from '../../../src/wall/fully-frames';
+import { defaultFrame, defaultWall, emptyWallHub, type WallHub, type WallSettings } from '../../../src/wall/settings';
+import { deepAll } from '../../helpers/deep';
+import { fakeFiles, filesContext } from '../../helpers/files';
 import { mount, record, settle } from '../../helpers/mount';
+import { photoOf as photo, slowly } from '../../helpers/slow-files';
 
-afterEach(() => { document.body.replaceChildren(); });
+const stops: (() => void)[] = [];
+afterEach(() => { document.body.replaceChildren(); stops.splice(0).forEach((stop) => { stop(); }); });
 
 const ON: WallSettings = { ...defaultWall(), on: true };
 const ref = (deviceId: string) => ({ deviceId, capabilityId: 'measure_temperature' });
@@ -279,4 +289,238 @@ test('without Fully Kiosk: one sentence on how the screen could be dimmed, and n
   const s = await open();
   expect(s.headings()).not.toContain('Scherm');
   expect(s.text()).toContain('Met Fully Kiosk op een Android-tablet kan het dashboard het scherm echt dimmen. Zet daarvoor in Fully onder Advanced Web Settings “Enable JavaScript Interface” aan.');
+});
+
+test('that own widgets can reach Fully Kiosk is said only where Fully is, and only once it is known that they can', async () => {
+  const WARNING = 'Eigen widgets kunnen op deze tablet bij Fully Kiosk. Vertrouw je een widget niet, zet dan in Fully de JavaScript-koppeling uit.';
+  const warned = async (props: Partial<MhWallPanel>): Promise<boolean> => (await open(props)).all('mh-note').some((note) => note.textContent!.trim() === WARNING);
+  expect(await warned({ fully: true, frames: 'yes' })).toBe(true);
+  // the widgets run there without a rest screen as well
+  expect(await warned({ fully: true, frames: 'yes', wall: defaultWall() })).toBe(true);
+  expect([await warned({ fully: true, frames: 'unknown' }), await warned({ fully: true, frames: 'no' }), await warned({ fully: false, frames: 'yes' })]).toEqual([false, false, false]);
+  // nobody has to say what is known: it is written down
+  expect((await open({ fully: true })).panel.frames).toBe(FULLY_IN_FRAMES);
+  const en = await open({ t: createTranslate('en'), fully: true, frames: 'yes' });
+  expect(en.text()).toContain('Own widgets can reach Fully Kiosk on this tablet. If you do not trust a widget, switch off the JavaScript interface in Fully.');
+});
+
+// ----- the photo frame -----
+
+const PHOTOS: Partial<SeenFile>[] = [{ name: 'strand' }, { name: 'zee' }];
+const SUMMER = { id: 'a-zomer', name: 'Zomer', photos: ['asset:strand', 'asset:zee'] };
+const EMPTY = { id: 'a-winter', name: '', photos: [] };
+async function withFrame(props: Partial<MhWallPanel> = {}, way: Parameters<ReturnType<typeof fakeFiles>['say']>[0] = {}) {
+  const source = fakeFiles(PHOTOS);
+  source.say(way);
+  const s = await open({ files: filesContext(source), albums: [SUMMER, EMPTY], mayAlbums: true, ...props });
+  const sheet = () => s.all<HTMLElement & { heading: string; subheading: string; back: boolean; panel: HTMLElement }>('mh-sheet')[0]!;
+  return {
+    ...s, sheet, part: () => s.all<MhAlbumPart>('mh-album-part')[0], put: async (next: Partial<MhWallPanel>) => { Object.assign(s.panel, next); await settle(s.panel); await settle(s.panel); },
+    goBack: async () => { sheet().dispatchEvent(new CustomEvent('back', { bubbles: true, composed: true })); await settle(s.panel); await settle(s.panel); },
+    say: async (type: string, detail: unknown) => { s.all('mh-album-part')[0]!.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true })); await settle(s.panel); await settle(s.panel); },
+  };
+}
+const CHOSEN: WallHub = { ...emptyWallHub(), album: 'a-zomer' };
+
+test('the photo frame stands with the rest screen, not in kiosk mode and only in a house with files', async () => {
+  expect((await withFrame()).headings()).toContain('Fotolijst');
+  expect((await withFrame({ wall: defaultWall() })).headings()).not.toContain('Fotolijst');
+  expect((await withFrame({ wall: { ...ON, kiosk: true } })).headings()).not.toContain('Fotolijst');
+  expect((await withFrame({}, { where: 'none' })).headings()).not.toContain('Fotolijst');
+  expect((await open()).headings()).not.toContain('Fotolijst');
+});
+
+test('without an album it is the usual rest screen, and there is nothing more to choose', async () => {
+  const s = await withFrame();
+  expect(s.text()).toContain('Album Geen, het gewone rustbeeld');
+  expect([s.named('mh-choice-group', 'Een andere foto elke'), s.named('mh-choice-group', 'Volgorde'), s.named('mh-switch', 'Naam van het album tonen')]).toEqual([undefined, undefined, undefined]);
+  await s.press('Album kiezen');
+  const list = s.named('mh-radio-list', 'Album')!;
+  expect([list.value, list.options.map(({ label }) => label)]).toEqual(['none', ['Geen, het gewone rustbeeld', 'Zomer', 'Nieuw album']]);
+  s.change(list, { value: 'a-zomer' });
+  expect(s.changes).toEqual([{ hub: CHOSEN }]);
+});
+
+test('an album belongs to this Homey, how it is shown to this tablet', async () => {
+  const s = await withFrame({ hub: CHOSEN });
+  expect(s.text()).toContain('Album Zomer');
+  const every = s.named('mh-choice-group', 'Een andere foto elke')!;
+  const order = s.named('mh-choice-group', 'Volgorde')!;
+  const name = s.named('mh-switch', 'Naam van het album tonen')!;
+  expect([every.value, every.options.map(({ label }) => label), order.value, order.options.map(({ label }) => label), name.checked])
+    .toEqual(['5', ['1 min', '5 min', '15 min', '60 min'], 'shuffle', ['Door elkaar', 'Op volgorde'], true]);
+  s.change(every, { value: '15' });
+  s.change(order, { value: 'order' });
+  s.change(name, { checked: false });
+  expect(s.changes).toEqual([{ wall: { ...ON, frame: { ...defaultFrame(), every: 15 } } }, { wall: { ...ON, frame: { ...defaultFrame(), order: 'order' } } }, { wall: { ...ON, frame: { ...defaultFrame(), name: false } } }]);
+  await s.press('Album kiezen');
+  s.change(s.named('mh-radio-list', 'Album')!, { value: 'none' });
+  expect(s.changes.at(-1)).toEqual({ hub: emptyWallHub() });
+  expect(s.changes.at(-1)!.hub).not.toHaveProperty('album');
+});
+
+test('what was chosen before stays with the next choice', async () => {
+  const s = await withFrame({ hub: CHOSEN, wall: { ...ON, frame: { every: 60, order: 'order', name: false } } });
+  s.change(s.named('mh-switch', 'Naam van het album tonen')!, { checked: true });
+  expect(s.changes).toEqual([{ wall: { ...ON, frame: { every: 60, order: 'order', name: true } } }]);
+});
+
+test('an album that is gone counts as none, and an empty one says so', async () => {
+  const gone = await withFrame({ hub: { ...emptyWallHub(), album: 'a-weg' } });
+  expect(gone.text()).toContain('Album Geen, het gewone rustbeeld');
+  expect(gone.named('mh-choice-group', 'Volgorde')).toBeUndefined();
+  const empty = await withFrame({ hub: { ...emptyWallHub(), album: 'a-winter' } });
+  expect(empty.text()).toContain('Album Nieuw album');
+  expect(empty.text()).toContain('Dit album is leeg.');
+  expect((await withFrame({ hub: CHOSEN })).text()).not.toContain('Dit album is leeg.');
+});
+
+test('a device that only uses the dashboard chooses an album, and does not see the list', async () => {
+  const s = await withFrame({ mayAlbums: false });
+  expect(s.button('Album kiezen')).toBeDefined();
+  expect(s.button('Albums bekijken')).toBeUndefined();
+  const arranges = await withFrame();
+  await arranges.press('Albums bekijken');
+  expect(arranges.part()).toBeDefined();
+  await arranges.put({ mayAlbums: false });
+  expect([arranges.part(), arranges.sheet().back, arranges.headings().includes('Fotolijst')]).toEqual([undefined, false, true]);
+});
+
+test('the albums are a second page of the window and adding photos a third; back goes one at a time', async () => {
+  const s = await withFrame();
+  await s.press('Albums bekijken');
+  expect([s.sheet().heading, s.sheet().subheading, s.sheet().back, s.headings()]).toEqual(['Albums', 'Voor dit huis; elke wandtablet kiest er zelf een.', true, []]);
+  expect([s.part()!.albums, s.part()!.adding]).toEqual([[SUMMER, EMPTY], null]);
+  await s.say('add-photos', { id: 'a-zomer' });
+  expect([s.sheet().heading, s.sheet().subheading, s.part()!.adding]).toEqual(['Foto’s toevoegen', 'Zomer', 'a-zomer']);
+  await s.goBack();
+  expect([s.sheet().heading, s.part()!.adding]).toEqual(['Albums', null]);
+  await s.goBack();
+  expect([s.sheet().back, s.part(), s.headings().includes('Fotolijst')]).toEqual([false, undefined, true]);
+  // closed and opened again it starts at the front
+  await s.press('Albums bekijken');
+  await s.put({ open: false });
+  await s.put({ open: true });
+  expect(s.part()).toBeUndefined();
+});
+
+test('while its page is open the album can go: then the list is there again', async () => {
+  const s = await withFrame();
+  await s.press('Albums bekijken');
+  await s.say('add-photos', { id: 'a-zomer' });
+  await s.put({ albums: [EMPTY] });
+  expect([s.sheet().heading, s.sheet().subheading]).toEqual(['Albums', 'Voor dit huis; elke wandtablet kiest er zelf een.']);
+});
+
+test('what the albums report comes from the window itself, also once their page is gone', async () => {
+  const s = await withFrame();
+  const heard = [record(s.panel, 'set-album'), record(s.panel, 'remove-album'), record(s.panel, 'open-files')];
+  await s.press('Albums bekijken');
+  await s.say('set-album', { album: SUMMER, out: true });
+  await s.say('remove-album', { id: 'a-zomer' });
+  await s.say('open-files', { start: 'tidy' });
+  expect(heard).toEqual([[{ album: SUMMER, out: true }], [{ id: 'a-zomer' }], [{ start: 'tidy' }]]);
+  const part = s.part()!;
+  await s.put({ open: false });
+  expect(part.isConnected).toBe(false);
+  part.dispatchEvent(new CustomEvent('set-album', { detail: { album: EMPTY }, bubbles: true, composed: true }));
+  expect(heard[0]).toHaveLength(2);
+});
+
+/** Photos are being added to the winter album, and what the window reports is done to a layout as the app does. */
+async function whileAdding(...files: File[]) {
+  const source = fakeFiles(PHOTOS);
+  const s = await withFrame({ files: filesContext(source) });
+  let layout = { ...defaultHubLayout(), albums: [SUMMER, EMPTY] as Album[] };
+  const edit = async (next: typeof layout): Promise<void> => { layout = next; await s.put({ albums: next.albums }); };
+  s.panel.addEventListener('set-album', (event) => { void edit(applyEdit(layout, { type: 'set-album', album: (event as CustomEvent<SetAlbumDetail>).detail.album }) as typeof layout); });
+  await s.press('Albums bekijken');
+  await s.say('add-photos', { id: 'a-winter' });
+  const adding = deepAll(s.part()!, 'mh-files-adding')[0] as MhFilesAdding;
+  const slow = slowly(source, stops);
+  slow.begin(adding, ...files);
+  return {
+    ...s, adding, source, through: slow.through, done: async () => { await slow.done(adding); await s.put({}); },
+    rename: (name: string) => edit(applyEdit(layout, { type: 'set-album', album: { id: 'a-winter', name, photos: ['asset:zee'] } }) as typeof layout),
+    throwAway: () => edit(applyEdit(layout, { type: 'remove-album', id: 'a-winter' }) as typeof layout), winter: () => layout.albums.find(({ id }) => id === 'a-winter'),
+  };
+}
+
+test('photos that are being added go on on every other page of the window, and only there', async () => {
+  const s = await whileAdding(photo('een.jpg'), photo('twee.jpg', 1100), photo('drie.jpg', 1200));
+  await s.through(1);
+  await s.goBack();
+  await s.goBack();
+  expect([s.sheet().back, s.headings().includes('Fotolijst'), s.part()!.hidden]).toEqual([false, true, true]);
+  // whether there is a rest screen is of this tablet, the album of the house
+  await s.put({ wall: defaultWall() });
+  await s.through(2);
+  await s.done();
+  expect(s.winter()!.photos).toEqual(['asset:een', 'asset:twee', 'asset:drie']);
+  expect(s.part()).toBeUndefined();
+  await s.put({ wall: ON });
+  await s.press('Albums bekijken');
+  expect(s.part()!.hidden).toBe(false);
+});
+
+test('with the window closed only the one that was under way is still kept', async () => {
+  const s = await whileAdding(photo('een.jpg'), photo('twee.jpg', 1100));
+  await s.goBack();
+  await s.goBack();
+  await s.put({ open: false });
+  expect(s.part()).toBeUndefined();
+  await s.through(1);
+  await s.done();
+  expect(s.winter()!.photos).toEqual(['asset:een']);
+});
+
+test('one that comes in after the window closed changes nothing else of its album', async () => {
+  const s = await whileAdding(photo('laat.jpg'));
+  await s.put({ open: false });
+  await s.rename('Winter 2026');
+  await s.through(1);
+  await s.done();
+  expect(s.winter()).toEqual({ id: 'a-winter', name: 'Winter 2026', photos: ['asset:zee', 'asset:laat'] });
+});
+
+test('one that comes in after its album was thrown away does not bring that back', async () => {
+  const s = await whileAdding(photo('laat.jpg'));
+  await s.put({ open: false });
+  await s.throwAway();
+  await s.through(1);
+  await s.done();
+  expect([s.winter(), s.source.view().files.map(({ name }) => name)]).toEqual([undefined, ['strand', 'zee', 'laat']]);
+});
+
+test('the frame and its albums are there in English too', async () => {
+  const t = createTranslate('en');
+  const s = await withFrame({ t, hub: CHOSEN });
+  expect(s.headings()).toContain(t('frame.title'));
+  expect(s.text()).toContain(t('frame.help'));
+  expect(s.named('mh-choice-group', t('frame.order'))!.options.map(({ label }) => label)).toEqual([t('frame.shuffle'), t('frame.inOrder')]);
+});
+
+test('on every page the focus stays in the window, so that Escape and Tab keep working, and back it is on the button that led there', async () => {
+  const s = await withFrame();
+  const calm = async () => { for (let turn = 0; turn < 12; turn += 1) { await Promise.resolve(); await settle(s.panel); } };
+  const active = () => { let at = document.activeElement; while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement; return at!; };
+  const host = () => (active().getRootNode() as ShadowRoot).host;
+  const inPart = (selector: string) => s.part()!.shadowRoot!.querySelector<HTMLElement>(selector)!;
+  s.button('Albums bekijken')!.focus();
+  s.button('Albums bekijken')!.click();
+  await calm();
+  expect(active()).toBe(s.sheet().panel);
+  inPart('mh-fold-row').dispatchEvent(new CustomEvent('toggle', { detail: { open: true } }));
+  await calm();
+  inPart('.add').focus();
+  inPart('.add').click();
+  await calm();
+  expect(s.part()!.adding).toBe('a-zomer');
+  expect(active()).toBe(s.sheet().panel);
+  await s.goBack();
+  await calm();
+  expect(host()).toBe(inPart('.add'));
+  await s.goBack();
+  await calm();
+  expect(host()).toBe(s.button('Albums bekijken'));
 });

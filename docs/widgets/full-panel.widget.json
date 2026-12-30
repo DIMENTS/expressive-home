@@ -1,0 +1,84 @@
+{
+  "format": "expressive-home-widget",
+  "version": 2,
+  "id": "full-panel",
+  "name": {
+    "en": "Night panel",
+    "nl": "Nachtpaneel"
+  },
+  "description": {
+    "en": "The time, and how warm it is and what is on in up to four rooms, for a whole screen",
+    "nl": "De tijd, en hoe warm het is en wat er aan is in hooguit vier kamers, voor een heel scherm"
+  },
+  "icon": "dashboard",
+  "widgetVersion": "1.0.0",
+  "permissions": [
+    "devices",
+    "zones"
+  ],
+  "sizes": {
+    "cols": [
+      2,
+      4
+    ],
+    "rows": [
+      3,
+      3
+    ],
+    "panel": true,
+    "full": true
+  },
+  "settings": [
+    {
+      "id": "room1",
+      "type": "zone",
+      "title": {
+        "en": "Room 1",
+        "nl": "Kamer 1"
+      }
+    },
+    {
+      "id": "room2",
+      "type": "zone",
+      "title": {
+        "en": "Room 2",
+        "nl": "Kamer 2"
+      }
+    },
+    {
+      "id": "room3",
+      "type": "zone",
+      "title": {
+        "en": "Room 3",
+        "nl": "Kamer 3"
+      }
+    },
+    {
+      "id": "room4",
+      "type": "zone",
+      "title": {
+        "en": "Room 4",
+        "nl": "Kamer 4"
+      }
+    }
+  ],
+  "html": "<main class=\"panel\">\n  <header class=\"head\"><h1 class=\"date\"></h1><p class=\"time\"></p></header>\n  <ul class=\"rooms\" role=\"list\"></ul>\n  <p class=\"foot\"></p>\n</main>",
+  "css": "/* What has to stay free comes from the script as --keep-top, --keep-right, --keep-bottom, --keep-left and --keep-corner. */\nbody { margin: 0; }\nh1, h2, p, ul { margin: 0; padding: 0; }\n.panel { --pad: clamp(14px, 4vmin, 44px); box-sizing: border-box; height: 100vh; overflow: hidden auto; display: grid; grid-template-rows: auto 1fr auto; gap: calc(var(--pad) / 2);\n  padding: calc(var(--keep-top) + var(--pad)) calc(var(--keep-right) + var(--pad)) calc(var(--keep-bottom) + var(--pad)) calc(var(--keep-left) + var(--pad));\n  color: var(--tile-fg); font-family: var(--font-family); font-size: var(--type-label-l-size, 15px); line-height: var(--type-label-l-line, 20px); }\n.date { font-size: inherit; font-weight: var(--weight-medium, 500); color: var(--tile-state-fg); }\n.date::first-letter { text-transform: uppercase; }\n.time { font-size: clamp(36px, min(20vw, 18vh), 160px); line-height: 1; font-weight: var(--weight-strong, 600); font-variant-numeric: tabular-nums; }\n.rooms { list-style: none; align-self: end; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; }\n.room { min-width: 0; padding: 12px 16px; border-radius: var(--tile-cell-radius, 12px); background: var(--tile-cell-bg); }\n.name { font-size: inherit; font-weight: var(--weight-medium, 500); }\n.name, .about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.warmth { margin: 8px 0; font-size: var(--type-value-size, 32px); line-height: 1.2; font-variant-numeric: tabular-nums; }\n.lamps { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }\n.lamps i { width: 16px; height: 6px; border-radius: 3px; background: var(--c-outline-variant); transition: background-color .4s; }\n.lamps .on { background: var(--c-primary); }\n.about { color: var(--tile-state-fg); }\n.foot { display: grid; align-content: end; color: var(--tile-state-fg); }\n\n/* The row at the side of the corner button is as high as the button, and ends before it. */\n[data-corner^=\"b\"] .foot { min-height: calc(var(--keep-corner) - var(--keep-bottom) - var(--pad)); }\n[data-corner^=\"t\"] .head { min-height: calc(var(--keep-corner) - var(--keep-top) - var(--pad)); }\n[data-corner=\"br\"] .foot, [data-corner=\"tr\"] .head { padding-right: calc(var(--keep-corner) - var(--keep-right) - var(--pad)); }\n[data-corner=\"bl\"] .foot, [data-corner=\"tl\"] .head { padding-left: calc(var(--keep-corner) - var(--keep-left) - var(--pad)); }\n\n/* on a tile a room is three lines, and on a low one two */\n@media (max-height: 480px) {\n  .room { padding: 8px 12px; }\n  .warmth { margin: 0; font-size: inherit; line-height: inherit; font-weight: var(--weight-strong, 600); }\n  .lamps { display: none; }\n}\n@media (max-height: 299px) {\n  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }\n  .room { padding: 6px 8px; font-size: var(--type-body-s-size, 13px); display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; }\n  .about { grid-column: 1 / -1; }\n  .rooms:not(:empty) ~ .foot { display: none; }\n}\n@media (max-height: 175px) { .about { display: none; } }\n@media (prefers-reduced-motion: reduce) { .lamps i { transition: none; } }",
+  "js": "// A whole dashboard: the time, and of up to four rooms how warm it is and how many lights are on. It only shows.\nconst ROOMS = ['room1', 'room2', 'room3', 'room4'];\n\nfunction onHomeyReady(Homey) {\n  const settings = Homey.getSettings();\n  const language = Homey.language() === 'nl' ? 'nl-NL' : 'en-GB';\n  const find = (name) => document.querySelector('.' + name);\n  const make = (tag, name) => Object.assign(document.createElement(tag), { className: name });\n\n  // ----- the room there is -----\n\n  // on a whole screen the dashboard draws over the sides, and has a button in a corner; anywhere else all of it is 0\n  function leaveRoom({ top, right, bottom, left, corner }) {\n    const free = { top, right, bottom, left, corner: corner ? corner.size : 0 };\n    for (const [side, size] of Object.entries(free)) document.documentElement.style.setProperty('--keep-' + side, size + 'px');\n    find('panel').dataset.corner = corner ? corner.at : '';\n  }\n\n  // ----- the time -----\n\n  let timer = 0;\n  function tick() {\n    const now = new Date();\n    find('date').textContent = now.toLocaleDateString(language, { weekday: 'long', day: 'numeric', month: 'long' });\n    find('time').textContent = now.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\n    // again when the next minute begins\n    timer = setTimeout(tick, 60000 - (now.getTime() % 60000));\n  }\n\n  // ----- the rooms -----\n\n  const names = new Map();\n  let visible = true;\n\n  // one for each room that was chosen, made once: what changes in it can then do so quietly\n  const cells = ROOMS.filter((setting) => settings[setting]).map((setting) => {\n    const cell = { setting, name: make('h2', 'name'), warmth: make('p', 'warmth'), lamps: make('div', 'lamps'), about: make('p', 'about') };\n    cell.lamps.setAttribute('aria-hidden', 'true');\n    const item = make('li', 'room');\n    item.append(cell.name, cell.warmth, cell.lamps, cell.about);\n    find('rooms').append(item);\n    return cell;\n  });\n\n  const lightsOn = (n) => (n === 0 ? Homey.__('off') : n === 1 ? Homey.__('light') : Homey.__('lights').replace('{n}', n));\n  // one decimal, and never minus zero\n  const amount = ({ value, units }) => (Math.abs(value) < 0.05 ? 0 : value).toLocaleString(language, { maximumFractionDigits: 1 }) + (units ? ' ' + units : '');\n\n  // shows one room, and gives how many lights are on there\n  function showRoom({ setting, name, warmth, lamps, about }) {\n    const devices = Homey.getDeviceIds(setting).map((id) => Homey.devices.get(id));\n    const lights = devices.filter((device) => device.class === 'light' && device.capabilities.onoff);\n    const on = lights.filter((device) => device.capabilities.onoff.value === true).length;\n    const measured = devices.map((device) => device.capabilities.measure_temperature).find((cap) => cap && typeof cap.value === 'number');\n    name.textContent = names.get(settings[setting]) || '';\n    warmth.textContent = measured ? amount(measured) : '–';\n    about.textContent = lights.length > 0 ? lightsOn(on) : '';\n    while (lamps.children.length > lights.length) lamps.lastElementChild.remove();\n    while (lamps.children.length < lights.length) lamps.append(make('i', ''));\n    [...lamps.children].forEach((lamp, at) => lamp.classList.toggle('on', at < on));\n    return on;\n  }\n\n  function show() {\n    if (!visible) return;\n    const on = cells.reduce((sum, cell) => sum + showRoom(cell), 0);\n    find('foot').textContent = cells.length === 0 ? Homey.__('choose') : on === 0 ? '' : Homey.__('all').replace('{lights}', lightsOn(on));\n  }\n\n  async function readNames() {\n    const reply = await Homey.zones.list();\n    if (reply.ok) for (const { id, name } of reply.value) names.set(id, name);\n    show();\n  }\n\n  // ----- what comes from the dashboard -----\n\n  Homey.on('insets', leaveRoom);\n  Homey.on('device', show);\n  Homey.on('devices', readNames);\n  // where nobody sees it nothing is done, and the time stands still\n  Homey.on('visibility', (news) => {\n    visible = news.visible;\n    clearTimeout(timer);\n    if (visible) { tick(); show(); }\n  });\n\n  leaveRoom(Homey.insets());\n  tick();\n  readNames().then(() => Homey.ready());\n}",
+  "texts": {
+    "en": {
+      "choose": "Choose the rooms in the settings of this widget",
+      "off": "All lights off",
+      "light": "1 light on",
+      "lights": "{n} lights on",
+      "all": "{lights} in these rooms"
+    },
+    "nl": {
+      "choose": "Kies de kamers bij de instellingen van deze widget",
+      "off": "Alle lampen uit",
+      "light": "1 lamp aan",
+      "lights": "{n} lampen aan",
+      "all": "{lights} in deze kamers"
+    }
+  }
+}

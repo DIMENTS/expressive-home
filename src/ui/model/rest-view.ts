@@ -24,7 +24,8 @@ const MOST_AT_NIGHT = 2;
 
 /** What is told: the name of what it is about (or ''), with a dot after it or not, and what is the matter. */
 export interface AttentionItem { id: string; tone: 'alarm' | 'warn'; icon: IconName; name: string; dot: boolean; what: string; text: string }
-export interface Attention { items: AttentionItem[]; more: number; active: Set<string> }
+/** `red`: an alarm is danger now, told here or one of the more. Not an empty battery or a hub that does not answer: those can stay for weeks. */
+export interface Attention { items: AttentionItem[]; more: number; active: Set<string>; red: boolean }
 
 export interface AttentionInput {
   devices: Device[];
@@ -58,7 +59,7 @@ function item(part: Omit<AttentionItem, 'text' | 'dot'> & { dot?: boolean }): At
 export const tanksOf = (devices: Device[], t: Translate): Device[] => devices.filter(isTank).sort(byName(t));
 
 /**
- * What needs attention: alarms of devices and of limits, the hub that does not answer, the battery, the tanks that are
+ * What needs attention: alarms of devices and of limits, empty batteries, the hub that does not answer, the battery, the tanks that are
  * watched, attention of limits, and maintenance where the house has a widget for it. At night only alarms. A tank that
  * is watched and has a limit is told once, as is a battery that raises its own alarm.
  */
@@ -68,10 +69,12 @@ export function attention(input: AttentionInput, t: Translate): Attention {
   const limits = input.limits ?? [];
   const tankLimit = (id: string) => limits.find((note) => note.deviceId === id && note.id.endsWith(`/${TANK_LEVEL}`));
   const limitItem = (note: LimitNote) => item({ id: note.id, tone: note.level, icon: note.level === 'alarm' ? 'error' : 'warning', name: note.name, dot: true, what: note.what });
-  const alarms: AttentionItem[] = [...devices].sort(byName(t)).flatMap((device) => dangerAlarms(device)
-    .filter((alarm) => !night || alarm.baseId !== BATTERY.alarm)
-    .map((alarm) => item({ id: `alarm:${device.id}:${alarm.id}`, tone: 'alarm', icon: 'warning', name: nameOf(device, t), dot: true, what: alarm.title })));
-  alarms.push(...limits.filter((note) => note.level === 'alarm').map(limitItem));
+  const dangers = [...devices].sort(byName(t)).flatMap((device) => dangerAlarms(device).map((alarm) => ({ device, alarm, empty: alarm.baseId === BATTERY.alarm })));
+  const ofDevices = (batteries: boolean): AttentionItem[] => dangers.filter(({ empty }) => empty === batteries)
+    .map(({ device, alarm }) => item({ id: `alarm:${device.id}:${alarm.id}`, tone: 'alarm', icon: 'warning', name: nameOf(device, t), dot: true, what: alarm.title }));
+  const pastAlarm = limits.filter((note) => note.level === 'alarm').map(limitItem);
+  // only a few are told: what is danger now goes before an empty battery, which can stay for weeks
+  const alarms = [...ofDevices(false), ...pastAlarm, ...(night ? [] : ofDevices(true))];
   const others: AttentionItem[] = [];
   if (input.away) others.push(item({ id: 'away', tone: 'alarm', icon: 'cloud_off', name: '', what: t('rest.away') }));
 
@@ -110,7 +113,7 @@ export function attention(input: AttentionInput, t: Translate): Attention {
 
   const all = night ? alarms : [...alarms, ...others];
   const items = all.slice(0, night ? MOST_AT_NIGHT : MOST);
-  return { items, more: all.length - items.length, active };
+  return { items, more: all.length - items.length, active, red: pastAlarm.length > 0 || dangers.some(({ empty }) => !empty) };
 }
 
 /** What the first maintenance widget on a dashboard of the house counts; null without one. */

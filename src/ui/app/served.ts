@@ -1,16 +1,22 @@
 import type { HomeyClient } from '../../homey/client';
 import { createServedClient } from '../../served/client';
+import { createHomeFiles } from '../../served/home-files';
 import { createLink } from '../../served/link';
 import { kindOf, takeScanned } from '../../served/pair-link';
 import { createServedStore } from '../../served/store';
 import { STORAGE_KEY } from '../../storage/local-store';
-import { LOOKS_KEY, createLooksStore } from '../../storage/looks-store';
+import { FOLLOW_KEY, createFollowStore } from '../../storage/follow-store';
+import { LIVE_LOOKS_KEY, LOOKS_KEY, createLooksStore } from '../../storage/looks-store';
 import { createLooksSync } from '../../served/looks-sync';
+import { createServedTemplates } from '../../templates/library-source';
 import { createServedWidgets } from '../../widgets/library-source';
 import { createAppLive } from '../../widgets/app-live';
+import { createHomeStores } from '../../widgets/store-hub';
 import { createWallChannel } from '../../served/wall-channel';
 import type { LooksDoc } from '../../theme/looks-doc';
+import { screenTouch } from '../screen-facts';
 import type { AppEnvironment } from './app';
+import { browserShelf } from './page-stores';
 import { safeStorage } from './safe-storage';
 
 /** A tab that is out of sight for this long gives its live stream back: a browser keeps only six connections with one address. */
@@ -26,6 +32,16 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
     now: () => Date.now(),
   });
   const served = createServedStore(safeStorage(() => window.localStorage), link);
+  const files = createHomeFiles(link, { fetch: (path, init) => window.fetch(path, init), mayChange: () => served.mayArrange() });
+  const templates = createServedTemplates(link, safeStorage(() => window.localStorage));
+  let onUnpaired: () => void = () => {};
+  // a page that unpairs itself, or is refused, lets go of its stream, so the hub cannot say so there
+  served.onUnpaired(() => {
+    files.forget();
+    templates.forget();
+    onUnpaired();
+  });
+  link.on('unpaired', () => onUnpaired());
   /** The version of the dashboard that this page is. */
   let build: string | null = null;
   let newBuild: () => void = () => {};
@@ -103,7 +119,11 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
 
   return {
     configStore: served.store,
+    files,
+    templates,
     looksStore: createLooksStore(safeStorage(() => window.localStorage)),
+    followStore: createFollowStore(safeStorage(() => window.localStorage)),
+    stores: browserShelf(safeStorage(() => window.localStorage)),
     createRealClient: () => createServedClient(link),
     createDemoClient,
     schedule,
@@ -113,7 +133,7 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
     watchStored: (changed) => {
       const stop = served.onChanged(changed);
       // the theme and the language of this device, chosen in another tab
-      const onStorage = (event: StorageEvent): void => { if (event.key === STORAGE_KEY || event.key === LOOKS_KEY) changed(); };
+      const onStorage = (event: StorageEvent): void => { if ([STORAGE_KEY, LOOKS_KEY, LIVE_LOOKS_KEY, FOLLOW_KEY].includes(event.key ?? '')) changed(); };
       window.addEventListener('storage', onStorage);
       return () => {
         stop();
@@ -124,9 +144,14 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
       pair: (code, name) => served.pair(code, name),
       mayArrange: () => served.mayArrange(),
       knownRole: () => served.knownRole(),
+      can: () => served.can(),
       canViewCameras: () => served.canViewCameras(),
       onCameras: (listener) => served.onCameras(listener),
       widgets: createServedWidgets(link),
+      stores: createHomeStores(link, () => served.can()?.includes('stores') ?? null, (listener) => served.onCan(listener)),
+      pairedWith: () => served.pairedWith(),
+      givenByHub: () => served.givenByHub(),
+      onUnpaired: (listener) => { onUnpaired = listener; },
       appWidgets: () => link.request('GET', 'api/app-widgets'),
       appWidgetApi: (ref, method, route, body) => link.request('POST', 'api/app-widget-api', { ref, method, route, body }),
       appLive: (ref, listener) => appLive.listen(ref, listener),
@@ -165,7 +190,10 @@ export function servedEnvironment(createDemoClient: AppEnvironment['createDemoCl
         tryOff: (seconds) => wall.tryOff(seconds),
         onName: (listener) => { onName = listener; if (tabletName !== null) listener(tabletName); },
       },
-      kind: () => kindOf(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches, Math.min(window.screen.width, window.screen.height)),
+      kind: () => {
+        const { touched, side } = screenTouch();
+        return kindOf(touched, side);
+      },
     },
   };
 }

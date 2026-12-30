@@ -1,7 +1,7 @@
-import { LitElement, css, html } from 'lit';
+import { LitElement, css, html, nothing } from 'lit';
 import { t as dutch, type Translate } from '../../i18n';
 import { HELD_BUZZ_MS, HOLD_MOVE_PX } from './hold-dim';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './icon';
 
 /** Held this long, the lock asks whether kiosk mode goes off. */
@@ -21,8 +21,8 @@ export class MhKioskLock extends LitElement {
     holding: { type: Boolean, reflect: true },
   };
   declare t: Translate;
-  /** The bar it stands in: the rail at the side, or the bar at the foot of a phone. */
-  declare bar: 'rail' | 'nav';
+  /** The bar it stands in: the rail at the side, the bar at the foot of a phone, or a row in the menu of the corner button. */
+  declare bar: 'rail' | 'nav' | 'menu';
   declare holding: boolean;
 
   private press: { id: number; x: number; y: number } | null = null;
@@ -49,6 +49,7 @@ export class MhKioskLock extends LitElement {
     }
     :host([bar='nav']) button { min-width: var(--nav-bar-item-min); height: var(--nav-bar-height); min-height: 0; padding: 0 var(--space-4); }
     button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+    :host([bar='rail']) button:focus-visible { box-shadow: 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
     .indicator {
       position: relative; overflow: hidden; width: var(--rail-indicator-width); height: var(--rail-indicator-height); border-radius: var(--rail-indicator-radius);
       display: grid; place-items: center; transition: background-color var(--motion-effects);
@@ -57,7 +58,21 @@ export class MhKioskLock extends LitElement {
     .fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--_part, 0) * 100%); background: var(--kiosk-hold-fill); opacity: 0; pointer-events: none; }
     :host([holding]) .fill { opacity: 1; transition: width var(--kiosk-step) linear; }
     mh-icon { position: relative; }
+    .name { ${keptLetters} }
+    /* a row as the others there: the icon before the words, and all of it fills */
+    :host([bar='menu']) button {
+      position: relative; overflow: hidden; display: flex; align-items: center; gap: var(--space-12); margin: 0 var(--space-8); width: calc(100% - 2 * var(--space-8)); min-height: var(--target-min); padding: var(--space-8) var(--space-12); border-radius: var(--corner-menu-current-round);
+      font-size: inherit; line-height: inherit; font-weight: inherit; color: inherit;
+    }
+    :host([bar='menu']) button:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); }
+    :host([bar='menu']) button:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+    :host([bar='menu']) .indicator, :host([bar='menu']) button:hover .indicator { position: static; overflow: visible; width: auto; height: auto; border-radius: 0; background: none; }
+    :host([bar='menu']) .name { position: relative; }
   `];
+
+  override focus(options?: FocusOptions): void {
+    this.shadowRoot?.querySelector('button')?.focus(options);
+  }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
@@ -122,10 +137,11 @@ export class MhKioskLock extends LitElement {
   }
 
   override render() {
-    return html`<button part="kiosk-lock" aria-label=${this.t('kiosk.lockLabel')}
+    const menu = this.bar === 'menu';
+    return html`<button part=${menu ? nothing : 'kiosk-lock'} aria-label=${this.t('kiosk.lockLabel')}
       @pointerdown=${(e: PointerEvent) => this.onDown(e)} @pointermove=${(e: PointerEvent) => this.onMove(e)} @pointerup=${(e: PointerEvent) => this.onUp(e)}
       @pointercancel=${() => this.release(true)} @click=${(e: MouseEvent) => this.onClick(e)} @contextmenu=${(e: Event) => e.preventDefault()}
-      ><span class="indicator"><span class="fill"></span><mh-icon name="lock"></mh-icon></span><span class="name">${this.t('kiosk.lock')}</span></button>`;
+      ><span class="indicator"><span class="fill"></span><mh-icon name="lock"></mh-icon></span><span class="name">${this.t(menu ? 'kiosk.lockLabel' : 'kiosk.lock')}</span></button>`;
   }
 }
 

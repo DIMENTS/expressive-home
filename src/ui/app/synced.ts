@@ -1,18 +1,25 @@
-// A page with a key that is paired with the app on its hub, through the door of that app: the dashboards, the looks and the
-// own widgets of the house come from the hub, at home and away; the key, the devices and controlling stay as they are.
+// A page with a key that is paired with the app on its hub, through the door of that app: the dashboards, the looks, the
+// templates and the own widgets of the house come from the hub, at home and away; the key, the devices and controlling stay as they are.
 import { cloudUrl, isHomeyId } from '../../homey/routes';
+import { createDoorFiles } from '../../served/door-files';
 import { createDoorLink, type DoorLink, type Mismatch } from '../../served/door-link';
 import { createLooksSync } from '../../served/looks-sync';
 import { createServedStore, type Refusal } from '../../served/store';
+import type { FileSource } from '../../files/source';
 import type { LooksDoc } from '../../theme/looks-doc';
 import type { LookOp } from '../../theme/look-ops';
+import { createServedTemplates } from '../../templates/library-source';
+import type { TemplateLibrary } from '../../templates/source';
 import { createServedWidgets, type WidgetLibrary } from '../../widgets/library-source';
 import type { ConfigStore } from '../../storage/config';
+import { openFileStore } from '../../storage/file-store';
 import { RequestError } from '../../served/link';
 import type { DoorCan } from '../../sync/protocol';
 import { appWidgetCall, appWidgetRowOf, type AppWidgetRow } from '../../widgets/app-widget-link';
 import type { LiveHandle, LiveListener } from '../../widgets/app-live';
 import { createAwayLive, type AwayLive } from '../../widgets/away-live';
+import { createDoorStores } from '../../widgets/store-hub';
+import type { StoreTransport } from '../../widgets/stores';
 
 /** Where this browser keeps its pairing with the app on a hub: one, with the hub it is for. */
 export const AWAY_KEY = 'dashboard.away';
@@ -36,11 +43,11 @@ export function awayPairing(storage: Storage, homeyId: string | null): string | 
   }
 }
 
-/** Keeps the pairing with the app on this hub, or (null) forgets it. */
+/** Keeps the pairing with the app on this hub, or (null) forgets it; one with another hub, that another page made since, stays. */
 export function keepAwayPairing(storage: Storage, homeyId: string, token: string | null): void {
   try {
-    if (token === null) storage.removeItem(AWAY_KEY);
-    else storage.setItem(AWAY_KEY, JSON.stringify({ homeyId, token }));
+    if (token !== null) storage.setItem(AWAY_KEY, JSON.stringify({ homeyId, token }));
+    else if (awayPairing(storage, homeyId) !== null) storage.removeItem(AWAY_KEY);
   } catch {
     // a browser that keeps nothing: the page pairs again next time
   }
@@ -68,11 +75,21 @@ export async function pairAway(storage: Storage, fetch: (url: string, init?: Req
 
 /** What the app needs of a page with a key that is paired with its hub. */
 export interface Synced {
+  /** The hub this page is paired with. */
+  homeyId: string;
   configStore: ConfigStore;
   mayArrange(): boolean;
+  /** Whether the dashboards that were read last from the settings are those that the hub has, and not the copy that is kept here. */
+  givenByHub(): boolean;
   knownRole(): 'edit' | 'use' | null;
   widgets: WidgetLibrary;
-  sendLooks(ops: LookOp[]): void;
+  /** The templates of the house, through the door. */
+  templates: TemplateLibrary;
+  /** The files of the house, through the door; absent where this page does not get them. */
+  files?: FileSource;
+  /** What the widgets of the house keep, through the door. */
+  stores: StoreTransport;
+  sendLooks(ops: LookOp[]): void | Promise<boolean>;
   onLooks(listener: (doc: LooksDoc) => void): void;
   onLooksRefused(listener: () => void): void;
   onLooksTooBig(listener: () => void): void;
@@ -115,6 +132,8 @@ export interface Synced {
 const APP_REF = /^app:([a-z0-9][a-z0-9._-]{0,79})\/([a-z0-9][a-z0-9._-]{0,79})$/;
 /** A calendar or Who's home just placed on this page may not be saved on the hub yet: the door is asked again after these waits. */
 export const CALENDAR_AGAIN_MS = [2_000, 5_000] as const;
+/** How long a page waits, once it is no longer paired, until nothing of the files of the house is left in its browser. */
+const FORGET_MS = 2_000;
 /** What a page says when the app on its hub is of before what it asks. */
 const UPDATE = (): RequestError => new RequestError(426, { error: 'update' });
 
@@ -184,8 +203,13 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     adopt: (doc) => { lastLooks = doc; onLooks(doc); },
     refused: () => onRefused(),
     tooBig: () => onTooBig(),
+    away: true,
     setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
   });
+  const files = createDoorFiles({ link, shelf: openFileStore(storage).away, homeyId, urls: URL });
+  const templates = createServedTemplates(link, storage, { away: true, target: typeof window === 'undefined' ? undefined : window });
+  /** Takes the files of the house out of this browser; one that does not answer is emptied at the next start. */
+  const forgotten = (): Promise<void> => Promise.race([files.forget(), new Promise<void>((done) => { deps.setTimeout(done, FORGET_MS); })]);
   /** What the widgets of apps say of themselves, asked once a page as at home; what the door could not say is asked again. */
   const rows = new Map<string, Promise<AppWidgetRow | undefined>>();
   let live: AwayLive | null = null;
@@ -223,21 +247,27 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     }
     return null;
   }
-  link.hold();
+  const release = link.hold();
   // a page that opens out of sight does not look until it is seen
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') link.sleep();
   return {
+    homeyId,
     configStore: served.store,
     mayArrange: () => served.mayArrange(),
+    givenByHub: () => served.givenByHub(),
     knownRole: () => served.knownRole(),
     widgets: createServedWidgets(link),
+    templates,
+    files,
+    stores: createDoorStores(link),
     sendLooks: (ops) => looks.send(ops),
     onLooks: (listener) => { onLooks = listener; if (lastLooks) listener(lastLooks); },
     onLooksRefused: (listener) => { onRefused = listener; },
     onLooksTooBig: (listener) => { onTooBig = listener; },
     onConflict: (listener) => served.onConflict(listener),
     onUnsaved: (listener) => served.onUnsaved(listener),
-    onUnpaired: (listener) => served.onUnpaired(listener),
+    // whoever hears of it starts the page anew, and then nothing would take them away any more
+    onUnpaired: (listener) => served.onUnpaired((by) => { void forgotten().then(() => listener(by)); }),
     onRefused: (listener) => served.onRefused(listener),
     mismatch: () => link.mismatch(),
     up: () => link.up(),
@@ -268,9 +298,13 @@ export function createSynced(storage: Storage, homeyId: string, deps: {
     readPeople: () => widgetRead('people'),
     flush: (closing = false) => served.flush(closing),
     async unpair() {
+      // from here on it is no news that the pairing ended
+      release();
       // a hub that cannot be reached now keeps the device in its list; the owner can take it away there
       await link.request('POST', 'api/unpair', {}).catch(() => {});
       keepAwayPairing(storage, homeyId, null);
+      templates.forget();
+      await forgotten();
     },
     link,
   };

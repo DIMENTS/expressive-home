@@ -1,0 +1,54 @@
+{
+  "floors": [
+    {
+      "id": "inside", "name": "inside", "w": 1000, "h": 800,
+      "rooms": [
+        { "id": "room-living", "name": "living", "shape": { "x": 30, "y": 250, "w": 560, "h": 400 } },
+        { "id": "room-kitchen", "name": "kitchen", "shape": { "x": 30, "y": 30, "w": 330, "h": 210 } },
+        { "id": "room-hall", "name": "hall", "shape": { "x": 370, "y": 30, "w": 220, "h": 210 } },
+        { "id": "room-bathroom", "name": "bathroom", "shape": { "x": 600, "y": 30, "w": 370, "h": 210 } },
+        { "id": "room-bedroom", "name": "bedroom", "shape": { "x": 600, "y": 250, "w": 370, "h": 400 } },
+        { "id": "room-balcony", "name": "balcony", "shape": { "x": 30, "y": 674, "w": 560, "h": 106 }, "dash": true }
+      ],
+      "shapes": [
+        { "id": "shape-1", "shape": { "x": 20, "y": 20, "w": 960, "h": 640 }, "line": "wall", "fill": true },
+        { "id": "shape-2", "shape": { "x": 70, "y": 50, "w": 70, "h": 36, "round": 8 }, "line": "thin" }
+      ],
+      "items": [
+        { "id": "item-3", "kind": "sofa", "x": 40, "y": 390, "w": 90, "h": 200, "turn": 270 },
+        { "id": "item-4", "kind": "table", "x": 160, "y": 440, "w": 80, "h": 100, "turn": 0 },
+        { "id": "item-5", "kind": "cupboard", "x": 546, "y": 400, "w": 38, "h": 180, "turn": 90 },
+        { "id": "item-6", "kind": "table", "x": 300, "y": 440, "w": 160, "h": 90, "turn": 0 },
+        { "id": "item-7", "kind": "chair", "x": 320, "y": 394, "w": 40, "h": 40, "turn": 0 },
+        { "id": "item-8", "kind": "chair", "x": 400, "y": 394, "w": 40, "h": 40, "turn": 0 },
+        { "id": "item-9", "kind": "chair", "x": 320, "y": 536, "w": 40, "h": 40, "turn": 180 },
+        { "id": "item-10", "kind": "chair", "x": 400, "y": 536, "w": 40, "h": 40, "turn": 180 },
+        { "id": "item-11", "kind": "counter", "x": 40, "y": 40, "w": 300, "h": 56, "turn": 0 },
+        { "id": "item-12", "kind": "hob", "x": 190, "y": 44, "w": 60, "h": 48, "turn": 0 },
+        { "id": "item-13", "kind": "fridge", "x": 40, "y": 172, "w": 60, "h": 60, "turn": 270 },
+        { "id": "item-14", "kind": "bath", "x": 780, "y": 160, "w": 180, "h": 70, "turn": 180 },
+        { "id": "item-15", "kind": "shower", "x": 880, "y": 40, "w": 80, "h": 80, "turn": 0 },
+        { "id": "item-16", "kind": "toilet", "x": 800, "y": 40, "w": 45, "h": 60, "turn": 0 },
+        { "id": "item-17", "kind": "counter", "x": 700, "y": 40, "w": 70, "h": 44, "turn": 0 },
+        { "id": "item-18", "kind": "bed", "x": 760, "y": 380, "w": 200, "h": 180, "turn": 90 },
+        { "id": "item-19", "kind": "cupboard", "x": 620, "y": 600, "w": 240, "h": 42, "turn": 180 },
+        { "id": "item-20", "kind": "desk", "x": 810, "y": 260, "w": 150, "h": 60, "turn": 0 },
+        { "id": "item-21", "kind": "chair", "x": 863, "y": 326, "w": 44, "h": 44, "turn": 180 }
+      ],
+      "doors": [
+        { "id": "door-22", "kind": "door", "x1": 430, "y1": 20, "x2": 510, "y2": 20, "hinge": "start", "side": 1 },
+        { "id": "door-23", "kind": "door", "x1": 440, "y1": 245, "x2": 520, "y2": 245, "hinge": "start", "side": 1 },
+        { "id": "door-24", "kind": "door", "x1": 365, "y1": 130, "x2": 365, "y2": 210, "hinge": "start", "side": 1 },
+        { "id": "door-25", "kind": "door", "x1": 595, "y1": 130, "x2": 595, "y2": 210, "hinge": "start", "side": -1 },
+        { "id": "door-26", "kind": "door", "x1": 595, "y1": 280, "x2": 595, "y2": 360, "hinge": "start", "side": -1 },
+        { "id": "door-27", "kind": "door", "x1": 120, "y1": 660, "x2": 200, "y2": 660, "hinge": "start", "side": 1 },
+        { "id": "door-28", "kind": "window", "x1": 110, "y1": 20, "x2": 260, "y2": 20, "hinge": "start", "side": 1 },
+        { "id": "door-29", "kind": "window", "x1": 860, "y1": 20, "x2": 940, "y2": 20, "hinge": "start", "side": 1 },
+        { "id": "door-30", "kind": "window", "x1": 260, "y1": 660, "x2": 480, "y2": 660, "hinge": "start", "side": -1 },
+        { "id": "door-31", "kind": "window", "x1": 20, "y1": 430, "x2": 20, "y2": 560, "hinge": "start", "side": -1 },
+        { "id": "door-32", "kind": "window", "x1": 980, "y1": 400, "x2": 980, "y2": 540, "hinge": "start", "side": 1 }
+      ],
+      "texts": []
+    }
+  ]
+}

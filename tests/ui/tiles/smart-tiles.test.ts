@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Section, ShowRule, TileSpec } from '../../../src/dashboard/types';
-import { HOLD_MS } from '../../../src/smart/clock';
+import { createSmartClock, HOLD_MS } from '../../../src/smart/clock';
+import type { ScreenKind } from '../../../src/smart/screens';
 import '../../../src/ui/tiles/index';
 import '../../../src/ui/screens/section';
 import type { MhSection } from '../../../src/ui/screens/section';
@@ -9,6 +10,7 @@ import { createTile } from '../../../src/ui/tiles/registry';
 import type { TileElement } from '../../../src/ui/tiles/tile-base';
 import { cap, device } from '../../helpers/build';
 import { inside, mount, settle } from '../../helpers/mount';
+import { structure } from '../../helpers/structure';
 import { fakeContext } from '../../helpers/ui-context';
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -151,4 +153,86 @@ test('a widget that reads from the hub stops reading while its rules hide it, an
   await settle(element);
   expect(element.hidden).toBe(false);
   expect(listen).toHaveBeenCalledTimes(2);
+});
+
+// ----- only on some screens -----
+
+const onlyPhone = <S extends TileSpec>({ show: _show, ...spec }: S, extra: Partial<TileSpec> = {}): TileSpec => ({ ...spec, ...extra, screens: ['phone'] }) as TileSpec;
+
+/** A house looked at on a kind of screen, that can become another one. */
+function on(kind: ScreenKind, specs: TileSpec[]) {
+  const fake = fakeContext([air, lamp('a', true)], {}, [{ id: 'f', name: 'Alles uit', kind: 'flow', startable: true }]);
+  let screen = kind;
+  const smart = createSmartClock({ store: fake.store, t: () => fake.ctx.t, screen: () => screen });
+  smart.watch({ tiles: specs.map((spec) => ({ spec, sectionId: 'own:a' })), sections: [] });
+  fake.ctx.smart = smart;
+  return { ...fake, smart, lower: async () => { /* not used here */ }, become: (next: ScreenKind) => { screen = next; smart.refresh(); } };
+}
+
+test('a tile that does not belong on this screen leaves no gap, however close everything stands, and also alone on its dashboard', async () => {
+  const specs = [onlyPhone(sensor), onlyPhone(flow), onlyPhone(clock)];
+  for (const [kind, away] of [['laptop', true], ['phone', false]] as const) {
+    const s = on(kind, specs);
+    for (const spec of specs) {
+      for (const density of ['comfortable', 'compact', 'phone', 'panel'] as const) {
+        const element = createTile(spec, s.ctx, density === 'panel' ? 'comfortable' : density) as TileElement;
+        element.panel = density === 'panel';
+        document.body.append(element);
+        await element.updateComplete;
+        expect(element.hidden, `${spec.kind} ${density} on a ${kind}`).toBe(away);
+        element.remove();
+      }
+    }
+  }
+});
+
+test('a tile that only has screens goes and comes back when this becomes another kind of screen', async () => {
+  const specs = [onlyPhone(sensor), onlyPhone(flow), onlyPhone(clock)];
+  const s = on('phone', specs);
+  const tiles = await Promise.all(specs.map((spec) => tile(spec, s)));
+  const hidden = async () => { await Promise.all(tiles.map(settle)); vi.advanceTimersByTime(HOLD_MS); await Promise.all(tiles.map(settle)); return tiles.map((t) => t.hidden); };
+  expect(await hidden()).toEqual([false, false, false]);
+  s.become('laptop');
+  expect(await hidden()).toEqual([true, true, true]);
+  s.become('phone');
+  expect(await hidden()).toEqual([false, false, false]);
+});
+
+test('while arranging, and while making tiles wider, a tile that does not belong here is there, faded, and says so', async () => {
+  // the second is hidden by its condition too: the screen is what it says
+  const specs = [onlyPhone(sensor), { ...onlyPhone(flow), show: [{ value: ref('air', 'measure_co2'), above: 5000 }] } as TileSpec, onlyPhone(clock)];
+  const s = on('laptop', specs);
+  for (const sizing of [false, true]) {
+    for (const spec of specs) {
+      const element = createTile(spec, s.ctx, 'phone') as TileElement;
+      Object.assign(element, { editing: true, sizing });
+      document.body.append(element);
+      await element.updateComplete;
+      expect([element.hidden, element.hasAttribute('concealed')], spec.kind).toEqual([false, true]);
+      expect(element.shadowRoot!.textContent, spec.kind).toContain('Niet op dit apparaat');
+      expect(element.shadowRoot!.textContent, spec.kind).not.toContain('Nu verborgen');
+      expect(inside(element, '[aria-label*="Niet op dit apparaat"]'), spec.kind).not.toBeNull();
+      element.remove();
+    }
+  }
+  // one that is hidden only by its condition still says that
+  const own = on('phone', specs);
+  expect((await tile(specs[1]!, own, true)).shadowRoot!.textContent).toContain('Nu verborgen');
+});
+
+test('a tile in alarm is there on every screen, whatever was chosen for it', async () => {
+  const loud = onlyPhone(sensor, { limits: { measure_co2: { alarm: { above: 1000 } } } } as Partial<TileSpec>);
+  const s = on('laptop', [loud]);
+  const element = await tile(loud, s);
+  expect([element.hidden, element.state]).toEqual([false, 'danger']);
+});
+
+test('without a choice of screens a tile is built as it always was, whatever screen this is', async () => {
+  const { show: _show, ...plain } = sensor;
+  const built = async (s: ReturnType<typeof on>, editing: boolean) => { const element = await tile(plain as TileSpec, s, editing); return `${element.hidden} ${element.getAttributeNames().sort().join(' ')} ${structure(element)}`; };
+  for (const editing of [false, true]) {
+    const { smart: _smart, ...rest } = on('laptop', [plain as TileSpec]);
+    const before = { ...rest, ctx: { ...rest.ctx, smart: undefined } } as unknown as ReturnType<typeof on>;
+    expect(await built(on('laptop', [plain as TileSpec]), editing)).toBe(await built(before, editing));
+  }
 });

@@ -12,7 +12,9 @@ import type { UiContext } from '../app/context';
 import { HISTORY_FRESH_MS, type HistoryAccess } from '../app/history';
 import { CHART_PARTS } from '../part-names';
 import type { ChartLine } from '../parts/chart';
+import { drawnHead, drawnPart } from '../parts/drawn-head';
 import '../parts/icon';
+import { tellFault } from './read-say';
 
 /** An hour has a point every five seconds: read again every minute; the other periods as the history keeps them. */
 export const HOUR_FRESH_MS = 60_000;
@@ -106,13 +108,15 @@ export const drawnTogether = (choice: ChartChoice, values: readonly ChartValue[]
  */
 export class MhChartFace extends LitElement {
   static override properties = {
-    ctx: { attribute: false }, spec: { attribute: false }, wide: { type: Boolean }, compact: { type: Boolean }, editing: { type: Boolean },
+    ctx: { attribute: false }, spec: { attribute: false }, ownStates: { attribute: false }, wide: { type: Boolean }, compact: { type: Boolean }, editing: { type: Boolean },
   };
 
   declare ctx: UiContext;
   declare spec: WidgetTileSpec | null;
   declare wide: boolean;
   declare compact: boolean;
+  /** With which states own CSS draws its head, after the name of each part; empty when it does not. */
+  declare ownStates: string;
   declare editing: boolean;
 
   private readonly reads = new ChartReads(() => this.requestUpdate());
@@ -134,10 +138,11 @@ export class MhChartFace extends LitElement {
     this.spec = null;
     this.wide = false;
     this.compact = false;
+    this.ownStates = '';
     this.editing = false;
   }
 
-  static override styles = css`
+  static override styles = [css`
     :host { display: flex; flex-direction: column; gap: var(--space-6); flex: 1; min-width: 0; min-height: 0; }
     .head { display: flex; align-items: center; gap: var(--space-8); min-width: 0; --icon-size: var(--icon-s); }
     .head mh-icon { flex: none; color: var(--tile-state-fg); }
@@ -163,8 +168,8 @@ export class MhChartFace extends LitElement {
     .times span[data-edge='end'] { transform: translateX(-100%); }
     .say { margin: auto 0; color: var(--tile-state-fg); font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); }
     button.open { all: unset; position: absolute; inset: 0; border-radius: var(--tile-radius); cursor: pointer; }
-    button.open:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
-  `;
+    button.open:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); box-shadow: 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
+  `];
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -277,6 +282,7 @@ export class MhChartFace extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
+    if (this.ctx && this.spec) tellFault(this, this.reads.old);
     for (const element of this.renderRoot.querySelectorAll<HTMLElement>('[data-x]')) element.style.setProperty('--_x', `${element.dataset['x']}%`);
     if (!this.ctx || !this.spec || !this.isConnected) return;
     this.listen();
@@ -325,7 +331,7 @@ export class MhChartFace extends LitElement {
       const range = rangeText(value.cap, live === null ? measured(series) : [...measured(series), live], t, this.wide);
       return html`<div class="value">
         <div class="line"><span class="now">${live === null ? '–' : valueText(value.cap, live, t)}</span>${this.wide ? html`<span class="what">${value.name}</span>` : nothing}${range ? html`<span class="range">${range}</span>` : nothing}</div>
-        <div class="strip" part="chart-strip"><mh-chart exportparts=${CHART_PARTS} .variant=${'tile'} .steady=${true} .series=${series ?? null} .loading=${series === undefined}
+        <div class="strip" data-own-swipe part="chart-strip"><mh-chart exportparts=${CHART_PARTS} .variant=${'tile'} .steady=${true} .series=${series ?? null} .loading=${series === undefined}
           .kind=${{ baseId: value.cap.baseId, units: value.cap.units }} .t=${t} .period=${period} .now=${now} .nowValue=${live}
           .format=${(n: number) => valueText(value.cap, n, t)} .readable=${false} .times=${false}></mh-chart></div>
       </div>`;
@@ -340,7 +346,7 @@ export class MhChartFace extends LitElement {
       const live = numberOf(value.cap);
       return series ? [{ name: value.name, series, nowValue: live, ...(live === null ? {} : { value: valueText(value.cap, live, t) }) }] : [];
     });
-    return html`<mh-chart class="together ${values.length > 2 ? 'many' : ''}" exportparts=${CHART_PARTS} aria-hidden="true" .variant=${'window'} .lines=${lines}
+    return html`<mh-chart class="together ${values.length > 2 ? 'many' : ''}" data-own-swipe exportparts=${CHART_PARTS} aria-hidden="true" .variant=${'window'} .lines=${lines}
       .loading=${lines.length === 0} .guides=${true} .area=${false} .readable=${false} .kind=${{ baseId: first.baseId, units: first.units }} .t=${t}
       .period=${this.choice.period} .now=${now} .format=${(n: number) => valueText(first, n, t)}></mh-chart>`;
   }
@@ -357,10 +363,11 @@ export class MhChartFace extends LitElement {
       : t('chartWidget.label', { name, period: t(`chart.period.${choice.period}` as MessageKey), values: values.map((value) => saidValue(value, this.seriesOf(value), t)).join('; ') });
     const body = message ? html`<p class="say" aria-hidden="true">${message}</p>`
       : drawnTogether(choice, values) ? this.renderTogether(values, now) : this.renderApart(values, now);
-    return html`<div class="head" aria-hidden="true"><mh-icon name="show_chart"></mh-icon><span class="name">${name}</span>
-        <span class="period">${this.wide ? t(`chartWidget.past.${choice.period}` as MessageKey) : t(PERIOD_NAME[choice.period])}</span></div>
+    const words = (drawn: string) => html`<mh-icon part=${drawnPart('tile-icon', drawn)} name="show_chart"></mh-icon><span class="name" part=${drawnPart('tile-name', drawn)}>${name}</span>
+        <span class="period" part=${drawnPart('tile-state', drawn)}>${this.wide ? t(`chartWidget.past.${choice.period}` as MessageKey) : t(PERIOD_NAME[choice.period])}</span>`;
+    return html`<div class="head" aria-hidden="true">${words('')}${drawnHead(this.ownStates, 'head', words(this.ownStates))}</div>
       ${body}
-      ${this.editing ? nothing : html`<button class="open" aria-label=${label} @click=${() => this.ctx.widgets?.openChart?.(this.spec!)}></button>`}`;
+      ${this.editing ? nothing : html`<button class="open" data-own-swipe aria-label=${label} @click=${() => this.ctx.widgets?.openChart?.(this.spec!)}></button>`}`;
   }
 }
 

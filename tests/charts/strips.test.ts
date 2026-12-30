@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createTranslate } from '../../src/i18n';
 import { stripsFrom } from '../../src/charts/strips';
 import { momentText, seriesSentence, stateWords, switchesSentence } from '../../src/charts/say';
@@ -52,4 +52,21 @@ test('the words of the moments and the sentences, in both languages', () => {
   expect(stateWords('onoff', en)).toEqual({ on: 'On', off: 'Off' });
   expect(switchesSentence({ name: 'Sfeerlamp', baseId: 'onoff', count: 50, since: 'zaterdag 17:12', todayTimes: 2, todayDuration: '1 uur en 51 minuten', nowOn: true, nowSince: '18:02' }, nl))
     .toBe('Sfeerlamp, de laatste 50 keer aan of uit, sinds zaterdag 17:12. Vandaag 2 keer aan, samen 1 uur en 51 minuten. Nu aan sinds 18:02.');
+});
+
+test('how a moment is written is worked out once for each language, zone and period, not for every moment', () => {
+  const made = vi.spyOn(Intl, 'DateTimeFormat');
+  try {
+    const moment = at('2026-11-24T13:20:00Z');
+    // a zone no other test asks for
+    const words = (): string[] => [momentText('today', moment, 'Asia/Tokyo', nl), momentText('last7Days', moment, 'Asia/Tokyo', nl), momentText('last7Days', moment, 'Asia/Tokyo', en), momentText('year', moment, 'Asia/Tokyo', nl)];
+    const first = words();
+    expect(first).toEqual(['22:20', 'di 22:20', 'Tue 22:20', '24 nov']);
+    const once = made.mock.calls.length;
+    expect(once).toBe(4);
+    expect(words()).toEqual(first);
+    expect(made.mock.calls.length).toBe(once);
+  } finally {
+    made.mockRestore();
+  }
 });

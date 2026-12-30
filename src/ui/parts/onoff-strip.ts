@@ -5,7 +5,7 @@ import { formatDuration } from '../../i18n/format';
 import { momentText, stateWords, switchesSentence } from '../../charts/say';
 import { stripsFrom, type DayStrip, type Stretch } from '../../charts/strips';
 import { startOfDay } from '../../charts/times';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 
 /** The hours under the strips. */
 const HOURS = [0, 6, 12, 18, 24];
@@ -57,7 +57,7 @@ export class MhOnoffStrip extends LitElement {
   }
 
   static override styles = [sharedStyles, css`
-    :host { display: block; }
+    :host { display: block; ${keptLetters} }
     :host([empty]) { display: none; }
     .head { display: flex; justify-content: space-between; gap: var(--space-8); color: var(--chart-label-fg); font-size: var(--type-label-s-size); line-height: var(--type-label-s-line); }
     .picked { color: inherit; font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); font-variant-numeric: tabular-nums; }

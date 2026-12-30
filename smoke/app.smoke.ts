@@ -31,17 +31,31 @@ async function expectClean(page: Page, problems: string[]): Promise<void> {
   expect(problems).toEqual([]);
 }
 
-/** Drags with the mouse from the middle of one thing to a point in another. */
+/** So close to the top or the bottom of the window the page scrolls along with what is dragged. */
+const EDGE = 48;
+const twoFrames = (page: Page) => page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(done); }); }));
+
+/**
+ * Drags with the mouse from the middle of one thing to a point in another. As a person does: what lies outside the window
+ * is waited for at its edge until it has come into it, and as the sections make room meanwhile, it is let go only over
+ * something that stays where it is.
+ */
 async function drag(page: Page, from: Locator, to: Locator, at: { x: number; y: number }): Promise<void> {
+  const { height } = page.viewportSize()!;
   await from.scrollIntoViewIfNeeded();
   const start = (await from.boundingBox())!;
-  await page.mouse.move(start.x + start.width / 3, start.y + start.height / 3);
+  let hand = { x: start.x + start.width / 3, y: start.y + start.height / 3 };
+  await page.mouse.move(hand.x, hand.y);
   await page.mouse.down();
-  await page.mouse.move(start.x + start.width / 3 + 20, start.y + start.height / 3 + 10, { steps: 4 });
-  // the sections make room while something is dragged over them, so look twice, as a person does
-  for (let i = 0; i < 2; i += 1) {
+  await page.mouse.move(hand.x + 20, hand.y + 10, { steps: 4 });
+  for (let looks = 0; looks < 100; looks += 1) {
     const end = (await to.boundingBox())!;
-    await page.mouse.move(end.x + end.width * at.x, end.y + end.height * at.y, { steps: 12 });
+    const next = { x: end.x + end.width * at.x, y: end.y + end.height * at.y };
+    const outside = next.y < EDGE ? EDGE - 12 : next.y > height - EDGE ? height - EDGE + 12 : null;
+    if (outside === null && next.x === hand.x && next.y === hand.y) break;
+    hand = { x: next.x, y: outside ?? next.y };
+    await page.mouse.move(hand.x, hand.y, { steps: 12 });
+    await twoFrames(page);
   }
   await page.mouse.up();
 }
@@ -102,7 +116,7 @@ test('the example hub from start to finish', async ({ page }) => {
   await page.getByRole('radio', { name: 'English' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   expect(GREETINGS_EN).toContain((await page.getByRole('heading', { level: 1 }).textContent())?.trim());
-  await page.getByRole('radio', { name: 'Automatic' }).click();
+  await page.getByRole('radio', { name: 'Automatic', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'nl');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Goede/);
   await page.keyboard.press('Escape');
@@ -169,7 +183,7 @@ test('the edit mode with the example hub', async ({ page }) => {
   await tile.getByRole('radio', { name: /^Dim niveau wit/ }).click();
   await tile.getByRole('textbox', { name: 'Naam op de tegel' }).fill('Bad boven');
   await expect(page.getByRole('dialog', { name: 'Bad boven' })).toBeVisible();
-  await tile.getByRole('button', { name: 'Wijzigen' }).click();
+  await tile.getByRole('button', { name: 'Wijzigen', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Icoon kiezen' })).toBeVisible();
   await tile.getByRole('searchbox').fill('badkamer');
   await tile.getByRole('radio', { name: /badkamer bad/ }).click();

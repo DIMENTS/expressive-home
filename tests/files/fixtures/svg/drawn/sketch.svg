@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="32px" height="32px" viewBox="0 0 32 32" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <!-- Generator: Sketch 52.6 (67491) - http://www.bohemiancoding.com/sketch -->
+    <title>tent</title>
+    <desc>Created with Sketch.</desc>
+    <defs>
+        <path d="M16,4 L30,28 L2,28 Z" id="path-1"></path>
+        <symbol id="peg" viewBox="0 0 4 4"><ellipse cx="2" cy="2" rx="2" ry="1.5"></ellipse></symbol>
+    </defs>
+    <g id="Page-1" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
+        <g id="tent" transform="translate(0.000000, -1.000000)">
+            <use id="Triangle" fill="#FB8C00" fill-rule="nonzero" xlink:href="#path-1"></use>
+            <path d="M16,14 L22,28 L10,28 Z" id="Door" fill="#4E342E" opacity="0.9"></path>
+            <polyline id="Rope" stroke="#6D4C41" stroke-linecap="square" points="16 4 16 1 20 2.5"></polyline>
+            <line x1="1" y1="29" x2="31" y2="29" stroke="#33691E" stroke-width="2" stroke-dasharray="3,1.5"></line>
+            <use xlink:href="#peg" x="1" y="26" width="3" height="3" fill="#212121"></use>
+            <use xlink:href="#peg" x="28" y="26" width="3" height="3" fill="#212121"></use>
+        </g>
+    </g>
+</svg>

@@ -2,6 +2,8 @@
 // numbers and plain words, energy only in orders of magnitude. Nothing of where or who: places, names and ids stay
 // hidden, also when the hub puts them where they are not expected. Only for measuring, on the inspection page.
 
+import { readWeather } from '../widgets/weather';
+
 /** What the hub can be asked here, read only. */
 export interface RawManagers {
   call(manager: 'sessions' | 'weather' | 'energy' | 'geolocation', operation: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -151,6 +153,18 @@ function reach(list: unknown, now: Date): string | null {
   return `van ${hours(first)} tot ${hours(last)} vanaf nu`;
 }
 
+/** Of every hour of the forecast how far it is from now, and whether its icon says day or night, read as the dashboard reads the icon of now; at most a day of them. */
+function skyPerHour(weather: unknown, now: Date): string {
+  const hours = isRecord(weather) && Array.isArray(weather['forecastHourly']) ? weather['forecastHourly'].slice(0, 24) : [];
+  const told = hours.map((hour: unknown) => {
+    const { time, iconId } = isRecord(hour) ? hour : {};
+    const at = timeOf(time);
+    const daylight = readWeather({ temperature: 0, iconId })?.daylight ?? null;
+    return `${at === null ? '?u' : fromNow(at, now).slice(5)} ${daylight === null ? 'geen' : daylight ? 'day' : 'night'}`;
+  });
+  return told.join(', ') || 'geen';
+}
+
 /** The measurement, as text to paste; `listenMs`: how long to listen for news of the managers. */
 export async function probeWeatherEnergy(raw: RawManagers, now: Date, listenMs: number): Promise<string> {
   const lines: string[] = ['--- weer en energie ---'];
@@ -173,7 +187,8 @@ export async function probeWeatherEnergy(raw: RawManagers, now: Date, listenMs: 
     lines.push(`rechten: ${failure(error)}`);
   }
 
-  await ask('weer nu', 'weather', 'weather', 'getWeather');
+  const current = await ask('weer nu', 'weather', 'weather', 'getWeather');
+  lines.push(`lucht per uur: ${skyPerHour(current, now)}`);
   const hourly = await ask('weer per uur', 'weather', 'weather', 'getWeatherHourly');
   const reached = reach(hourly, now);
   if (reached) lines.push(`weer per uur reikt: ${reached}`);

@@ -1,4 +1,5 @@
 import type { CapRef } from '../dashboard/types';
+import type { PlanView } from '../plan/types';
 import { flowRef, LIMITS, valueRef, type HeroChoice, type HeroValueRef, type TileLayout } from './types';
 
 /** The capability a tile made from one value shows, or null when the kind has none. */
@@ -22,6 +23,14 @@ export function tileRefs(tile: TileLayout): string[] {
 
 /** What a value in the hero stands on. */
 export const capRefs = (ref: CapRef): string[] => [ref.deviceId, valueRef(ref.deviceId, ref.capabilityId)];
+
+/** The contacts that draw the doors and windows of a floor plan open, each once. */
+export const planContacts = (plan: PlanView): CapRef[] => {
+  const contacts = plan.floors.flatMap((floor) => floor.doors.flatMap((door) => (door.contact ? [door.contact] : [])));
+  return [...new Map(contacts.map((ref) => [valueRef(ref.deviceId, ref.capabilityId), ref])).values()];
+};
+/** What a floor plan stands on beside its tiles. The rooms of the hub that its own rooms are of are not in there: those have a name on the plan. */
+export const planRefs = (plan: PlanView): string[] => planContacts(plan).flatMap(capRefs);
 
 export const isNet = (ref: HeroValueRef): ref is { net: true } => 'net' in ref;
 

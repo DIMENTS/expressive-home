@@ -5,6 +5,7 @@ import type { HomeySnapshot } from '../../homey/types';
 import { t as dutch, type Translate } from '../../i18n';
 import type { BoardView } from '../../layout/board';
 import { ruleText } from '../../smart/describe';
+import type { ScreenKind } from '../../smart/screens';
 import { sharedStyles } from '../parts/shared-styles';
 import { panelStyles } from './panel-styles';
 import { withRule, type MhRulePicker } from './smart-parts';
@@ -12,8 +13,8 @@ import '../parts/sheet';
 import './smart-parts';
 
 /**
- * "Tonen als…" of a section or a flow button: only the part Tonen, with the picker of a condition as a second stand.
- * Every change is reported at once as `set-show` { show } (null: always).
+ * "Tonen als…" of a section or a flow button: only the parts Tonen and Tonen op, with the picker of a condition as a second
+ * stand. Every change is reported at once, as `set-show` { show } (null: always) or `set-screens` { screens } (null: on all).
  */
 export class MhShowPanel extends LitElement {
   static override properties = {
@@ -21,6 +22,8 @@ export class MhShowPanel extends LitElement {
     name: { type: String },
     section: { type: Boolean },
     rules: { attribute: false },
+    screens: { attribute: false },
+    now: { type: String },
     snapshot: { attribute: false },
     board: { attribute: false },
     names: { attribute: false },
@@ -35,6 +38,10 @@ export class MhShowPanel extends LitElement {
   /** A section, not a flow button: its help speaks of a section. */
   declare section: boolean;
   declare rules: readonly ShowRule[];
+  /** The screens it is on; undefined is every screen. */
+  declare screens: readonly ScreenKind[] | undefined;
+  /** What this device is; without it nothing can be chosen of the screens. */
+  declare now: ScreenKind | undefined;
   declare snapshot: HomeySnapshot | null;
   declare board: BoardView | null;
   /** The names kept of devices and values, for a condition on one that is gone. */
@@ -53,6 +60,8 @@ export class MhShowPanel extends LitElement {
     this.name = '';
     this.section = false;
     this.rules = [];
+    this.screens = undefined;
+    this.now = undefined;
     this.snapshot = null;
     this.board = null;
     this.names = {};
@@ -86,7 +95,8 @@ export class MhShowPanel extends LitElement {
     const devices = this.snapshot?.devices ?? {};
     return html`<mh-show-rules .t=${t} ?section=${this.section} .rules=${rules} .texts=${rules.map((rule) => ruleText(rule, t, devices, this.names, null))}
       @set-show=${(e: CustomEvent<{ show: ShowRule[] | null }>) => { e.stopPropagation(); this.report(e.detail.show); }}
-      @pick-rule=${(e: CustomEvent<{ index: number | null }>) => { e.stopPropagation(); this.picks += 1; this.ruleIndex = e.detail.index; this.picking = true; }}></mh-show-rules>`;
+      @pick-rule=${(e: CustomEvent<{ index: number | null }>) => { e.stopPropagation(); this.picks += 1; this.ruleIndex = e.detail.index; this.picking = true; }}></mh-show-rules>
+      ${this.now ? html`<mh-screens-part .t=${t} ?section=${this.section} .screens=${this.screens} now=${this.now}></mh-screens-part>` : nothing}`;
   }
 
   override render() {

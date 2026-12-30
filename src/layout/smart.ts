@@ -1,4 +1,5 @@
 import { isDeviceTile, TANK_LEVEL, type CapRef, type Limits, type ShowRule, type Smart, type TileSpec } from '../dashboard/types';
+import type { ScreenKind } from '../smart/screens';
 import { capRefs } from './refs';
 import type { SectionLayout, TileLayout } from './types';
 
@@ -31,15 +32,28 @@ export const ruleValue = (rule: ShowRule): CapRef | null => ('value' in rule ? r
 export const ruleRefs = (rules: readonly ShowRule[] | undefined): string[] =>
   [...new Set((rules ?? []).flatMap((rule) => { const value = ruleValue(rule); return value ? capRefs(value) : []; }))];
 
-/** What a stored tile says of when it shows, its tap and its limits, for the spec it is drawn as; only what is there. */
-export function smartOf(tile: Pick<TileLayout, 'show' | 'tap' | 'limits'>, spec: TileSpec): Smart {
+/** The kinds of screen, in the order they are kept in. */
+export const SCREEN_KINDS: readonly ScreenKind[] = ['phone', 'tablet', 'wall', 'laptop'];
+
+/** The screens that something is on, once each and in one order; undefined for none that can be, and for all of them: that is every screen. */
+export function screensOf(raw: unknown): ScreenKind[] | undefined {
+  const screens = Array.isArray(raw) ? SCREEN_KINDS.filter((kind) => raw.includes(kind)) : [];
+  return screens.length > 0 && screens.length < SCREEN_KINDS.length ? screens : undefined;
+}
+
+/** What a stored tile says of when and where it shows, its gestures and its limits, for the spec it is drawn as; only what is there. */
+export function smartOf(tile: Pick<TileLayout, 'show' | 'tap' | 'limits' | 'hold' | 'double' | 'screens'>, spec: TileSpec): Smart {
   const limits = fitLimits(spec, tile.limits);
   return {
     ...(tile.show ? { show: tile.show } : {}),
     ...(tile.tap && isDeviceTile(spec) ? { tap: tile.tap } : {}),
     ...(limits ? { limits } : {}),
+    ...(tile.hold && isDeviceTile(spec) ? { hold: tile.hold } : {}),
+    ...(tile.double && isDeviceTile(spec) ? { double: tile.double } : {}),
+    ...(tile.screens ? { screens: tile.screens } : {}),
   };
 }
 
-/** The conditions of a stored section, when it has any. */
-export const sectionShow = (section: SectionLayout): Pick<Smart, 'show'> => (section.show ? { show: section.show } : {});
+/** The conditions and the screens of a stored section, when it has any. */
+export const sectionShow = (section: SectionLayout): Pick<Smart, 'show' | 'screens'> =>
+  ({ ...(section.show ? { show: section.show } : {}), ...(section.screens ? { screens: section.screens } : {}) });

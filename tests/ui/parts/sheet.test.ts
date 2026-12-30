@@ -2,8 +2,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import '../../../src/ui/parts/sheet';
 import '../../../src/ui/parts/button';
+import '../../../src/ui/parts/dialog';
 import '../../../src/ui/parts/switch';
+import { focusables } from '../../../src/ui/parts/focus-trap';
+import { SCROLL_QUIET_MS } from '../../../src/ui/parts/hold-dim';
+import type { MhDialog } from '../../../src/ui/parts/dialog';
 import type { MhSheet } from '../../../src/ui/parts/sheet';
+import { heldAfterScroll } from '../../helpers/held-after-scroll';
 import { inside, key, mount, record, settle } from '../../helpers/mount';
 
 afterEach(() => { document.body.replaceChildren(); });
@@ -103,6 +108,32 @@ test('going to a second stand and back keeps the focus in the panel, so Escape s
     key(panel, 'Escape');
   }
   expect(closes).toHaveLength(2);
+});
+
+test('going to another stand under a question leaves the focus in the question', async () => {
+  const sheet = await openSheet();
+  const question = await mount<MhDialog>('mh-dialog', { heading: 'Heel het huis' }, '<button slot="actions" data-autofocus>Annuleren</button>');
+  question.open = true;
+  await settle(question);
+  const no = question.querySelector('button');
+  expect(document.activeElement).toBe(no);
+  for (const back of [true, false]) {
+    sheet.back = back;
+    await settle(sheet);
+    expect(document.activeElement).toBe(no);
+  }
+});
+
+test('the focus comes to the panel after a question that was asked while nothing in it had the focus', async () => {
+  const sheet = await openSheet();
+  loseFocus();
+  const question = await mount<MhDialog>('mh-dialog', { heading: 'Heel het huis' }, '<button slot="actions" data-autofocus>Annuleren</button>');
+  question.open = true;
+  await settle(question);
+  expect(document.activeElement).toBe(question.querySelector('button'));
+  question.open = false;
+  await settle(question);
+  expect(sheet.shadowRoot!.activeElement).toBe(sheet.panel);
 });
 
 test('an open panel whose focused part is gone takes the focus itself', async () => {
@@ -213,4 +244,58 @@ test('a sheet taken off the page takes no keys from it', async () => {
   loseFocus();
   expect(key(document.body, 'Tab').defaultPrevented).toBe(false);
   parent.append(sheet);
+});
+
+test('a finger that stops what scrolls in a sheet holds nothing in it, as on the page', async () => {
+  const sheet = await openSheet();
+  const button = document.createElement('mh-hold-button');
+  button.guarded = true;
+  sheet.append(button);
+  await button.updateComplete;
+  expect(heldAfterScroll(sheet.scroller!, button, SCROLL_QUIET_MS - 1)).toBe(0);
+  expect(heldAfterScroll(sheet.scroller!, button, SCROLL_QUIET_MS)).toBe(1);
+});
+
+test('the panel can be asked for, and what lies over the screen from below lifts it', async () => {
+  const sheet = await openSheet();
+  expect(sheet.panel).toBe(inside(sheet, '.panel'));
+  const css = String((sheet.constructor as typeof MhSheet).styles);
+  const [wide, phone] = css.split('@media (width <');
+  for (const part of [wide!, phone!]) expect(part.match(/bottom: [^;]*var\(--_keyboard, 0px\)/)).not.toBeNull();
+  // with a keyboard its top stays under the clock and the notch; without one its height is only that of the theme
+  expect(phone).toContain('max-height: min(var(--sheet-phone-height), calc(100% - max(var(--sheet-margin), env(safe-area-inset-top)) - var(--_keyboard, -100%)));');
+});
+
+test('what a window has to do of its own stands in its head, before the button that closes it, and Tab reaches it', async () => {
+  const sheet = await mount<MhSheet>('mh-sheet', { open: true, heading: 'Bestanden' }, '<mh-button slot="action" variant="icon" label="Zoeken"></mh-button><mh-switch label="Aan"></mh-switch>');
+  expect(inside<HTMLSlotElement>(sheet, '.head slot').assignedElements()).toEqual([sheet.querySelector('mh-button')]);
+  expect(focusables(sheet.shadowRoot!).map((element) => element.getAttribute('aria-label'))).toEqual(['Zoeken', 'Sluiten', 'Aan']);
+});
+
+test('without anything to do of its own the head holds what it did', async () => {
+  const sheet = await openSheet();
+  expect([...inside(sheet, '.head').children].filter((child) => child.localName !== 'slot').map((child) => child.className || child.getAttribute('label'))).toEqual(['icon-box ', 'titles', 'Sluiten']);
+});
+
+test('a long title goes on on a next line only where that is asked for: any other window cuts it off as before', async () => {
+  const sheet = await openSheet();
+  expect([sheet.longHeading, sheet.hasAttribute('long-heading')]).toEqual([false, false]);
+  sheet.longHeading = true;
+  await settle(sheet);
+  expect(sheet.hasAttribute('long-heading')).toBe(true);
+  const css = String((sheet.constructor as typeof MhSheet).styles);
+  expect(css).toMatch(/h2 \{[^}]*white-space: nowrap;/);
+  expect(css).toMatch(/:host\(\[long-heading\]\) h2 \{ white-space: normal; \}/);
+});
+
+test('beside the dashboard it dims nothing, so that a veil there can be judged; its size stays, and any other window dims as before', async () => {
+  const sheet = await openSheet();
+  expect([sheet.beside, sheet.hasAttribute('beside')]).toEqual([false, false]);
+  sheet.beside = true;
+  await settle(sheet);
+  expect(sheet.hasAttribute('beside')).toBe(true);
+  const css = String((sheet.constructor as typeof MhSheet).styles);
+  expect(css).toMatch(/:host\(\[beside\]\) \{ --scrim: transparent; \}/);
+  expect(css).toMatch(/\.scrim \{[^}]*background: var\(--scrim\);/);
+  expect(css.match(/--scrim:/g)).toHaveLength(2);
 });

@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing, svg, type PropertyValues, type Template
 import type { HistoryPeriod, HistorySeries } from '../../homey/client';
 import type { Translate } from '../../i18n';
 import { areaPath, linePath } from '../../charts/path';
-import { reduce, reduceSeries } from '../../charts/reduce';
+import { outline, reduce, reduceSeries } from '../../charts/reduce';
 import { momentText, seriesSentence } from '../../charts/say';
 import { guides as guidesOf, scaleFor, type Scale } from '../../charts/scale';
 import { timesFor, type Tick } from '../../charts/times';
@@ -17,6 +17,8 @@ const BOX = { width: 1000, height: 100 };
 const FALLBACK_WIDTH = 600;
 /** After lifting a finger the tip stays this long. */
 export const TIP_STAYS_MS = 3000;
+/** How far apart the points of a calm line are, in pixels. */
+const CALM_STEP = 8;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** How far Page Up and Page Down go, per period. */
@@ -49,7 +51,7 @@ export class MhChart extends LitElement {
   static override properties = {
     series: { attribute: false }, second: { attribute: false }, lines: { attribute: false }, kind: { attribute: false }, format: { attribute: false }, t: { attribute: false },
     period: { type: String }, zone: { type: String }, name: { type: String }, now: { type: Number }, nowValue: { attribute: false },
-    area: { type: Boolean }, steady: { type: Boolean }, loading: { type: Boolean }, readable: { type: Boolean }, times: { type: Boolean }, guides: { type: Boolean },
+    area: { type: Boolean }, steady: { type: Boolean }, calm: { type: Boolean }, loading: { type: Boolean }, readable: { type: Boolean }, times: { type: Boolean }, guides: { type: Boolean },
     variant: { type: String, reflect: true }, empty: { type: Boolean, reflect: true },
     reading: { state: true },
   };
@@ -77,6 +79,8 @@ export class MhChart extends LitElement {
   declare area: boolean;
   /** Made thinner for a narrow chart, every period stays one line, as an hour does; the charts that were there before draw as they did. */
   declare steady: boolean;
+  /** Drawn with a point every so many pixels, for one that is so low that every tremble would be a tooth. */
+  declare calm: boolean;
   declare loading: boolean;
   /** False while editing: nothing to read then. */
   declare readable: boolean;
@@ -113,6 +117,7 @@ export class MhChart extends LitElement {
     this.nowValue = null;
     this.area = true;
     this.steady = false;
+    this.calm = false;
     this.loading = false;
     this.readable = true;
     this.times = true;
@@ -362,7 +367,7 @@ export class MhChart extends LitElement {
     const kind = (i: number): string => `l${i + 1}`;
     const shaped = (series: HistorySeries, points: Point[]): HistorySeries => reduceSeries({ ...series, start: base.start, end, points }, this.width);
     return html`
-      <div class="plot" @pointermove=${this.onPointerMove} @pointerleave=${this.onPointerLeave} @click=${this.onClick}>
+      <div class="plot" ?data-own-swipe=${!tile} @pointermove=${this.onPointerMove} @pointerleave=${this.onPointerLeave} @click=${this.onClick}>
         <svg part="chart" viewBox="0 0 ${BOX.width} ${BOX.height}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
           ${marks.map((value) => svg`<path class="guide" d="M0 ${Math.round(this.yOf(value, scale) * BOX.height * 100) / 100}H${BOX.width}"></path>`)}
           ${this.drawnLines.map((points, i) => svg`<path class="line ${kind(i)}" part="chart-line" d=${linePath(shaped(lines[i]!.series, points), scale, BOX)}></path>`)}
@@ -390,19 +395,19 @@ export class MhChart extends LitElement {
 
   override render() {
     if (this.lines?.length) return this.renderLines(this.lines);
+    const tile = this.variant === 'tile';
     if (this.series === null) {
-      return this.loading ? html`<div class="plot"><div class="loading"></div></div>${this.times && this.variant !== 'tile' ? html`<div class="times"></div>` : nothing}` : nothing;
+      return this.loading ? html`<div class="plot" ?data-own-swipe=${!tile}><div class="loading"></div></div>${this.times && !tile ? html`<div class="times"></div>` : nothing}` : nothing;
     }
     const series = this.series;
     const all = [...this.drawn, ...(this.second?.points ?? [])].flatMap((point) => (point.value === null ? [] : [point.value]));
     const scale = scaleFor(this.kind, all);
     const end = Math.max(this.now, series.end);
     // an hour has a point every five seconds: made thinner, it is still one line; the other periods draw as they always have
-    const shaped = (points: Point[]): HistorySeries => (this.period === 'lastHour' || this.steady ? reduceSeries({ ...series, end, points }, this.width)
+    const shaped = (points: Point[]): HistorySeries => (this.calm ? outline({ ...series, end, points }, this.width / CALM_STEP) : this.period === 'lastHour' || this.steady ? reduceSeries({ ...series, end, points }, this.width)
       : { ...series, end, points: reduce(points, this.width) });
     const main = shaped(this.drawn);
     const second = this.second ? shaped(this.pointsOf(this.second, null)) : null;
-    const tile = this.variant === 'tile';
     const ticks: Tick[] = this.times && !tile ? timesFor(this.period, series.start, end, this.zone, this.t) : [];
     const last = this.drawn.at(-1);
     const read = this.reading === null ? null : this.drawn[this.reading] ?? null;
@@ -410,7 +415,7 @@ export class MhChart extends LitElement {
     const canRead = this.canRead();
     const percent = (part: number): string => String(Math.round(part * 10000) / 100);
     return html`
-      <div class="plot" @pointermove=${this.onPointerMove} @pointerleave=${this.onPointerLeave} @click=${this.onClick}>
+      <div class="plot" ?data-own-swipe=${!tile} @pointermove=${this.onPointerMove} @pointerleave=${this.onPointerLeave} @click=${this.onClick}>
         <svg part="chart" viewBox="0 0 ${BOX.width} ${BOX.height}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
           ${this.area || tile ? svg`<path class="area" part="chart-area" d=${areaPath(main, scale, BOX)}></path>` : nothing}
           ${scale.fromZero && !tile ? svg`<path class="base" d="M0 ${BOX.height}H${BOX.width}"></path>` : nothing}

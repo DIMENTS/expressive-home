@@ -62,9 +62,9 @@ function setup(options: { list?: () => Promise<{ state: string; widgets: unknown
 test('a session says what the door can do besides the dashboards', async () => {
   const s = setup();
   const token = await s.pair();
-  expect(await s.door.handle({ call: 'session', token })).toMatchObject({ can: ['app-widgets', 'calendar'] });
+  expect(await s.door.handle({ call: 'session', token })).toMatchObject({ can: ['app-widgets', 'calendar', 'panel-full', 'pages'] });
   const bare = setup({ calendars: false });
-  expect(await bare.door.handle({ call: 'session', token: await bare.pair() })).toMatchObject({ can: ['app-widgets'] });
+  expect(await bare.door.handle({ call: 'session', token: await bare.pair() })).toMatchObject({ can: ['app-widgets', 'panel-full', 'pages'] });
 });
 
 test('nothing of widgets or the calendar without a pairing from outside', async () => {
@@ -221,6 +221,45 @@ test('from outside no widget of an app is put on a dashboard, and none gets othe
   expect(await save([tileLayout({ kind: 'widget', id: 'k', size: 'single', widget: 'clock', settings: {} })])).toMatchObject({ ok: true });
 });
 
+test('from outside no widget is chosen to draw a tile; a tile that has one may move, get another size and go', async () => {
+  const s = setup();
+  const drawn = (template?: { use: string | false }, size: 'single' | 'wide' = 'single', id = 'k-1') => sensorTile(id, 'device-13', 'measure_temperature', { size, ...(template ? { template } : {}) });
+  const ring = { use: 'widget:ring' };
+  const edit = await s.pair('edit');
+  const put = (layout: ReturnType<typeof hubLayout>) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts: { [ID]: layout }, sectionSeeds: {}, knows: [...KNOWN_KINDS] });
+  const save = (tiles: ReturnType<typeof tileLayout>[]) => put(hubLayout([overview(null), board('d-1', [ownSection('own:a', tiles)])]));
+  s.place([drawn()]);
+  expect(await save([drawn(ring)])).toEqual({ error: 'at-home' });
+  expect(await save([drawn({ use: 'tpl-aaaaaaaaaaaaaaaa' })])).toMatchObject({ ok: true });
+  s.place([drawn(ring)]);
+  expect(await save([drawn({ use: 'widget:meter' })])).toEqual({ error: 'at-home' });
+  expect(await save([drawn(ring), drawn(ring, 'single', 'k-2')])).toEqual({ error: 'at-home' });
+  expect(await put(hubLayout([overview(null), board('d-1', [ownSection('own:a', [])]), board('d-2', [ownSection('own:b', [drawn(ring, 'wide')])])]))).toMatchObject({ ok: true });
+  const there = s.layouts.get().layouts[ID]!.dashboards.find((one) => one.id === 'd-2')!.sections![0]!.tiles;
+  expect(there.map(({ size, template }) => [size, template])).toEqual([['wide', ring]]);
+  expect(await save([])).toMatchObject({ ok: true });
+  // once it is gone it is not put back from outside
+  expect(await save([drawn(ring)])).toEqual({ error: 'at-home' });
+});
+
+test('from outside a widget that draws a tile is not moved to another device, another flow or another kind of tile', async () => {
+  const s = setup();
+  const template = { use: 'widget:ring' };
+  const of = (spec: object, id = 'k-1') => tileLayout({ id, size: 'single', ...spec } as never, { template });
+  const edit = await s.pair('edit');
+  const save = (tiles: ReturnType<typeof tileLayout>[]) => s.door.handle({ call: 'put-layouts', token: edit, format: SHARED_FORMAT, base: s.layouts.get().revision, layouts: withTiles(tiles), sectionSeeds: {}, knows: [...KNOWN_KINDS] });
+  const flow = { kind: 'flow', flowId: 'flow-1', flowKind: 'flow' };
+  const climate = { kind: 'climate', deviceId: 'device-14' };
+  s.place([of(climate), of(flow, 'k-2')]);
+  expect(await save([of({ kind: 'guard', deviceId: 'front-door-lock' }), of(flow, 'k-2')])).toEqual({ error: 'at-home' });
+  expect(await save([of({ ...climate, deviceId: 'device-15' }), of(flow, 'k-2')])).toEqual({ error: 'at-home' });
+  expect(await save([of({ ...climate, kind: 'guard' }), of(flow, 'k-2')])).toEqual({ error: 'at-home' });
+  expect(await save([of(climate), of({ ...flow, flowId: 'flow-2' }, 'k-2')])).toEqual({ error: 'at-home' });
+  // what was there is still arranged, also by a page that sends nothing of what draws it
+  expect(await save([of(flow, 'k-2'), of(climate)])).toMatchObject({ ok: true });
+  expect(await save([tileLayout({ id: 'k-1', size: 'single', ...climate } as never)])).toMatchObject({ ok: true });
+});
+
 test('from outside a widget of an app is not copied into the layout of another hub', async () => {
   const s = setup();
   const ID2 = '5f2a00000000000000000c82';
@@ -264,7 +303,7 @@ test('news of apps through the door: per tab, only paired, in a bucket of its ow
   // four asked so far, the two refused ones included
   for (let i = 4; i < DOOR_RATE.news; i += 1) expect(await door.handle({ call: 'app-news', token, page: 'tab00001' })).toHaveProperty('cursor');
   expect(await door.handle({ call: 'app-news', token, page: 'tab00001' })).toEqual({ error: 'busy' });
-  expect(await door.handle({ call: 'session', token })).toMatchObject({ can: [] });
+  expect(await door.handle({ call: 'session', token })).toMatchObject({ can: ['panel-full', 'pages'] });
   await door.handle({ call: 'unpair', token });
   expect(dropped).toEqual([`door:${device!.id}:tab00001`]);
   door.stop();
@@ -322,4 +361,14 @@ test('from outside a Who’s home or a changing Logic is not copied into the lay
   // a tablet at home that may arrange puts them anywhere
   const home = createDocuments({ layouts: s.layouts, looks: createSharedLooks({ load: () => undefined, save: () => {} }), widgets: createSharedWidgets({ load: () => undefined, save: () => {} }) });
   expect(home.putLayouts('edit', { base: s.layouts.get().revision, layouts: both([who, logic], [who, logic]), sectionSeeds: {}, knows: [...KNOWN_KINDS] })).toMatchObject({ ok: true });
+});
+
+test('from outside no widget is added, of any version, also not by a device that may arrange', async () => {
+  const s = setup();
+  const edit = await s.pair('edit');
+  const file = { format: 'expressive-home-widget', id: 'room-card', name: 'Room', html: '', css: '', js: '' };
+  for (const add of [{ ...file, version: 1 }, { ...file, version: 2, permissions: [] }]) {
+    expect(await s.door.handle({ call: 'widgets-ops', token: edit, format: SHARED_FORMAT, ops: [{ add }] })).toEqual({ error: 'role' });
+  }
+  expect(await s.door.handle({ call: 'widgets', token: edit })).toEqual({ revision: 0, widgets: [] });
 });

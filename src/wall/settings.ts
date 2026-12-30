@@ -14,8 +14,13 @@ export interface NightTimes { on: boolean; from: string; to: string }
 /** What a tank is watched for. */
 export type TankWatch = 'low' | 'high';
 
-/** What belongs to one hub: the sensors of the two temperatures, and the tanks (by device) that are watched. */
-export interface WallHub { inside: CapRef | null; outside: CapRef | null; tanks: Record<string, TankWatch> }
+/** What belongs to one hub: the sensors of the two temperatures, the tanks (by device) that are watched, and the album of the photo frame, once one is chosen. */
+export interface WallHub { inside: CapRef | null; outside: CapRef | null; tanks: Record<string, TankWatch>; album?: string }
+
+/** After how many minutes the photo frame shows another photo. */
+export const FRAME_EVERY = [1, 5, 15, 60] as const;
+/** How the photos of an album follow each other on the rest screen, and whether the name of the album is with them. */
+export interface FrameSettings { every: (typeof FRAME_EVERY)[number]; order: 'shuffle' | 'order'; name: boolean }
 
 export interface WallSettings {
   on: boolean;
@@ -29,6 +34,8 @@ export interface WallSettings {
   screen: ScreenSettings;
   /** Kiosk mode: everything can be used, nothing of the dashboard itself changed; against mistakes, not against intent. */
   kiosk: boolean;
+  /** Only there once something of it is chosen. */
+  frame?: FrameSettings;
 }
 
 const MAX_HUBS = 5;
@@ -37,6 +44,7 @@ const MAX_ID = 200;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export const defaultWall = (): WallSettings => ({ on: false, after: 2, night: { on: true, from: '22:30', to: '07:30' }, lowBattery: true, hubs: {}, screen: defaultScreen(), kiosk: false });
+export const defaultFrame = (): FrameSettings => ({ every: 5, order: 'shuffle', name: true });
 export const emptyWallHub = (): WallHub => ({ inside: null, outside: null, tanks: {} });
 
 /** Whether a text is a time of day as it is kept. */
@@ -58,12 +66,22 @@ export function normalizeTried(raw: unknown): OffTried | null {
   return Number.isSafeInteger(at) && (at as number) >= 0 && typeof ok === 'boolean' ? { at: at as number, ok } : null;
 }
 
+function normalizeFrame(raw: Record<string, unknown>): FrameSettings {
+  const frame = defaultFrame();
+  if (FRAME_EVERY.includes(raw['every'] as FrameSettings['every'])) frame.every = raw['every'] as FrameSettings['every'];
+  if (raw['order'] === 'order') frame.order = 'order';
+  if (typeof raw['name'] === 'boolean') frame.name = raw['name'];
+  return frame;
+}
+
 function normalizeHub(raw: Record<string, unknown>): WallHub {
   const tanks = isRecord(raw['tanks']) ? Object.entries(raw['tanks']) : [];
+  const album = raw['album'];
   return {
     inside: normalizeRef(raw['inside']),
     outside: normalizeRef(raw['outside']),
     tanks: Object.fromEntries(tanks.filter((entry): entry is [string, TankWatch] => isId(entry[0]) && entry[0] !== '__proto__' && (entry[1] === 'low' || entry[1] === 'high')).slice(0, MAX_TANKS)),
+    ...(isId(album) ? { album } : {}),
   };
 }
 
@@ -90,6 +108,7 @@ export function normalizeWall(raw: unknown): WallSettings {
     wall.screen.motion = screen['motion'] === true;
     wall.screen.offTried = normalizeTried(screen['offTried']);
   }
+  if (isRecord(raw['frame'])) wall.frame = normalizeFrame(raw['frame']);
   if (isRecord(raw['hubs'])) {
     const hubs = Object.entries(raw['hubs']).flatMap(([id, hub]): [string, WallHub][] => (isHomeyId(id) && isRecord(hub) ? [[id.toLowerCase(), normalizeHub(hub)]] : []));
     wall.hubs = Object.fromEntries(hubs.slice(-MAX_HUBS));

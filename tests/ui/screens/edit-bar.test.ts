@@ -68,7 +68,7 @@ test('the edit bar stays at the top and follows the language', async () => {
 
 test('the menu of a dashboard names it and follows the language', () => {
   const groups = boardMenuGroups('Outside', { index: 1, count: 3 }, null, createTranslate('en'));
-  expect(groups.map((g) => [g.title, ...('items' in g ? g.items.map((i) => i.label) : [])])).toEqual([['Outside', 'Name and icon…', 'Layout…', 'Look…', 'Move up', 'Move down'], ['', 'Remove dashboard…']]);
+  expect(groups.map((g) => [g.title, ...('items' in g ? g.items.map((i) => i.label) : [])])).toEqual([['Outside', 'Name and icon…', 'Greeting…', 'Layout…', 'Look…', 'Move up', 'Move down'], ['', 'Remove dashboard…']]);
 });
 
 test('in the toolbar the arrows go from button to button, past a disabled one', async () => {
@@ -108,4 +108,18 @@ test('undoing the last step leaves the focus in the bar', async () => {
   await settle(host);
   const active = (): Element | null => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; };
   expect((active()!.getRootNode() as ShadowRoot).host).toBe(button(host, 'Klaar'));
+});
+
+test('whoever edits something else than a dashboard says so itself; without that every word is as it was', async () => {
+  const host = await bar({ menu: [] });
+  const title = () => [...host.shadowRoot!.querySelectorAll('.title > *')].map((line) => line.textContent);
+  const before = host.shadowRoot!.innerHTML;
+  expect(title()).toEqual(['Overzicht bewerken', 'Sleep tegels en secties, of tik erop voor meer.']);
+  host.heading = 'Plattegrond Camper bewerken';
+  host.hint = 'Sleep punten en kamers.';
+  await settle(host);
+  expect(title()).toEqual(['Plattegrond Camper bewerken', 'Sleep punten en kamers.']);
+  host.heading = host.hint = '';
+  await settle(host);
+  expect(host.shadowRoot!.innerHTML).toBe(before);
 });

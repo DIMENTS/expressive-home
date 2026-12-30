@@ -26,6 +26,14 @@ test('the weather of now, the hours after the running one and the days after tod
   expect(daysAfter(weather, NOW, 5)[0]).toMatchObject({ time: day(0) * 1000, icon: 'sunny', max: 0, min: -2.6 });
 });
 
+test('every hour ahead says whether the sun is up then, when its icon does', () => {
+  const icons = ['clear_night', 'clouds_heavy_day', 'fog', undefined, 'today'];
+  const weather = readWeather({ ...measured, forecastHourly: icons.map((iconId, i) => ({ iconId, temperature: 1, time: hour(i) })) })!;
+  expect(weather.hours.map((point) => point.daylight)).toEqual([false, true, null, null, null]);
+  // the same through the app on the hub, which passes on only what is used
+  expect(readWeather(slimWeather({ ...measured, forecastHourly: icons.map((iconId, i) => ({ iconId, temperature: 1, time: hour(i) })) }))!.hours.map((point) => point.daylight)).toEqual([false, true, null, null, null]);
+});
+
 test('only what the dashboard uses goes to a page: no place, no picture of Homey\'s own screen', () => {
   const slim = slimWeather(measured)!;
   expect(Object.keys(slim).sort()).toEqual(['forecast', 'forecastHourly', 'humidity', 'iconId', 'state', 'temperature', 'temperatureMax', 'temperatureMin', 'temperatureUnits', 'when']);

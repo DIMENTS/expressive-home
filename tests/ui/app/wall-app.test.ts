@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import type { HubLayout } from '../../../src/layout/types';
+import type { FileSource } from '../../../src/files/source';
+import type { Album, HubLayout } from '../../../src/layout/types';
 import { createMockClient } from '../../../src/mock/mock-client';
 import { colorTokens } from '../../../src/theme/engine';
 import { demoRaw } from '../../../src/ui/app/demo';
@@ -9,10 +10,16 @@ import type { MhRestScreen } from '../../../src/ui/screens/rest-screen';
 import { defaultWall, type WallSettings } from '../../../src/wall/settings';
 import type { WallAction } from '../../../src/wall/message';
 import { roomBoardId } from '../../../src/layout/types';
+import { loadApp, windowsSeen, type SeenWindow } from '../../helpers/app';
 import { camperSnapshot, fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
 import { cameras as cameraDevices } from '../../helpers/cameras';
 import { deep, deepAll } from '../../helpers/deep';
+import { fakeHistory } from '../../helpers/fake-history';
+import '../../helpers/shadow-focus';
 import { board, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../../helpers/layout';
+import { fakeFiles } from '../../helpers/files';
+import { album, backdrop } from '../../helpers/photos';
+import '../../helpers/quick-style';
 
 // A wall tablet, on the whole app.
 
@@ -24,7 +31,9 @@ const phoneListeners = new Set<() => void>();
 const phone = { matches: false, addEventListener: (_t: string, l: () => void) => { phoneListeners.add(l); }, removeEventListener: (_t: string, l: () => void) => { phoneListeners.delete(l); } };
 const dark = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+/** Opened before and closed again: what these tests ask of them, they ask of a closed window. */
+const SEEN: readonly SeenWindow[] = ['mh-board-look-panel', 'mh-theme-panel', 'mh-settings-panel', 'mh-wall-panel'];
+beforeAll(loadApp, 60_000);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame'] });
   vi.setSystemTime(at('12:00'));
@@ -49,7 +58,7 @@ async function settle(app: MhApp): Promise<void> {
 
 const two = (): HubLayout => hubLayout([overview([heroSection(), ownSection('own:a')]), board('d-1', [], { name: 'Buiten' })]);
 
-async function launch(options: { wall?: WallSettings; startBoard?: string | null; layout?: HubLayout; hub?: ReturnType<typeof fakeHub>; seeds?: Record<string, string>; change?: (stored: ReturnType<ReturnType<typeof memoryConfig>['stored']>) => void } = {}) {
+async function launch(options: { files?: FileSource; wall?: WallSettings; startBoard?: string | null; layout?: HubLayout; hub?: ReturnType<typeof fakeHub>; seeds?: Record<string, string>; change?: (stored: ReturnType<ReturnType<typeof memoryConfig>['stored']>) => void } = {}) {
   const hub = options.hub ?? fakeHub();
   const configStore = memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' });
   const stored = configStore.stored();
@@ -63,9 +72,10 @@ async function launch(options: { wall?: WallSettings; startBoard?: string | null
     schedule: (flush) => { setTimeout(flush, 0); },
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
     browserLanguages: ['nl-NL'],
-    watchStored: (changed) => { fromOutside = changed; return () => {}; },
+    watchStored: (changed) => { fromOutside = changed; return () => {}; }, ...(options.files ? { files: options.files } : {}),
   };
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   app.environment = environment;
   document.body.append(app);
   await settle(app);
@@ -461,6 +471,7 @@ function servedLaunch(options: { wall?: WallSettings; hub?: ReturnType<typeof fa
   /** Whether this device may view cameras, as the app on the hub says, and who hears of it. */
   const sight = { allowed: options.cameras ?? true, heard: new Set<(allowed: boolean) => void>() };
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore, createRealClient: () => hub, createDemoClient: () => createMockClient(demoRaw()),
     schedule: (flush) => { setTimeout(flush, 0); },
@@ -1575,4 +1586,176 @@ test('a camera that is not in the house the hub tells anew, as after the connect
   store.load(house);
   await s.wait(100);
   expect([cameraOver(s.app), cameraCard(s.app)?.camera ?? null]).toEqual([null, null]);
+});
+
+// ----- a pop-up that is open -----
+
+/** The start with a tile that opens a pop-up, the section in it with a tile that opens another, and a third dashboard. */
+const withPopups = (): HubLayout => {
+  const opens = (id: string, sectionId: string) => tileLayout({ kind: 'light', id, deviceId: 'device-1', size: 'wide', onoffCapabilityId: 'onoff', dimCapabilityId: 'dim' }, { tap: { do: 'popup', boardId: 'd-1', sectionId } });
+  return hubLayout([
+    overview([ownSection('own:a', [opens('t-1', 'own:b')])]),
+    board('d-1', [ownSection('own:b', [opens('t-2', 'own:c')], { name: 'Lampen' }), ownSection('own:c', [tileLayout({ kind: 'light', id: 't-3', deviceId: 'device-2', size: 'wide', onoffCapabilityId: 'onoff', dimCapabilityId: 'dim' })], { name: 'Meer' })], { name: 'Buiten' }),
+    board('d-2', [], { name: 'Elders' }),
+  ]);
+};
+/** A browser that goes back later, as real ones do. */
+function slowBrowser() {
+  const browser = fakeHistory();
+  vi.stubGlobal('history', browser.window.history);
+  browser.window.addEventListener('popstate', () => window.dispatchEvent(new Event('popstate')));
+  return browser;
+}
+const popup = (app: MhApp) => app.shadowRoot!.querySelector('mh-popup-screen')!.shadowRoot!.querySelector('mh-popup')!;
+/** The name of the pop-up on top; null when none is open. */
+const popupOpen = (app: MhApp): string | null => (popup(app).open ? popup(app).heading : null);
+const tileWith = (root: ParentNode, id: string) => deepAll(root, '[data-tile-id]').find((tile) => tile.dataset['tileId'] === id)!;
+async function tapTile(app: MhApp, root: ParentNode, id: string): Promise<void> {
+  const face = deepAll(tileWith(root, id), '[role="button"]')[0]!;
+  face.focus();
+  face.click();
+  await settle(app);
+}
+async function twoOpen(s: { app: MhApp; dashboard(): HTMLElement }): Promise<void> {
+  await tapTile(s.app, s.dashboard(), 't-1');
+  await tapTile(s.app, popup(s.app), 't-2');
+  expect(popupOpen(s.app)).toBe('Meer');
+}
+
+test('the rest screen closes every pop-up at once, and the dashboard this device starts with opens when the steps are gone', async () => {
+  const browser = slowBrowser();
+  const s = await launch({ layout: withPopups(), startBoard: 'd-2' });
+  await s.go('board:overview');
+  await twoOpen(s);
+  expect(browser.at).toBe(2);
+  const tile = tileWith(popup(s.app), 't-3');
+  await s.wait(2 * MINUTE);
+  expect([s.rest() !== null, popupOpen(s.app), s.app.state.boardId, browser.at]).toEqual([true, null, 'overview', 2]);
+  // nothing of it is kept: such a tablet stays on for months
+  expect(tile.isConnected).toBe(false);
+  browser.landAll();
+  await settle(s.app);
+  expect([s.rest() !== null, s.app.state.boardId, browser.at]).toEqual([true, 'd-2', 0]);
+  // awake, the focus is on the dashboard
+  touchOnce();
+  await s.wait(1000);
+  expect([s.rest(), popupOpen(s.app), deepFocus()?.localName]).toEqual([null, null, 'main']);
+  await s.go('board:overview');
+  await twoOpen(s);
+  expect(tileWith(popup(s.app), 't-3')).not.toBe(tile);
+});
+
+test('a flow that shows a dashboard closes every pop-up at once, says it was done, and goes there when the steps are gone', async () => {
+  const browser = slowBrowser();
+  const s = servedLaunch({ layout: withPopups() });
+  await settle(s.app);
+  await twoOpen(s);
+  expect(await s.does({ do: 'show', board: 'nowhere' })).toBe(false);
+  expect(popupOpen(s.app)).toBe('Meer');
+  expect(await s.does({ do: 'show', board: 'd-2' })).toBe(true);
+  expect([popupOpen(s.app), s.app.state.boardId]).toEqual([null, 'overview']);
+  browser.landAll();
+  await settle(s.app);
+  expect([popupOpen(s.app), s.app.state.boardId, browser.at]).toEqual([null, 'd-2', 0]);
+});
+
+test('waking the tablet, a message and a camera from a flow close no pop-up; the message and the camera stand over it', async () => {
+  const s = servedLaunch({ hub: doorbellHub(), layout: withPopups() });
+  await settle(s.app);
+  await twoOpen(s);
+  const focus = deepFocus();
+  expect(await s.does({ do: 'wake' })).toBe(true);
+  expect(await s.does({ do: 'message', text: 'De wasmachine is klaar.', for: 30 })).toBe(true);
+  expect(await s.does(DOOR)).toBe(true);
+  expect([popupOpen(s.app), messageOver(s.app), cameraOver(s.app), deepFocus() === focus]).toEqual(['Meer', 'De wasmachine is klaar.', 'Voordeur', true]);
+  // going back is about the pop-up
+  window.history.back();
+  await settle(s.app);
+  expect([popupOpen(s.app), messageOver(s.app), cameraOver(s.app)]).toEqual(['Lampen', 'De wasmachine is klaar.', 'Voordeur']);
+  // Close of the camera: the focus goes into the pop-up, not to the page under it
+  const close = [...cameraCard(s.app)!.shadowRoot!.querySelectorAll<HTMLElement>('mh-button')].find((one) => one.textContent!.trim() === 'Sluiten')!;
+  close.focus();
+  close.click();
+  await settle(s.app);
+  let host: Element | null = deepFocus();
+  while (host && host !== popup(s.app)) host = host.assignedSlot ?? (host.parentElement ?? (host.getRootNode() as ShadowRoot).host ?? null);
+  expect([cameraOver(s.app), host === popup(s.app), popupOpen(s.app)]).toEqual([null, true, 'Lampen']);
+});
+
+// ----- the photo frame: an album on the rest screen -----
+
+const SUMMER = album('a-zomer', 'Zomer', 'kade', 'toren', 'weg');
+const FILES = [{ name: 'kade' }, { name: 'toren', width: 900, height: 1600 }];
+const framed = (chosen: string | undefined, more: Partial<WallSettings> = {}): WallSettings =>
+  ({ ...ON, ...more, hubs: { [HOMEY_ID]: { inside: null, outside: null, tanks: {}, ...(chosen === undefined ? {} : { album: chosen }) } } });
+const withAlbums = (...albums: Album[]): HubLayout => ({ ...two(), albums });
+
+test('a wall tablet with an album shows its photos on the rest screen: those that are there, and which stand upright', async () => {
+  const files = fakeFiles(FILES);
+  const s = await launch({ files, wall: framed('a-zomer', { frame: { every: 15, order: 'order', name: false } }), layout: withAlbums(album('a-1', 'Winter', 'toren'), SUMMER) });
+  await s.wait(2 * MINUTE);
+  const rest = s.rest()!;
+  expect(rest.frame).toEqual({ name: 'Zomer', photos: [{ file: 'asset:kade', upright: false }, { file: 'asset:toren', upright: true }], seed: 'a-zomer', settings: { every: 15, order: 'order', name: false }, pairs: true });
+  expect([rest.baseSeed, deepAll(s.app, 'mh-photo-frame').length]).toEqual([(s.app as unknown as { shownSeed(): string }).shownSeed(), 1]);
+  // one that comes in later goes along
+  files.put([...FILES, { name: 'weg' }]);
+  await settle(s.app);
+  expect(s.rest()!.frame!.photos.map(({ file }) => file)).toEqual(SUMMER.photos);
+});
+
+test('until something else is chosen the photos follow each other as they do by default', async () => {
+  const s = await launch({ files: fakeFiles(FILES), wall: framed('a-zomer'), layout: withAlbums(SUMMER) });
+  await s.wait(2 * MINUTE);
+  expect(s.rest()!.frame!.settings).toEqual({ every: 5, order: 'shuffle', name: true });
+});
+
+test.each([
+  ['no album is chosen', undefined, [SUMMER], FILES], ['the album is empty', 'a-zomer', [album('a-zomer', 'Zomer')], FILES], ['the album is gone', 'a-zomer', [album('a-1', 'Winter', 'kade')], FILES],
+  ['not one of its photos is here', 'a-zomer', [SUMMER], [{ name: 'strand' }]], ['its only photo is lost', 'a-zomer', [album('a-zomer', 'Zomer', 'kade')], [{ name: 'kade', lost: 'missing' as const }]],
+])('the plain rest screen is there when %s', async (_what, chosen, albums, there) => {
+  const s = await launch({ files: fakeFiles(there), wall: framed(chosen), layout: withAlbums(...albums) });
+  await s.wait(2 * MINUTE);
+  expect([s.rest()!.frame, deepAll(s.app, 'mh-photo-frame').length]).toEqual([null, 0]);
+});
+
+test('and with #veilig after the address', async () => {
+  window.location.hash = '#veilig';
+  const s = await launch({ files: fakeFiles(FILES), wall: framed('a-zomer'), layout: withAlbums(SUMMER) });
+  window.location.hash = '';
+  await s.wait(2 * MINUTE);
+  expect([s.rest()!.frame, deepAll(s.app, 'mh-photo-frame').length]).toEqual([null, 0]);
+});
+
+test('a look at the rest screen from its settings shows the photos', async () => {
+  const s = await launch({ files: fakeFiles(FILES), wall: framed('a-zomer'), layout: withAlbums(SUMMER) });
+  const panel = s.app.shadowRoot!.querySelector('mh-wall-panel')!;
+  panel.dispatchEvent(new CustomEvent('preview', { detail: { look: 'day' } }));
+  await settle(s.app);
+  expect([s.rest()!.frame?.seed, deepAll(s.app, 'mh-photo-frame').length]).toEqual(['a-zomer', 1]);
+  tap(s.rest()!);
+  await s.wait(300);
+  panel.dispatchEvent(new CustomEvent('preview', { detail: { look: 'night' } }));
+  await settle(s.app);
+  expect([s.rest()!.night, deepAll(s.app, 'mh-photo-frame').length]).toEqual([true, 0]);
+});
+
+test('the album that is chosen in the settings is kept for this tablet, and is what it shows', async () => {
+  const s = await launch({ files: fakeFiles(FILES), layout: withAlbums(SUMMER) });
+  const panel = s.app.shadowRoot!.querySelector('mh-wall-panel')!;
+  panel.dispatchEvent(new CustomEvent('change', { detail: { hub: { inside: null, outside: null, tanks: {}, album: 'a-zomer' } } }));
+  await settle(s.app);
+  expect(s.configStore.stored().wall.hubs[HOMEY_ID]!.album).toBe('a-zomer');
+  await s.wait(2 * MINUTE);
+  expect(s.rest()!.frame?.seed).toBe('a-zomer');
+});
+
+test('the page lets go of the photo behind it for as long as the rest screen covers it', async () => {
+  const s = await launch({ files: fakeFiles(FILES), wall: framed('a-zomer'), layout: { ...withAlbums(SUMMER), backdrop: backdrop('kade') } });
+  const behind = () => (deep(s.dashboard(), 'mh-backdrop mh-photo, mh-photo') as HTMLElement & { src: string | null; away: boolean });
+  expect([behind().src, behind().away]).toEqual([expect.stringContaining('/api/file/'), false]);
+  await s.wait(2 * MINUTE + 1000);
+  expect(behind().away).toBe(true);
+  touchOnce();
+  await s.wait(1000);
+  expect([s.rest(), behind().away]).toEqual([null, false]);
 });

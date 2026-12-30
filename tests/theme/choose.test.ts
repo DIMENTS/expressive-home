@@ -88,3 +88,21 @@ test('the colour a theme is shown in: its own when it keeps it, otherwise that o
   const own: ThemeFile = { ...BUILT_IN[0]!, id: 't-aaaaaaaaaaaaaaaa', seed: '#6750a4', userSeed: false };
   expect([shownSeed(own, '#3a5ba9'), shownSeed({ ...own, userSeed: true }, '#3a5ba9'), shownSeed({ ...own, userSeed: true }, null), shownSeed(BUILT_IN[0]!, null)]).toEqual(['#6750a4', '#3a5ba9', '#6750a4', null]);
 });
+
+test('whose choice of the base colour counts: a theme that keeps its own, otherwise the device or the house, and whether that chose one', () => {
+  const from = (input: Partial<Parameters<typeof chooseLook>[0]>) => {
+    const { seedFrom, seedChosen } = chooseLook({ role: 'edit', device: device(), house, board: null, themes, ...input });
+    return [seedFrom, seedChosen];
+  };
+  expect(from({})).toEqual(['device', true]);
+  expect(from({ device: device({ seed: null }) })).toEqual(['device', false]);
+  expect(from({ device: device({ followStyle: true }) })).toEqual(['house', true]);
+  expect(from({ role: 'use', house: { ...house, seed: null } })).toEqual(['house', false]);
+  expect(from({ role: 'own', house: null, board: 't-zacht0000000000' })).toEqual(['device', true]);
+  // a dashboard with a theme that keeps its colour, and one that does not
+  expect(from({ board: 't-avondlicht00000' })).toEqual(['theme', true]);
+  expect(from({ board: 't-zacht0000000000', device: device({ followStyle: true }) })).toEqual(['house', true]);
+  // the style of high contrast, and Rustig in the place of a theme that is gone
+  expect(from({ device: device({ helder: true }) })).toEqual(['device', true]);
+  expect(from({ role: 'use', house: { ...house, theme: 't-gone000000000000' } })).toEqual(['house', true]);
+});

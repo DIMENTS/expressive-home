@@ -522,6 +522,73 @@ test('a device that is not paired has no connection; a hub that does not answer 
   expect((await again.served.store.load()).connection.apiKey).not.toBeNull();
 });
 
+test('what the app on the hub can do is known from the session it answers anyway: only words this page knows, and none of an app that says nothing of it', async () => {
+  const device = { name: 'Tablet', role: 'edit' };
+  const s = storeSetup();
+  s.answers.set('GET api/session', () => ({ paired: true, device, homeyId: HOMEY_ID, can: ['stores', 'fly', 'widgets-2', 7] }));
+  expect(s.served.can()).toBeNull();
+  await s.served.store.load();
+  expect(s.served.can()).toEqual(['widgets-2', 'stores']);
+  // nothing more was asked for it
+  expect(s.sent.map(([method, path]) => `${method} ${path}`)).toEqual(['GET api/session', 'GET api/layouts']);
+  for (const can of [undefined, 'widgets-2', {}]) {
+    const before = storeSetup();
+    before.answers.set('GET api/session', () => ({ paired: true, device, homeyId: HOMEY_ID, can }));
+    await before.served.store.load();
+    expect(before.served.can()).toEqual([]);
+  }
+});
+
+test('what the app can do is not known while the hub does not answer, nor from what it says to a device that is not paired', async () => {
+  const away = storeSetup();
+  away.values.set(PAIRED_KEY, HOMEY_ID);
+  away.answers.delete('GET api/session');
+  await away.served.store.load();
+  expect(away.served.can()).toBeNull();
+  const s = storeSetup();
+  s.answers.set('GET api/session', () => ({ paired: false }));
+  s.answers.set('POST api/pair', () => ({ first: false }));
+  await s.served.store.load();
+  expect(s.served.can()).toBeNull();
+  // it is known as soon as the device is paired
+  s.answers.set('GET api/session', () => ({ paired: true, device: { name: 'Tablet', role: 'use' }, homeyId: HOMEY_ID, can: ['widgets-2'] }));
+  await s.served.pair('12345678', 'Tablet');
+  await s.served.store.load();
+  expect(s.served.can()).toEqual(['widgets-2']);
+});
+
+test('what the app can do is asked again once another version of it answers, and told when it is something else; without an answer the last one stays', async () => {
+  const s = storeSetup();
+  const session = (can?: string[]) => () => ({ paired: true, device: { name: 'Tablet', role: 'edit' }, homeyId: HOMEY_ID, ...(can ? { can } : {}) });
+  const greet = async (build: string) => { s.emit('open', { revision: 1, role: 'edit', looks: null }); s.emit('build', build); await settle(); };
+  const asked = () => s.sent.filter(([, path]) => path === 'api/session').length;
+  const heard = vi.fn();
+  const stop = s.served.onCan(heard);
+  s.answers.set('GET api/session', session(['widgets-2', 'stores']));
+  await s.served.store.load();
+  for (const build of ['new', 'new']) await greet(build);
+  expect([s.served.can(), asked(), heard.mock.calls.length]).toEqual([['widgets-2', 'stores'], 1, 0]);
+  // an app of before was put back while the page stayed open: it says nothing of it
+  s.answers.set('GET api/session', session());
+  await greet('before');
+  await greet('before');
+  expect([s.served.can(), asked(), heard.mock.calls.length]).toEqual([[], 2, 1]);
+  // and a newer one again, which has no answer the first time
+  s.answers.delete('GET api/session');
+  await greet('newer');
+  expect([s.served.can(), asked(), heard.mock.calls.length]).toEqual([[], 3, 1]);
+  s.answers.set('GET api/session', session(['widgets-2', 'stores']));
+  await greet('newer');
+  expect([s.served.can(), asked(), heard.mock.calls.length]).toEqual([['widgets-2', 'stores'], 4, 2]);
+  // another version that can do the same is nothing to tell
+  await greet('newest');
+  expect([s.served.can(), asked(), heard.mock.calls.length]).toEqual([['widgets-2', 'stores'], 5, 2]);
+  stop();
+  s.answers.set('GET api/session', session());
+  await greet('before');
+  expect([s.served.can(), heard.mock.calls.length]).toEqual([[], 2]);
+});
+
 test('saving puts the layouts on the hub and only theme and language in the browser', async () => {
   const s = storeSetup();
   const config = await s.served.store.load();

@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proef voor de plattegrond · Trial of the floor plan</title>
+<!-- Whether a browser draws and zooms a floor plan as it should. One file, nothing from the internet and nothing of a home. -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #1d1b20; font: 15px/1.35 system-ui, sans-serif; color-scheme: light; }
+  /* longer than any screen, so there is always a page to scroll */
+  main { max-width: 1000px; margin: 0 auto; padding: 12px 16px 70vh; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  h2 { margin: 0; font-size: 17px; }
+  p { margin: 0 0 8px; }
+  [lang='en'] { color: #57535e; }
+  ul, .boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 16px; margin: 8px 0; padding: 0; list-style: none; }
+  li { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: start; font-size: 13px; }
+  [data-check='label'] { grid-column: 1 / -1; }
+  li span { display: block; }
+  output { padding: 3px 4px; border-radius: 8px; background: #e7e0ec; font-size: 12px; font-weight: 600; text-align: center; }
+  [data-state='good'] output { background: #c9f0c8; color: #0b3d12; }
+  [data-state='bad'] output { background: #b3261e; color: #fff; }
+  .buttons { display: flex; gap: 8px; margin-top: 6px; }
+  button { min-width: 88px; min-height: 48px; padding: 0 16px; border: 0; border-radius: 24px; background: #e8def8; color: #1d1b20; font: inherit; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Proef voor de plattegrond · <span lang="en">Trial of the floor plan</span></h1>
+  <p>Hieronder staat twee keer dezelfde tekening, op twee manieren gemaakt.
+    <span lang="en">Below is the same drawing twice, made in two ways.</span></p>
+  <ul aria-live="polite">
+    <li data-check="clip-a"><output>nog niet gedaan · not done yet</output>
+      <div><span>A: het licht houdt op bij de muren.</span><span lang="en">A: the light ends at the walls.</span></div></li>
+    <li data-check="clip-b"><output>nog niet gedaan · not done yet</output>
+      <div><span>B: het licht houdt op bij de muren.</span><span lang="en">B: the light ends at the walls.</span></div></li>
+    <li data-check="label"><output>nog niet gedaan · not done yet</output>
+      <div><span>Het label ligt boven de tekening, ook als die groot is.</span><span lang="en">The label lies above the drawing, also when that is large.</span></div></li>
+    <li data-check="scroll"><output>nog niet gedaan · not done yet</output>
+      <div><span>1. Veeg met één vinger omhoog over A en over B: de pagina schuift.</span><span lang="en">1. Swipe up over A and over B with one finger: the page scrolls.</span></div></li>
+    <li data-check="pinch-whole"><output>nog niet gedaan · not done yet</output>
+      <div><span>2. Zet twee vingers op een tekening en beweeg ze uit elkaar: ze wordt groter.</span><span lang="en">2. Put two fingers on a drawing and move them apart: it gets larger.</span></div></li>
+    <li data-check="pinch-zoomed"><output>nog niet gedaan · not done yet</output>
+      <div><span>3. Doe dat nog een keer: ze wordt nog groter.</span><span lang="en">3. Do so once more: it gets larger still.</span></div></li>
+    <li data-check="slide"><output>nog niet gedaan · not done yet</output>
+      <div><span>4. Sleep de grote tekening met één vinger: ze schuift, de pagina niet.</span><span lang="en">4. Drag the large drawing with one finger: it moves, the page does not.</span></div></li>
+  </ul>
+  <div class="boxes">
+    <section id="a"><h2>A</h2><div class="box"></div></section>
+    <section id="b"><h2>B</h2><div class="box"></div></section>
+  </div>
+  <p><strong>Kijk zelf</strong>: A en B zien er hetzelfde uit. In de kamer links is het licht oranje, in de kamer rechts blauw. In de
+    gang ertussen en buiten de muren is nergens licht. Tik op 4×: ook dan niet.</p>
+  <p lang="en"><strong>Look for yourself</strong>: A and B look the same. The light is orange in the room on the left and blue in the room on
+    the right. There is no light in the corridor between them, nor outside the walls. Tap 4×: there is none then either.</p>
+  <p>De laatste poging telt. Blijft er “nog niet gedaan” staan na het proberen, dan lukte het niet. Klaar? Maak een schermafdruk van
+    de lijst bovenaan.</p>
+  <p lang="en">The last try counts. If it still says “not done yet” after you tried, it did not work. Done? Take a screenshot of the list
+    at the top.</p>
+</main>
+<script>
+'use strict';
+const SVG = 'http://www.w3.org/2000/svg';
+/** The size of the drawing, in units of its own; every place below is in these. */
+const WIDTH = 1000;
+const HEIGHT = 700;
+const LARGEST = 4;
+/** How far the light of a lamp reaches, without walls. */
+const REACH = 240;
+/** Two rooms with a corridor between them, and a lamp in each, close to the walls. */
+const ROOMS = [
+  { walls: [[60, 80], [560, 80], [560, 360], [360, 360], [360, 620], [60, 620]], lamp: [480, 290], colour: '#ffb74d' },
+  { walls: [[600, 80], [940, 80], [940, 620], [400, 620], [400, 400], [600, 400]], lamp: [500, 480], colour: '#6ea0ff' },
+];
+/** Between the two lamps: what is seen at four times the size. */
+const MIDDLE = [500, 385];
+const LABEL = [770, 140];
+/** Places near the walls, and whose light is there: that of the first lamp, of the second, or none. */
+const LIT = [[480, 330, '1'], [500, 345, '1'], [500, 440, '2'], [480, 415, '2'], [580, 350, undefined], [500, 380, undefined]];
+
+const STAGE = `
+  .stage { position: relative; aspect-ratio: ${WIDTH} / ${HEIGHT}; overflow: hidden; border-radius: 16px; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  /* what is larger than its place belongs to the finger; a whole drawing lets the page scroll */
+  .stage.large { touch-action: none; }
+  .zoom { position: absolute; inset: 0; transform-origin: 0 0; }
+  .over { position: absolute; inset: 0; pointer-events: none; }
+  .label { position: absolute; min-width: 88px; padding: 0 12px; border-radius: 24px; background: #1d1b20; color: #fff; font: 600 14px/48px system-ui, sans-serif; text-align: center; pointer-events: auto; }
+`;
+const DRAWING = `
+  :host { position: absolute; inset: 0; background: #f3edf7; pointer-events: none; }
+  /* only while it is measured where the light is */
+  :host(.measured) .light { pointer-events: auto; }
+  svg, .room { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .light { position: absolute; }
+  .floor { fill: #fff; }
+  .wall { fill: none; stroke: #79747e; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+  .lamp { stroke: #1d1b20; stroke-width: 5; }
+`;
+
+function styled(host, css) {
+  const root = host.attachShadow({ mode: 'open' });
+  const style = document.createElement('style');
+  style.textContent = css;
+  root.append(style);
+  return root;
+}
+function part(name, className, ...inside) {
+  const element = document.createElement(name);
+  if (className) element.className = className;
+  element.append(...inside);
+  return element;
+}
+function shape(name, attributes, ...inside) {
+  const element = document.createElementNS(SVG, name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  element.append(...inside);
+  return element;
+}
+const picture = (...inside) => shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}` }, ...inside);
+const outline = (room, attributes = {}) => shape('polygon', { points: room.walls.join(' '), ...attributes });
+const floors = () => ROOMS.map((room) => outline(room, { class: 'floor' }));
+const walls = () => ROOMS.flatMap((room) => [
+  outline(room, { class: 'wall' }),
+  shape('circle', { class: 'lamp', cx: room.lamp[0], cy: room.lamp[1], r: 16, fill: room.colour }),
+]);
+
+/** A: a gradient and a clip that the drawing points at by their ids, which come from a counter. */
+let drawings = 0;
+function lightInSvg() {
+  drawings += 1;
+  const id = `p${drawings}`;
+  const defs = shape('defs', {});
+  const lights = ROOMS.map((room, i) => {
+    const stops = [[0, 1], [0.35, 1], [1, 0]].map(([offset, opacity]) => {
+      const stop = shape('stop', { offset, 'stop-opacity': opacity });
+      stop.style.setProperty('stop-color', room.colour);
+      return stop;
+    });
+    defs.append(shape('radialGradient', { id: `${id}-glow-${i + 1}` }, ...stops), shape('clipPath', { id: `${id}-room-${i + 1}` }, outline(room)));
+    return shape('g', { 'clip-path': `url(#${id}-room-${i + 1})` },
+      shape('circle', { class: 'light', 'data-lamp': i + 1, cx: room.lamp[0], cy: room.lamp[1], r: REACH, fill: `url(#${id}-glow-${i + 1})` }));
+  });
+  return [picture(defs, ...floors(), ...lights, ...walls())];
+}
+
+/** B: the same light as layers of HTML, one for each room and cut to its walls. */
+function lightInLayers() {
+  const of = (value, whole) => `${(value / whole) * 100}%`;
+  const layers = ROOMS.map((room, i) => {
+    const light = part('div', 'light');
+    light.dataset.lamp = i + 1;
+    const [x, y] = room.lamp;
+    for (const [name, value] of [
+      ['left', of(x - REACH, WIDTH)], ['top', of(y - REACH, HEIGHT)], ['width', of(2 * REACH, WIDTH)], ['height', of(2 * REACH, HEIGHT)],
+      ['background-image', `radial-gradient(circle closest-side, ${room.colour} 35%, transparent)`],
+    ]) light.style.setProperty(name, value);
+    const layer = part('div', 'room', light);
+    layer.style.setProperty('clip-path', `polygon(${room.walls.map((corner) => `${of(corner[0], WIDTH)} ${of(corner[1], HEIGHT)}`).join(', ')})`);
+    return layer;
+  });
+  return [picture(...floors()), ...layers, picture(...walls())];
+}
+
+const tell = (check, good) => {
+  const line = document.querySelector(`[data-check="${check}"]`);
+  line.dataset.state = good ? 'good' : 'bad';
+  line.querySelector('output').textContent = good ? 'goed · good' : 'niet goed · not good';
+};
+const between = (value, least, most) => Math.min(Math.max(value, least), most);
+/** Per drawing whether its label was on top. */
+const onTop = new Map();
+
+function put(way, light) {
+  const drawing = part('div');
+  styled(drawing, DRAWING).append(...light);
+  const zoom = part('div', 'zoom', drawing);
+  const label = part('div', 'label', 'Label');
+  const stage = part('div', 'stage', zoom, part('div', 'over', label));
+  const section = document.getElementById(way);
+  const inside = styled(section.querySelector('.box'), STAGE);
+  inside.append(stage);
+
+  /** How large the drawing is, and where its corner lies from that of the stage, in pixels. */
+  let view = { scale: 1, x: 0, y: 0 };
+  /** Where its corner lies when it goes no further up. */
+  let highest = 0;
+  const show = (next) => {
+    const { width, height } = stage.getBoundingClientRect();
+    const scale = between(next.scale, 1, LARGEST);
+    highest = height * (1 - scale);
+    view = { scale, x: between(next.x, width * (1 - scale), 0), y: between(next.y, highest, 0) };
+    zoom.style.setProperty('transform', `translate(${view.x}px, ${view.y}px) scale(${scale})`);
+    stage.classList.toggle('large', scale > 1);
+    // the label keeps its size, and stays in sight at the edge when its place is not
+    const [left, top] = [view.x + (LABEL[0] / WIDTH) * width * scale, view.y + (LABEL[1] / HEIGHT) * height * scale];
+    label.style.setProperty('left', `${between(left - label.offsetWidth / 2, 4, width - label.offsetWidth - 4)}px`);
+    label.style.setProperty('top', `${between(top - label.offsetHeight / 2, 4, height - label.offsetHeight - 4)}px`);
+  };
+  const whole = () => ({ scale: 1, x: 0, y: 0 });
+  const large = () => {
+    const { width, height } = stage.getBoundingClientRect();
+    return { scale: LARGEST, x: width / 2 - (MIDDLE[0] / WIDTH) * width * LARGEST, y: height / 2 - (MIDDLE[1] / HEIGHT) * height * LARGEST };
+  };
+
+  /** The light that is found at the places near the walls, and the label, for a whole and a large drawing. */
+  const measure = () => {
+    const before = view;
+    let cut = true;
+    let above = true;
+    drawing.classList.add('measured');
+    for (const next of [whole(), large()]) {
+      show(next);
+      const box = zoom.getBoundingClientRect();
+      cut &&= LIT.every(([x, y, lamp]) => drawing.shadowRoot.elementFromPoint(box.left + (x / WIDTH) * box.width, box.top + (y / HEIGHT) * box.height)?.dataset?.lamp === lamp);
+      const place = label.getBoundingClientRect();
+      above &&= inside.elementFromPoint(place.left + place.width / 2, place.top + place.height / 2) === label;
+    }
+    drawing.classList.remove('measured');
+    show(before);
+    tell(`clip-${way}`, cut);
+    onTop.set(way, above);
+    tell('label', [...onTop.values()].every(Boolean));
+  };
+
+  const fingers = new Map();
+  /** What the fingers on the drawing began with. */
+  let began = null;
+  const begin = () => { began = { fingers: fingers.size, view, scroll: window.scrollY, moved: 0 }; };
+  /** The place between the fingers, and how far apart they are. */
+  const grip = () => {
+    const [one, other = one] = [...fingers.values()];
+    return { x: (one.x + other.x) / 2, y: (one.y + other.y) / 2, apart: Math.hypot(one.x - other.x, one.y - other.y) };
+  };
+  stage.addEventListener('pointerdown', (event) => {
+    if (fingers.size === 2) return;
+    stage.setPointerCapture(event.pointerId);
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    begin();
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (!fingers.has(event.pointerId)) return;
+    const was = grip();
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const is = grip();
+    began.moved += is.y - was.y;
+    const { left, top } = stage.getBoundingClientRect();
+    const scale = between(fingers.size === 2 && was.apart > 0 ? (view.scale * is.apart) / was.apart : view.scale, 1, LARGEST);
+    // what was between the fingers stays there
+    show({ scale, x: is.x - left - ((was.x - left - view.x) * scale) / view.scale, y: is.y - top - ((was.y - top - view.y) * scale) / view.scale });
+  });
+  const lift = (event) => {
+    if (!fingers.delete(event.pointerId)) return;
+    // the browser takes over a finger that it scrolls or zooms the page with
+    const taken = event.type === 'pointercancel';
+    if (event.pointerType === 'touch' && began) {
+      const wasLarge = began.view.scale > 1;
+      if (began.fingers === 2) {
+        if (taken || view.scale > 1.2 * began.view.scale) tell(wasLarge ? 'pinch-zoomed' : 'pinch-whole', !taken);
+      } else if (taken) tell(wasLarge ? 'slide' : 'scroll', !wasLarge);
+      else if (wasLarge && Math.abs(began.moved) > 30) {
+        const still = window.scrollY === began.scroll;
+        // against its edge a drawing goes no further, however good the browser is: that says nothing, but for a page that scrolls
+        const held = view.y === began.view.y && view.y === (began.moved < 0 ? highest : 0);
+        if (!still || !held) tell('slide', still && (view.y - began.view.y) * began.moved > 0);
+      } else if (!wasLarge && began.moved < -30) tell('scroll', false);
+    }
+    // a finger that stays behind after two does not count as one
+    began = null;
+    if (fingers.size > 0) { begin(); began.fingers = 0; }
+  };
+  stage.addEventListener('pointerup', lift);
+  stage.addEventListener('pointercancel', lift);
+
+  const button = (words, next) => {
+    const element = part('button', '', words);
+    element.type = 'button';
+    element.addEventListener('click', () => show(next()));
+    return element;
+  };
+  section.append(part('div', 'buttons', button('4×', large), button('Passend · Fit', whole)));
+  new ResizeObserver(() => show(view)).observe(stage);
+  // what is out of sight is not found at its place
+  new IntersectionObserver((entries) => { if (entries.at(-1).isIntersecting && fingers.size === 0) measure(); }, { threshold: 0.99 }).observe(stage);
+}
+put('a', lightInSvg());
+put('b', lightInLayers());
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { isFramed } from '../../../src/ui/app/framed';
 import { colorTokens } from '../../../src/theme/engine';
 import type { MhApp } from '../../../src/ui/app/app';
+import '../../helpers/quick-style';
 
 // Another website can put the dashboard in a frame and lay something over it. Pages cannot forbid that by a header,
 // so the app refuses itself: in a frame it only says how to open it in a tab of its own, and touches nothing.

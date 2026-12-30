@@ -5,11 +5,15 @@ import { formatValue, joinValue } from '../../i18n/format';
 import { effectiveRows } from '../../layout/tiles';
 import { HISTORY_FRESH_MS } from '../app/history';
 import { heroSourceOf } from '../../charts/hero-charts';
+import { TILE_ROW_NARROW_PX, VALUE_BESIDE_MIN_PX } from '../breakpoints';
 import { DeviceTileElement } from './tile-base';
 import { valueStyles, valueTemplate } from './value-styles';
-import { CHART_PARTS, tileStatePart } from '../part-names';
+import { CHART_PARTS } from '../part-names';
 
 type SensorSpec = Extract<DeviceTileSpec, { kind: 'sensor' }>;
+
+/** A sensor of one place in a row, with gestures of its own: the button for a menu is always in it. */
+const IN_ROW = css`:host([gestures][density="compact"]:not([wide]))`;
 
 /**
  * The sensor tile: icon, the value large with its unit, the name and, for two tiles of one device, the reading's name.
@@ -21,6 +25,26 @@ export class MhSensorTile extends DeviceTileElement<SensorSpec> {
   static override styles: CSSResultGroup = [DeviceTileElement.styles, valueStyles, css`
     .trend { position: absolute; left: 0; right: 0; bottom: 0; height: var(--chart-tile-share); overflow: hidden; border-radius: 0 0 var(--tile-radius) var(--tile-radius); }
     .tile:has(.trend) .face { position: relative; }
+    /* a narrow row has no room for words beside its value: there the icon of what the dashboard says itself is all */
+    :host([density="compact"]:not([wide])) .text:has(.value) > .second .words { display: none; }
+    /* nor, with the button for a menu in it, for its name: the value is where another tile has its state then, with its unit if that fits */
+    @container (width < ${VALUE_BESIDE_MIN_PX}px) {
+      ${IN_ROW} .text:has(> .value) { grid-template-columns: minmax(0, max-content) minmax(var(--_mark, 0px), 1fr); column-gap: 0; }
+      ${IN_ROW} .text:has(> .state > mh-icon) { --_mark: calc(var(--space-4) + var(--icon-xs)); }
+      ${IN_ROW} .text:has(> .second) { --_mark: calc(var(--space-4) + var(--space-16) + var(--box-state-icon)); }
+      ${IN_ROW} .text:has(> .value) > .name { grid-area: 1 / 1 / auto / -1; }
+      ${IN_ROW} .text > .value {
+        --_size: var(--type-label-l-size); --_line: calc(var(--type-body-s-size) * var(--type-body-s-line));
+        grid-area: 2 / 1; line-height: var(--_line); max-height: var(--_line); overflow: hidden; white-space: normal;
+      }
+      ${IN_ROW} .text > .value > .unit { display: inline-block; font-size: var(--type-label-s-size); }
+      ${IN_ROW} .text:has(> .value) > :is(.state, .second) { grid-area: 2 / 2; margin-left: var(--space-4); }
+    }
+    /* and there an empty battery, or a limit that is passed, has the place of the icon, without words */
+    @container (width < ${TILE_ROW_NARROW_PX}px) {
+      ${IN_ROW} .text:has(> .value) > .state > :not(mh-icon) { display: none; }
+      ${IN_ROW} .head:has(> .text > .value):has(> .text > .state > mh-icon, > .text > .second) > .icon { display: none; }
+    }
   `];
 
   /** The last 24 hours, once read. */
@@ -118,7 +142,7 @@ export class MhSensorTile extends DeviceTileElement<SensorSpec> {
     if (!this.trend || !this.wantsTrend()) return nothing;
     const cap = this.ctx.store.getDevice(this.spec.deviceId)?.capabilities[this.spec.capabilityId];
     if (!cap) return nothing;
-    return html`<mh-chart exportparts=${CHART_PARTS} class="trend" variant="tile" .series=${this.trend} .kind=${{ baseId: cap.baseId, units: cap.units }} .t=${this.ctx.t}
+    return html`<mh-chart exportparts=${this.handed(CHART_PARTS)} class="trend" variant="tile" .series=${this.trend} .kind=${{ baseId: cap.baseId, units: cap.units }} .t=${this.ctx.t}
       period="last24Hours" .now=${Date.now()} .nowValue=${this.live()} .format=${this.formatter()} .readable=${false} .times=${false}></mh-chart>`;
   }
 
@@ -133,21 +157,11 @@ export class MhSensorTile extends DeviceTileElement<SensorSpec> {
   }
 
   protected override renderHead() {
-    const { view } = this;
-    const part = tileStatePart(view.state);
-    return html`<div class="head">
-      <span class="icon" part=${`tile-icon ${part}`}><mh-icon name=${view.icon} ?filled=${view.state === 'danger' || view.state === 'warn'}></mh-icon></span>
-      <span class="text">${valueTemplate(view.value)}<span class="name" part=${`tile-name ${part}`}>${view.name}</span>${this.renderState()}</span>
+    const { view, state } = this;
+    return html`<div class="head" part=${this.inner('tile-head')}>
+      <span class="icon" part=${this.named('tile-icon')}>${this.renderIcon(state === 'danger' || state === 'warn')}</span>
+      <span class="text" part=${this.inner('tile-text')}>${valueTemplate(this.shownValue, this.named('tile-value', false))}<span class="name" part=${this.named('tile-name')}>${view.name}</span>${this.renderState()}</span>
     </div>`;
-  }
-
-  protected override renderState() {
-    const { view } = this;
-    if (this.concealed) return this.renderConcealed();
-    if (view.limit) return this.renderLimit(view.limit);
-    const text = view.stateText || view.subText;
-    if (!text && !view.warn) return nothing;
-    return html`<span class="state" part=${`tile-state ${tileStatePart(view.state)}`}>${view.warn ? html`<mh-icon class="warn" name="battery_alert" filled></mh-icon>` : nothing}<span>${text}</span></span>`;
   }
 }
 

@@ -36,13 +36,32 @@ const SWALLOW_MS = 100;
 /** When the page scrolled last; one listener for every tile. */
 let scrolledAt = Number.NEGATIVE_INFINITY;
 let watching = 0;
-const onScroll = (): void => { scrolledAt = Date.now(); };
+/** The app put the page back at its top, and the browser has not told that yet; it may have nothing to tell. */
+let puttingBack = false;
+const onScroll = (event: Event): void => {
+  const own = puttingBack && event.target === document;
+  if (own) puttingBack = false;
+  // anywhere else by now: somebody scrolled meanwhile
+  if (own && window.scrollY === 0) return;
+  scrolledAt = Date.now();
+};
 
 /** Below zero: the clock was set back. */
 export const scrolledJustNow = (): boolean => {
   const age = Date.now() - scrolledAt;
   return age >= 0 && age < SCROLL_QUIET_MS;
 };
+
+/**
+ * Puts the page back at its top, for another dashboard. Nothing runs on then, so a finger that comes down after it stops nothing.
+ * Where it stands there already the browser can still have to tell so: the next screen is empty at first, which made the page
+ * shorter. It tells that at its next drawing, by when there are tiles that hear of it. If it tells nothing, whoever scrolls next
+ * is anywhere but at the top.
+ */
+export function toTopOfPage(): void {
+  puttingBack = true;
+  window.scrollTo(0, 0);
+}
 
 /** Keeps `scrolledJustNow` up to date until what it returns is called. */
 export function watchScroll(): () => void {
@@ -53,6 +72,9 @@ export function watchScroll(): () => void {
     if (watching === 0) window.removeEventListener('scroll', onScroll, { capture: true });
   };
 }
+
+/** For what scrolls inside a window: the browser tells of that to nobody outside it, and a finger stops it all the same. */
+export const noteScroll = (): void => { scrolledAt = Date.now(); };
 
 /**
  * Holding something still and then, without lifting the finger, moving it up and down (or sideways). The page does not scroll

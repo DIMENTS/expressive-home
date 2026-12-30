@@ -60,9 +60,9 @@ function setup(options: { read?: () => Promise<unknown>; people?: boolean } = {}
 test('the door knows the question, and says it can answer it only where it can', async () => {
   expect([DOOR_CALLS.includes('people'), DOOR_CAN.includes('people')]).toEqual([true, true]);
   const s = setup();
-  expect(await s.door.handle({ call: 'session', token: await s.pair() })).toMatchObject({ can: ['people'] });
+  expect(await s.door.handle({ call: 'session', token: await s.pair() })).toMatchObject({ can: ['people', 'panel-full', 'pages'] });
   const bare = setup({ people: false });
-  expect(await bare.door.handle({ call: 'session', token: await bare.pair() })).toMatchObject({ can: [] });
+  expect(await bare.door.handle({ call: 'session', token: await bare.pair() })).toMatchObject({ can: ['panel-full', 'pages'] });
 });
 
 test('nothing without a pairing from outside, and nothing is read', async () => {

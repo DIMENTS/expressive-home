@@ -1,5 +1,10 @@
 import type { SchemeName } from './engine';
+import { LETTER_STACKS } from './letters';
 import { RUSTIG_KNOBS, type Knobs } from './look';
+import type { Motion, Picks } from './picks';
+import { rustigExpressive } from './rustig-expressive';
+import { shapeText } from './shapes';
+import { knowsLinear, springCurve } from './spring';
 
 /** The shape scale per roundness; `round` is Rustig's own. */
 const SHAPES: Record<Knobs['roundness'], Record<string, string>> = {
@@ -7,12 +12,6 @@ const SHAPES: Record<Knobs['roundness'], Record<string, string>> = {
   'slight': { 'shape-xs': '2px', 'shape-sm': '4px', 'shape-md': '8px', 'shape-lg': '10px', 'shape-xl': '12px', 'shape-2xl': '16px', 'shape-full': '999px' },
   'round': { 'shape-xs': '4px', 'shape-sm': '8px', 'shape-md': '12px', 'shape-lg': '16px', 'shape-xl': '20px', 'shape-2xl': '28px', 'shape-full': '999px' },
   'very-round': { 'shape-xs': '6px', 'shape-sm': '12px', 'shape-md': '16px', 'shape-lg': '24px', 'shape-xl': '28px', 'shape-2xl': '36px', 'shape-full': '999px' },
-};
-
-const LETTERS: Record<Knobs['letter'], string> = {
-  sans: '"Google Sans Flex Variable", "Google Sans Flex", system-ui, "Segoe UI", sans-serif',
-  system: 'system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
-  serif: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
 };
 
 export const SCHEMES: Record<Knobs['strength'], SchemeName> = { grey: 'monochrome', soft: 'neutral', normal: 'tonalSpot', vivid: 'vibrant' };
@@ -41,7 +40,7 @@ const GRADIENT = 'linear-gradient(160deg, var(--c-primary-container), var(--c-te
 export function knobSystem(knobs: Knobs): Record<string, string> {
   const values: Record<string, string> = {};
   if (knobs.roundness !== RUSTIG_KNOBS.roundness) Object.assign(values, SHAPES[knobs.roundness]);
-  if (knobs.letter !== RUSTIG_KNOBS.letter) values['font-family'] = LETTERS[knobs.letter];
+  if (knobs.letter !== RUSTIG_KNOBS.letter) values['font-family'] = LETTER_STACKS[knobs.letter];
   if (knobs.weight !== RUSTIG_KNOBS.weight) {
     values['weight-strong'] = String(knobs.weight);
     values['weight-medium'] = String(knobs.weight - 100);
@@ -57,4 +56,30 @@ export function knobComponents(knobs: Knobs): Record<string, string> {
   if (knobs.surfaces === 'outlined') Object.assign(values, OUTLINED);
   if (knobs.background === 'gradient') values['page-bg'] = GRADIENT;
   return values;
+}
+
+/** What moves calmly goes to its end and not past it. */
+const CALM = { ms: 350, curve: 'cubic-bezier(.34,.8,.34,1)' };
+
+/** A movement as it is written. Without any, what goes on and on keeps its own, so its curve stays too. */
+function motionSystem(motion: Motion): Record<string, string> {
+  if (motion === 'none') return { 'motion-spatial': '0ms', 'motion-effects': '0ms', 'duration-spatial': '0ms' };
+  const spring = motion === 'calm' ? null : springCurve(motion.bounce, motion.damping);
+  const { ms, curve } = spring ? { ms: spring.ms, curve: knowsLinear() ? spring.curve : spring.plain } : CALM;
+  return { 'motion-spatial': `${ms}ms ${curve}`, 'motion-effects': rustigExpressive.system['motion-effects']!, 'easing-spatial': curve, 'duration-spatial': `${ms}ms` };
+}
+
+/**
+ * What the choices of a theme change in layer 2: letters, the shapes of an icon, and movement. A set of icons, a file of the
+ * house and the shape of a tile are drawn, and have no value here.
+ */
+export function pickSystem({ letter, display, iconShape: { off, on }, motion }: Picks): Record<string, string> {
+  return {
+    ...(letter && { 'font-family': LETTER_STACKS[letter] }),
+    ...(display && { 'font-display': LETTER_STACKS[display] }),
+    ...(off && 'shape' in off && { 'shape-icon-off': shapeText(off.shape) }),
+    // one that somebody chose stays the same where less motion is asked for
+    ...(on && 'shape' in on && { 'shape-icon-on': shapeText(on.shape), 'shape-icon-still': shapeText(on.shape) }),
+    ...(motion && motionSystem(motion)),
+  };
 }

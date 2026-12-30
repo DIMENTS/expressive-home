@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { CONTROL_PORT } from '../playwright.homey.config';
+import type { LayoutEdit } from '../src/layout/edit';
+import type { HubLayout } from '../src/layout/types';
+import type { Store } from '../src/state/store';
+import { SHARED_FORMAT } from '../src/sync/protocol';
+import { asOlderPage } from '../tests/helpers/older-page';
+import { addTexts } from './fits';
+import { addPhotos, addressOf } from './pictures';
 
 // The app on the hub from start to finish: pairing, controlling, live, the shared dashboards and the rights.
 
@@ -37,6 +44,14 @@ async function pair(page: Page, role: 'use' | 'edit', name: string): Promise<voi
 /** Without the rooms, which stand after them. */
 const boards = (page: Page) => page.locator('mh-rail .boards button').allTextContents().then((names) => names.map((name) => name.trim()).filter((name) => name !== 'Kamers'));
 const lampOf = (page: Page) => page.locator('mh-light-tile').first().locator('[role="button"]');
+
+async function closeAll(page: Page): Promise<void> {
+  const open = page.locator('mh-sheet[open]');
+  for (let left = await open.count(); left > 0; left -= 1) {
+    await page.keyboard.press('Escape');
+    await expect(open).toHaveCount(left - 1);
+  }
+}
 
 test.beforeEach(async () => {
   await hand('refuse', { on: false });
@@ -263,6 +278,304 @@ test('the dashboards are the same on every device, at once', async ({ browser })
   await expect.poll(() => boards(laptop.page)).toEqual(['Overzicht', 'Buiten']);
   await laptop.context.close();
   await tablet.context.close();
+});
+
+/** What a page of 1.8.1 knows, and what it leaves out when it saves: the texts with values. */
+const KNEW_1_8_1 = [
+  'widget', 'widget:weather', 'widget:energy', 'widget:calendar', 'widget:mood', 'widget:logic', 'widget:care', 'widget:people', 'widget:timeline', 'widget:chart',
+  'house:mower', 'house:fridge', 'house:cooking', 'house:humidity', 'house:camera', 'phone-size', 'smart', 'free-layout',
+];
+const LEFT_OUT = ['greeting', 'title', 'counter', 'nameText', 'lineText', 'values', 'themeSlots', 'houseSlots'];
+
+test('texts with values stay when a page of 1.8.1 that is still open somewhere saves the dashboards', async ({ browser }) => {
+  const laptop = await device(browser);
+  const old = await device(browser);
+  await pair(laptop.page, 'edit', 'Laptop');
+  await pair(old.page, 'edit', 'Tablet');
+  let said = '';
+  await old.page.route('**/api/layouts', async (route) => {
+    if (route.request().method() !== 'PUT') { await route.continue(); return; }
+    const body = JSON.parse(route.request().postData()!) as Record<string, unknown>;
+    said = JSON.stringify({ ...body, knows: KNEW_1_8_1 }, function (this: Record<string, unknown>, key, value: unknown) {
+      // the title of a note is among its settings, which every page knows
+      return LEFT_OUT.includes(key) && !(key === 'title' && 'text' in this) ? undefined : value;
+    });
+    await route.continue({ postData: said });
+  });
+  const texts = async (page: Page) => {
+    await expect(page.locator('mh-dashboard mh-header h1')).toHaveText(/^Goede\S+\. Het is \d?\d:\d\d op .*, buiten [\d,−]+°, de accu staat op \d+%/);
+    await expect(page.locator('mh-dashboard mh-section h2 .title', { hasText: /^Licht: \d van \d aan$/ })).toBeVisible();
+    await expect(page.locator('mh-dashboard mh-section h2 .title', { hasText: /^Buiten [\d,−]+ °C, en het/ })).toBeVisible();
+    await expect(page.locator('mh-dashboard mh-hero h2 .title')).toHaveText(/^De accu van het hele huis om \d?\d:\d\d: \d+%$/);
+    await expect(page.locator('mh-dashboard mh-hero .line')).toHaveText(/^Buiten [\d,−]+ °C, en over is op dit moment/);
+    await expect(page.locator('mh-dashboard mh-widget-tile .text')).toContainText('De accu is op');
+  };
+  await addTexts(laptop.page, ['Sensor 5', 'Accu 1']);
+  await texts(old.page);
+
+  // the old page changes something of its own
+  await old.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  await old.page.locator('mh-light-tile').first().getByRole('button', { name: /menu openen$/ }).click();
+  await old.page.getByRole('menuitem', { name: 'Tegel instellen…' }).click();
+  await old.page.locator('mh-tile-panel').getByRole('textbox', { name: 'Naam op de tegel' }).fill('Buitenkeuken');
+  await expect(laptop.page.locator('mh-light-tile').first()).toContainText('Buitenkeuken');
+  // it really said nothing of them
+  expect(said).toContain('Buitenkeuken');
+  expect(said).not.toMatch(/\{(?:greeting|buiten|accu|value|line|on|net)\b/);
+  await texts(laptop.page);
+  // and they are kept on the hub, not only on this page
+  await laptop.page.reload();
+  await expect(laptop.page.locator('mh-light-tile').first()).toContainText('Buitenkeuken');
+  await texts(laptop.page);
+  expect([laptop.problems, await laptop.violations(), await old.violations()]).toEqual([[], [], []]);
+  await laptop.context.close();
+  await old.context.close();
+});
+
+/** What it leaves out as well: every photo and album. */
+const PHOTOS_LEFT_OUT = [...LEFT_OUT, 'backdrop', 'roomPhotos', 'albums', 'photo'];
+
+interface App extends HTMLElement { controller: { edit(edit: LayoutEdit): boolean }; state: { layout: HubLayout }; store: Store }
+
+test('every photo and album stays when a page of 1.8.1 that is still open somewhere saves the dashboards', async ({ browser }) => {
+  const laptop = await device(browser);
+  const old = await device(browser);
+  await pair(laptop.page, 'edit', 'Laptop');
+  await pair(old.page, 'edit', 'Tablet');
+  let said = '';
+  await old.page.route('**/api/layouts', async (route) => {
+    if (route.request().method() !== 'PUT') { await route.continue(); return; }
+    const body = JSON.parse(route.request().postData()!) as Record<string, unknown>;
+    said = JSON.stringify({ ...body, knows: KNEW_1_8_1 }, (key, value: unknown) => (PHOTOS_LEFT_OUT.includes(key) ? undefined : value));
+    await route.continue({ postData: said });
+  });
+  await addPhotos(laptop.page, { avondmeer: { width: 1200, height: 800 }, strand: { width: 600, height: 900, colours: ['#9cc9ee', '#fffdf6'] } });
+
+  // one in every place there is
+  const chosen = await laptop.page.evaluate(() => {
+    const app = document.querySelector<App>('mh-app')!;
+    // the overview arranges itself until somebody changes something
+    app.controller.edit({ type: 'set-section', dashboardId: 'overview', sectionId: 'type:lights', name: 'Lampen', icon: null });
+    const section = app.state.layout.dashboards[0]!.sections!.find(({ id }) => id === 'type:lights')!;
+    const photo = (name: string) => ({ file: `asset:${name}` as const, focus: [30, 60] as [number, number], phone: true });
+    const roomId = Object.values(app.store.getSnapshot()!.zones)[0]!.id;
+    const edits: LayoutEdit[] = [
+      { type: 'set-backdrop', dashboardId: 'overview', backdrop: photo('avondmeer'), all: photo('strand') },
+      { type: 'set-section-backdrop', dashboardId: 'overview', sectionId: section.id, backdrop: photo('strand') },
+      { type: 'set-tile', dashboardId: 'overview', tileId: section.tiles[0]!.id, patch: { photo: 'asset:avondmeer' } },
+      { type: 'set-room-photo', roomId, photo: { file: 'asset:strand', focus: [50, 50] } },
+      { type: 'set-album', album: { id: 'a-zomer', name: 'Zomer', photos: ['asset:strand', 'asset:avondmeer'] } },
+    ];
+    return [edits.map((edit) => app.controller.edit(edit)), section.id, section.tiles[0]!.id, roomId] as const;
+  });
+  expect(chosen[0]).toEqual([true, true, true, true, true]);
+  const photos = (page: Page) => page.evaluate(([section, tile, room]) => {
+    const { dashboards, backdrop, roomPhotos, albums } = document.querySelector<App>('mh-app')!.state.layout;
+    const own = dashboards[0]!.sections?.find(({ id }) => id === section);
+    return { board: dashboards[0]!.backdrop, house: backdrop, section: own?.backdrop, tile: own?.tiles.find(({ id }) => id === tile)?.photo, room: roomPhotos?.[room], albums };
+  }, [chosen[1], chosen[2], chosen[3]] as const);
+  const behind = (page: Page) => page.locator('mh-dashboard mh-backdrop mh-photo img.shown').first();
+  const all = await photos(laptop.page);
+  expect(Object.values(all).filter((one) => one === undefined)).toEqual([]);
+  expect(all.albums).toEqual([{ id: 'a-zomer', name: 'Zomer', photos: ['asset:strand', 'asset:avondmeer'] }]);
+  await expect.poll(() => photos(old.page)).toEqual(all);
+
+  // the old page changes something of its own
+  await old.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  await old.page.locator('mh-light-tile').first().getByRole('button', { name: /menu openen$/ }).click();
+  await old.page.getByRole('menuitem', { name: 'Tegel instellen…' }).click();
+  await old.page.locator('mh-tile-panel').getByRole('textbox', { name: 'Naam op de tegel' }).fill('Buitenkeuken');
+  await expect(laptop.page.locator('mh-light-tile').first()).toContainText('Buitenkeuken');
+  // it really said nothing of them
+  expect(said).toContain('Buitenkeuken');
+  expect(said).not.toContain('asset:');
+  // and they are kept on the hub, that serves each itself, not only on this page
+  await laptop.page.reload();
+  await expect(laptop.page.locator('mh-light-tile').first()).toContainText('Buitenkeuken');
+  expect(await photos(laptop.page)).toEqual(all);
+  await expect(behind(laptop.page)).toHaveAttribute('src', /^\/api\/file\/[\w-]+$/);
+  expect(await behind(laptop.page).getAttribute('src')).toBe(await addressOf(laptop.page, 'avondmeer'));
+  expect([laptop.problems, old.problems, await laptop.violations(), await old.violations()]).toEqual([[], [], [], []]);
+  await laptop.context.close();
+  await old.context.close();
+});
+
+/** What it leaves out as well: the template of a tile. */
+const TEMPLATES_LEFT_OUT = [...PHOTOS_LEFT_OUT, 'template'];
+
+test('a template is the same on every device; one from outside waits for a yes at home, a page of 1.8.1 takes none away, and going back to Rustig stops them all', async ({ browser }) => {
+  const laptop = await device(browser);
+  const tablet = await device(browser);
+  await pair(laptop.page, 'edit', 'Laptop');
+  await pair(tablet.page, 'edit', 'Tablet');
+  let said = '';
+  await tablet.page.route('**/api/layouts', async (route) => {
+    if (route.request().method() !== 'PUT') { await route.continue(); return; }
+    const body = JSON.parse(route.request().postData()!) as Record<string, unknown>;
+    said = JSON.stringify({ ...body, knows: KNEW_1_8_1 }, (key, value: unknown) => (TEMPLATES_LEFT_OUT.includes(key) ? undefined : value));
+    await route.continue({ postData: said });
+  });
+  const words = (page: Page, at = 0) => page.locator('mh-light-tile').nth(at).locator('mh-template-face .text');
+  const openTemplates = async (page: Page) => {
+    await page.locator('mh-rail').getByRole('button', { name: 'Thema' }).click();
+    await page.locator('mh-theme-panel .templates-open').click();
+    return page.locator('mh-templates');
+  };
+
+  await test.step('made at home, and chosen on a tile: the other screen shows it by itself', async () => {
+    const list = await openTemplates(laptop.page);
+    await list.getByRole('button', { name: 'Leeg sjabloon' }).click();
+    const editor = laptop.page.locator('mh-template-editor');
+    await editor.getByRole('tab', { name: 'Tekst' }).click();
+    const area = editor.locator('textarea');
+    await area.fill('<template name="Proef" for="light"><face size="small wide"><text>van het huis</text></face></template>');
+    await editor.getByRole('button', { name: 'Bewaren' }).click();
+    await expect(editor.getByText('Proef is bewaard.')).toBeVisible();
+    await closeAll(laptop.page);
+    await laptop.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+    await laptop.page.locator('mh-light-tile').first().getByRole('button', { name: /menu openen$/ }).click();
+    await laptop.page.getByRole('menuitem', { name: 'Tegel instellen…' }).click();
+    const panel = laptop.page.locator('mh-tile-panel');
+    await panel.locator('mh-tile-look').getByRole('button', { name: /Uiterlijk/ }).click();
+    await panel.getByRole('radio', { name: /Proef/ }).click();
+    for (const { page } of [laptop, tablet]) await expect(words(page)).toHaveText('van het huis');
+    await closeAll(laptop.page);
+    await laptop.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  });
+
+  await test.step('a page of 1.8.1 that changes the tile beside it leaves the choice', async () => {
+    await tablet.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+    await tablet.page.locator('mh-light-tile').nth(1).getByRole('button', { name: /menu openen$/ }).click();
+    await tablet.page.getByRole('menuitem', { name: 'Tegel instellen…' }).click();
+    await tablet.page.locator('mh-tile-panel').getByRole('textbox', { name: 'Naam op de tegel' }).fill('Buitenkeuken');
+    await expect(laptop.page.locator('mh-light-tile').nth(1)).toContainText('Buitenkeuken');
+    expect(said).toContain('Buitenkeuken');
+    expect(said).not.toContain('"template"');
+    await closeAll(tablet.page);
+    await laptop.page.reload();
+    await expect(laptop.page.locator('mh-light-tile').nth(1)).toContainText('Buitenkeuken');
+    for (const { page } of [laptop, tablet]) await expect(words(page)).toHaveText('van het huis');
+  });
+
+  await test.step('changed through the door it waits, and every screen shows the plain tile until somebody at home says yes', async () => {
+    const door = (body: object) => hand<{ token: string; error?: string; items: { id: string; text: string }[] }>('door', { format: SHARED_FORMAT, ...body });
+    const { code } = await hand<{ code: string }>('awaycode', { role: 'edit' });
+    const { token } = await door({ call: 'pair', code, name: 'Telefoon' });
+    const [entry] = (await door({ call: 'templates', token })).items;
+    const done = await door({ call: 'templates-ops', token, ops: [{ save: { id: entry!.id, text: entry!.text.replace('van het huis', 'van onderweg') } }] });
+    expect(done.error).toBeUndefined();
+    for (const { page } of [laptop, tablet]) {
+      await expect(page.locator('mh-light-tile').first()).not.toHaveAttribute('templated', '');
+      await expect(page.locator('mh-light-tile').first()).toBeVisible();
+    }
+    // a yes is only said at home
+    expect((await door({ call: 'templates-ops', token, ops: [{ consent: { id: entry!.id, rev: 99 } }] })).error).toBe('at-home');
+    const list = await openTemplates(laptop.page);
+    await expect(list.getByText('1 sjabloon wacht op je ja')).toBeVisible();
+    await list.locator('li.item .row-main').click();
+    await expect(list.locator('mh-template-review')).toContainText('van onderweg');
+    await list.getByRole('button', { name: 'Ja, gebruiken' }).click();
+    for (const { page } of [laptop, tablet]) await expect(words(page)).toHaveText('van onderweg');
+  });
+
+  await test.step('every device back to Rustig: they all stand still, until they are put on again', async () => {
+    await hand('looks-reset');
+    for (const { page } of [laptop, tablet]) await expect(page.locator('mh-light-tile').first()).not.toHaveAttribute('templated', '');
+    const list = laptop.page.locator('mh-templates');
+    await expect(list.getByText('Alle sjablonen staan stil', { exact: false })).toBeVisible();
+    await list.getByRole('button', { name: 'Weer aanzetten' }).click();
+    for (const { page } of [laptop, tablet]) await expect(words(page)).toHaveText('van onderweg');
+  });
+  // kept on the hub, not only on a page
+  await tablet.page.reload();
+  await expect(words(tablet.page)).toHaveText('van onderweg');
+  expect([laptop.problems, tablet.problems, await laptop.violations(), await tablet.violations()]).toEqual([[], [], [], []]);
+  await laptop.context.close();
+  await tablet.context.close();
+});
+
+test('a widget made in the workbench goes into the house as made there, on every device; over a whole screen it stays so when a page of 1.8.1 saves the dashboards, and one that draws tiles does so on all of them', async ({ browser }) => {
+  const laptop = await device(browser);
+  await pair(laptop.page, 'edit', 'Laptop');
+  await laptop.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  await laptop.page.getByRole('button', { name: 'Tegel toevoegen' }).first().click();
+  await laptop.page.locator('mh-add-panel').getByRole('radio', { name: 'Widgets' }).click();
+  await laptop.page.locator('mh-add-panel').getByRole('button', { name: 'Nieuwe widget maken' }).click();
+  const bench = laptop.page.locator('mh-workbench');
+  await bench.locator('.starters button').filter({ hasText: 'Heel dashboard' }).click();
+  await expect(bench.locator('.log li').filter({ hasText: /klaar na/ })).toHaveCount(1);
+  await bench.getByRole('button', { name: 'Installeren in dit huis' }).click();
+  await expect(laptop.page.locator('mh-snackbar')).toContainText('staat bij de eigen widgets');
+  const kept = JSON.stringify(await hand('setting', { key: 'sharedWidgets' }));
+  expect(kept).toContain('"mijn-widget"');
+  expect(kept).toContain('"house"');
+
+  const old = await device(browser);
+  await pair(old.page, 'edit', 'Tablet');
+  let said = '';
+  await old.page.route('**/api/layouts', async (route) => {
+    if (route.request().method() !== 'PUT') { await route.continue(); return; }
+    const body = JSON.parse(route.request().postData()!) as { layouts: Record<string, HubLayout> };
+    said = JSON.stringify({ ...body, layouts: Object.fromEntries(Object.entries(body.layouts).map(([homey, layout]) => [homey, asOlderPage(layout)])), knows: KNEW_1_8_1 });
+    await route.continue({ postData: said });
+  });
+  await old.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  await old.page.getByRole('button', { name: 'Tegel toevoegen' }).first().click();
+  await old.page.locator('mh-add-panel').getByRole('radio', { name: 'Widgets' }).click();
+  await expect(old.page.locator('mh-own-widgets [data-own="mijn-widget"]')).toContainText('Gemaakt in dit huis');
+
+  // a dashboard with it over the whole screen
+  const edit = (page: Page, change: LayoutEdit) => page.evaluate((change) => document.querySelector<App>('mh-app')!.controller.edit(change), change);
+  const spec = { kind: 'widget' as const, id: 'w-whole', size: 'wide' as const, cols: 4 as const, rows: 3 as const, widget: 'own:mijn-widget', settings: {} };
+  expect(await edit(laptop.page, { type: 'add-dashboard', dashboard: { id: 'd-whole', name: 'Paneel', icon: null, arrangement: { kind: 'panel', full: true, corner: 'tl' }, sections: [] } })).toBe(true);
+  expect(await edit(laptop.page, { type: 'set-panel-tile', dashboardId: 'd-whole', tile: { id: 'w-whole', spec, size: 'wide', label: null, icon: null, source: 'device' } })).toBe(true);
+  const arranged = (page: Page) => page.evaluate(() => document.querySelector<App>('mh-app')!.state.layout.dashboards.find(({ id }) => id === 'd-whole'));
+  await expect.poll(() => arranged(old.page)).toMatchObject({ name: 'Paneel', arrangement: { full: true, corner: 'tl' }, sections: [{ tiles: [{ id: 'w-whole' }] }] });
+
+  // the old page gives that very dashboard another name, and says nothing of how it is shown
+  expect(await edit(old.page, { type: 'set-dashboard', dashboardId: 'd-whole', name: 'Hal', icon: null })).toBe(true);
+  await expect.poll(() => arranged(laptop.page)).toMatchObject({ name: 'Hal', arrangement: { kind: 'panel', full: true, corner: 'tl' } });
+  expect(said).toContain('"Hal"');
+  expect(said).not.toMatch(/"(?:full|corner)":/);
+  await laptop.page.reload();
+  await laptop.page.locator('mh-rail').getByRole('button', { name: 'Hal' }).click();
+  await expect(laptop.page.locator('mh-dashboard mh-corner-button')).toHaveCount(1);
+  await expect(laptop.page.locator('mh-rail')).toHaveCount(0);
+  await expect(laptop.page.frameLocator('mh-dashboard mh-own-widget iframe').locator('.time')).toHaveText(/^\d\d:\d\d$/);
+
+  // one that draws the lamps, taken in and chosen on the laptop: the other page has it by itself, and so has the hub
+  const lamps = {
+    format: 'expressive-home-widget', version: 2, id: 'lamp-words', name: 'Lampwoord', widgetVersion: '1.0.0', permissions: [], draws: { kinds: ['light'] }, sizes: { cols: [1, 4], rows: [1, 3] }, settings: [], html: '<b></b>', css: '',
+    js: "function onHomeyReady(Homey) { const show = () => { const tile = Homey.tile.get(); if (tile) document.querySelector('b').textContent = 'getekend: ' + tile.name; }; Homey.on('tile', show); show(); Homey.ready(); }",
+  };
+  const lampIn = (page: Page) => page.locator('mh-dashboard mh-light-tile').first();
+  await laptop.page.goto('/');
+  await expect(lampIn(laptop.page)).toBeVisible();
+  await closeAll(old.page);
+  await expect(lampIn(old.page)).toBeVisible();
+  await expect(old.page.locator('mh-tile-widget')).toHaveCount(0);
+  await laptop.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  await laptop.page.getByRole('button', { name: 'Tegel toevoegen' }).first().click();
+  const add = laptop.page.locator('mh-add-panel');
+  await add.getByRole('radio', { name: 'Widgets' }).click();
+  await add.getByRole('button', { name: 'Widget toevoegen' }).click();
+  await add.locator('mh-own-widgets textarea').fill(JSON.stringify(lamps));
+  await add.getByRole('button', { name: 'Toevoegen', exact: true }).click();
+  await add.locator('mh-own-widgets').getByRole('button', { name: /^Kiezen in Thema/ }).click();
+  await laptop.page.locator('mh-theme-panel mh-template-kinds [data-kind="light"]').getByRole('radio', { name: /Lampwoord/ }).click();
+  await closeAll(laptop.page);
+  await laptop.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  await old.page.locator('mh-rail').getByRole('button', { name: 'Bewerken' }).click();
+  for (const { page } of [laptop, old]) {
+    // only what is in sight has a frame, and each of these pages stands where it was arranged last
+    await lampIn(page).scrollIntoViewIfNeeded();
+    await expect(lampIn(page).locator('.tile.by-widget')).toHaveCount(1);
+    await expect(lampIn(page).frameLocator('mh-tile-widget iframe').locator('b')).toHaveText(/^getekend: ./);
+  }
+  expect(JSON.stringify(await hand('setting', { key: 'sharedWidgets' }))).toMatch(/faces.{0,8}:\{.{0,2}light.{0,8}lamp-words/);
+  expect([laptop.problems, old.problems, await laptop.violations(), await old.violations()]).toEqual([[], [], [], []]);
+  await laptop.context.close();
+  await old.context.close();
 });
 
 test('per room and the rooms are chosen for every device, and kept', async ({ browser }) => {
@@ -742,6 +1055,83 @@ test('a wall tablet with another version of the app on the hub loads it when nob
   await other.context.close();
 });
 
+/** Marks the page, so that it can be told from one that was loaded anew. */
+const mark = (page: Page) => page.evaluate(() => { (window as unknown as { old: boolean }).old = true; });
+const marked = (page: Page) => page.evaluate(() => (window as unknown as { old?: boolean }).old === true).catch(() => null);
+const update = async (): Promise<void> => { await hand('stop'); await hand('rebuild'); await hand('start'); };
+const railButton = (page: Page, name: string) => page.locator('mh-rail').getByRole('button', { name, exact: true });
+const openSheet = (page: Page, window: string) => page.locator(`${window} mh-sheet[open]`);
+
+test('a page that had stood still opens every window after an update of the app, without being loaded anew', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const d = await device(browser);
+  await pair(d.page, 'edit', 'Laptop');
+  await mark(d.page);
+  await expect.poll(() => d.page.evaluate(() => {
+    const names = document.querySelector('meta[name="window-scripts"]')!.getAttribute('content')!.split(' ');
+    const there = performance.getEntriesByType('resource').map(({ name }) => name);
+    return names.filter((name) => !there.some((url) => url.endsWith(name.slice(1)))).length;
+  }), { timeout: 90_000 }).toBe(0);
+  await update();
+  await expect(d.page.getByText('Er is een nieuwe versie')).toBeVisible({ timeout: 30_000 });
+  for (const [name, window] of [['Instellingen', 'mh-settings-panel'], ['Thema', 'mh-theme-panel']] as const) {
+    await railButton(d.page, name).click();
+    await expect(openSheet(d.page, window)).toBeVisible();
+    await d.page.keyboard.press('Escape');
+    await expect(openSheet(d.page, window)).toHaveCount(0);
+  }
+  expect(await marked(d.page)).toBe(true);
+  await d.context.close();
+});
+
+test('after an update a window that did not come yet brings the new version by itself, and opens there', async ({ browser }) => {
+  const d = await device(browser);
+  await pair(d.page, 'edit', 'Laptop');
+  await mark(d.page);
+  await update();
+  await expect(d.page.getByText('Lokaal verbonden')).toBeVisible({ timeout: 30_000 });
+  await railButton(d.page, 'Instellingen').click();
+  await expect.poll(() => marked(d.page), { timeout: 30_000 }).toBe(false);
+  await expect(openSheet(d.page, 'mh-settings-panel')).toBeVisible();
+  await d.page.keyboard.press('Escape');
+  await expect(openSheet(d.page, 'mh-settings-panel')).toHaveCount(0);
+  await d.context.close();
+});
+
+test('while somebody arranges the dashboard the new version waits: it is told, and a button brings it', async ({ browser }) => {
+  const d = await device(browser);
+  await pair(d.page, 'edit', 'Laptop');
+  await mark(d.page);
+  await railButton(d.page, 'Bewerken').click();
+  await update();
+  await expect(d.page.getByText('Lokaal verbonden')).toBeVisible({ timeout: 30_000 });
+  await railButton(d.page, 'Nieuw').click();
+  const notice = d.page.locator('mh-snackbar[open]');
+  await expect(notice).toContainText('Er is een nieuwe versie van het dashboard.');
+  expect(await marked(d.page)).toBe(true);
+  await notice.getByRole('button', { name: 'Vernieuwen' }).click();
+  await expect.poll(() => marked(d.page), { timeout: 30_000 }).toBe(false);
+  await expect(d.page.getByText('Lokaal verbonden')).toBeVisible();
+  await d.context.close();
+});
+
+test('a script the hub cannot give for a while is told, and the next tap has it', async ({ browser }) => {
+  const d = await device(browser);
+  await pair(d.page, 'edit', 'Laptop');
+  await mark(d.page);
+  await hand('script', { name: 'settings-panel', there: false });
+  try {
+    await railButton(d.page, 'Instellingen').click();
+    await expect(d.page.locator('mh-snackbar[open]')).toContainText('Dit venster kon niet worden geladen. Probeer het nog eens, of vernieuw de pagina.');
+  } finally {
+    await hand('script', { name: 'settings-panel', there: true });
+  }
+  await railButton(d.page, 'Instellingen').click();
+  await expect(openSheet(d.page, 'mh-settings-panel')).toBeVisible();
+  expect(await marked(d.page)).toBe(true);
+  await d.context.close();
+});
+
 test('themes: the laptop chooses for the house and the phone follows; flow cards and the rescue reach every device', async ({ browser }) => {
   const laptop = await device(browser);
   await pair(laptop.page, 'edit', 'Laptop');
@@ -837,7 +1227,7 @@ test('a theme taken in on one device is someone else\'s on every device: only a 
   await laptop.page.getByRole('button', { name: 'Bewaren als mijn thema' }).click();
   await laptop.page.getByRole('button', { name: /^Zeewind/ }).click();
   await expect(laptop.page.getByRole('link', { name: /^Insturen bij de galerij/ })).toBeVisible();
-  const code = (await laptop.page.locator('mh-theme-panel').evaluate((panel) => panel.shadowRoot!.querySelector('.code')!.textContent))!;
+  const code = (await laptop.page.locator('mh-share-panel .code').textContent())!;
   await tablet.page.getByRole('button', { name: 'Thema', exact: true }).click();
   await tablet.page.getByRole('button', { name: 'Thema van een ander' }).click();
   await tablet.page.getByRole('textbox', { name: 'Plak een deelcode' }).fill(code);

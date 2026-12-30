@@ -66,6 +66,29 @@ export function warnRoles(seed: string, mode: Mode, contrast: number): Record<st
   return Object.fromEntries(WARN_ROLES.map((role, index) => [`--c-${role}`, hexFromArgb(colours[index]!).toLowerCase()]));
 }
 
+/** On either side of the red of an alarm, the nearest hue whose light grounds are plainly not that red: a pink, and a peach. */
+const BESIDE_RED = { pink: 345, middle: 30, peach: 62 } as const;
+
+/** A base colour in the nearest hue that is clear of the red of an alarm; most of them are that already. */
+export function besideRed(seed: string): string {
+  const { hue, chroma, tone } = Hct.fromInt(argbFromHex(seed));
+  const { pink, middle, peach } = BESIDE_RED;
+  if (hue >= peach && hue <= pink) return seed;
+  return hexFromArgb(Hct.from(hue >= middle && hue < peach ? peach : pink, chroma, tone).toInt()).toLowerCase();
+}
+
+/** Whether a base colour is an orange or a yellow: between the red of an alarm and the amber of attention, or close to that amber. */
+export function isNearAmber(seed: string): boolean {
+  const { hue } = Hct.fromInt(argbFromHex(seed));
+  return hue >= BESIDE_RED.middle && hue < WARN_HUE.max + 10;
+}
+
+/** A base colour as light as the strong roles made of one are, in light or in dark. */
+export function asStrong(seed: string, mode: Mode): string {
+  const { hue, chroma } = Hct.fromInt(argbFromHex(seed));
+  return hexFromArgb(Hct.from(hue, chroma, mode === 'light' ? 40 : 80).toInt()).toLowerCase();
+}
+
 const withDashes = (values: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(values).map(([name, value]) => [`--${name}`, value]));
 
@@ -95,8 +118,9 @@ export function sectionTokens(definition: ThemeDefinition, seed: string, mode: M
   return { ...Object.fromEntries(roles), ...withDashes(definition.components) };
 }
 
-export function applyTokens(target: { style: { setProperty(name: string, value: string): void } }, tokens: Record<string, string>): void {
-  for (const [name, value] of Object.entries(tokens)) target.style.setProperty(name, value);
+/** Puts these tokens on an element. Most looks are put on once more with little changed: what is there already is left alone. */
+export function applyTokens({ style }: { style: { setProperty(name: string, value: string): void; getPropertyValue?(name: string): string } }, tokens: Record<string, string>): void {
+  for (const [name, value] of Object.entries(tokens)) if (style.getPropertyValue?.(name) !== value) style.setProperty(name, value);
 }
 
 const READS = /var\(\s*(--[\w-]+)/g;

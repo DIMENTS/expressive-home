@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { OVERVIEW_ID, panelSectionId, type HubLayout } from '../../../src/layout/types';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { OVERVIEW_ID, panelSectionId, type HubLayout, type SectionLayout, type TileLayout } from '../../../src/layout/types';
 import type { AppEnvironment, MhApp } from '../../../src/ui/app/app';
+import { WIDGETS_KEY } from '../../../src/widgets/library-source';
+import { loadApp } from '../../helpers/app';
 import { camperSnapshot } from '../../helpers/fake-hub';
 import { deep, deepAll, deepText } from '../../helpers/deep';
+import { board, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../../helpers/layout';
+import '../../helpers/quick-style';
 
 // Integration tests for flexible grids, panel confirmation, single-mode add panel, and panel removal in mh-app.
 
@@ -16,7 +20,7 @@ const phoneMedia = {
 };
 const media = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+beforeAll(loadApp, 60_000);
 
 beforeEach(() => {
   phoneMedia.matches = false;
@@ -293,4 +297,91 @@ test('removing panel tile from tile-panel clears the panel with undo notice, and
   expect(storedLayout()!.dashboards.find((d) => d.id === 'd-panel')!.sections).toEqual([]);
   expect(deepText(dash(app))).toContain('Kies een tegel of widget');
   expect(deepText(deep(app, 'mh-snackbar'))).toContain('van dit dashboard gehaald');
+});
+
+describe('a widget that says that it is not for a panel', () => {
+  const card = (id: string): TileLayout => tileLayout({ kind: 'widget', id, size: 'single', widget: 'own:card', settings: {} });
+  const filling = (id: string): TileLayout => tileLayout({ kind: 'widget', id, size: 'single', widget: 'own:room', settings: {} });
+  const sensor = (id: string): TileLayout => sensorTile(id, 'device-13');
+
+  /** The house has two own widgets, and only one of them can fill a panel. */
+  async function choosePanel(sections: SectionLayout[]) {
+    const { HOMEY_ID } = await import('../../helpers/fake-hub');
+    const widget = (id: string, name: string, panel: boolean) => ({
+      format: 'expressive-home-widget', version: 2, id, name, html: '<p>Hi</p>', css: '', js: '', permissions: [], sizes: { cols: [1, 2], panel },
+    });
+    window.localStorage.setItem(WIDGETS_KEY, JSON.stringify({ [HOMEY_ID]: { revision: 1, widgets: [widget('card', 'Kaartje', false), widget('room', 'Kamerkaart', true)] } }));
+    const { app, storedLayout } = await start(hubLayout([overview(sections)]));
+    const layoutPanel = await enterEditAndOpenLayout(app);
+    const choose = async () => {
+      deepAll(layoutPanel, '[data-id="panel"]')[0]!.click();
+      await settle(app);
+    };
+    await choose();
+    const dialog = deep(app, 'mh-dialog.panel-confirm-dialog') as HTMLElement & { open: boolean };
+    return {
+      app, dialog, choose,
+      board: () => storedLayout()!.dashboards.find((d) => d.id === OVERVIEW_ID)!,
+      kept: () => storedLayout()!.dashboards.find((d) => d.id === OVERVIEW_ID)!.sections!.flatMap((s) => s.tiles).map((t) => t.id),
+      choices: () => deepAll(dialog, '[role="radio"]').map((r) => [r.textContent!.trim(), r.getAttribute('aria-disabled') === 'true', r.getAttribute('aria-checked') === 'true']),
+      press: async (label: string) => {
+        [...dialog.querySelectorAll('mh-button')].find((b) => b.textContent!.includes(label))!.click();
+        await settle(app);
+      },
+    };
+  }
+
+  test('stands in the question which tile stays, off and with the reason, and the first that can fill one is chosen', async () => {
+    const s = await choosePanel([ownSection('own:s-1', [card('t-1'), filling('t-2'), sensor('t-3')])]);
+    expect(s.dialog.open).toBe(true);
+    expect(s.choices()).toEqual([['Kaartje · Niet als paneel', true, false], ['Kamerkaart', false, true], [expect.any(String), false, false]]);
+    // a click does not choose it, and the arrow keys pass it by
+    deepAll(s.dialog, '[role="radio"]')[0]!.click();
+    await settle(s.app);
+    expect(s.choices().map(([, , chosen]) => chosen)).toEqual([false, true, false]);
+    deepAll(s.dialog, '[role="radio"]')[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, composed: true, cancelable: true }));
+    await settle(s.app);
+    expect(s.choices().map(([, , chosen]) => chosen)).toEqual([false, false, true]);
+    await s.press('Paneel maken');
+    expect(s.board().arrangement).toEqual({ kind: 'panel' });
+    expect(s.kept()).toEqual(['t-3']);
+  });
+
+  test('does not stay when it is the only tile: the app says so first, and the panel is empty', async () => {
+    for (const sections of [[ownSection('own:s-1', [card('t-1')])], [heroSection(), ownSection('own:s-1', [card('t-1'), card('t-2')])]]) {
+      const s = await choosePanel(sections);
+      expect(s.dialog.open).toBe(true);
+      expect(s.board().arrangement).toBeUndefined();
+      // there is nothing to choose, only something to know
+      expect(s.choices()).toEqual([]);
+      expect(deepText(s.dialog)).toContain('kan geen paneel vullen');
+
+      await s.press('Annuleren');
+      expect(s.dialog.open).toBe(false);
+      expect(s.board().arrangement).toBeUndefined();
+      expect(s.kept()).toContain('t-1');
+
+      await s.choose();
+      await s.press('Paneel maken');
+      expect(s.board()).toMatchObject({ arrangement: { kind: 'panel' }, sections: [] });
+      expect(deepText(dash(s.app))).toContain('Kies een tegel of widget');
+      document.body.replaceChildren();
+    }
+  });
+
+  test('stays where it is on a panel already, and one that can fill a panel goes there without a question', async () => {
+    const alone = await choosePanel([ownSection('own:s-1', [filling('t-2')])]);
+    expect(alone.dialog.open).toBe(false);
+    expect(alone.kept()).toEqual(['t-2']);
+    document.body.replaceChildren();
+
+    // the same house, with a panel from before the widget said so
+    const { app, storedLayout } = await start(hubLayout([board(OVERVIEW_ID, [ownSection(panelSectionId(OVERVIEW_ID), [card('t-1')])], { arrangement: { kind: 'panel' } })]));
+    const layoutPanel = await enterEditAndOpenLayout(app);
+    deep(layoutPanel, '[role="switch"]').click();
+    await settle(app);
+    const [panel] = storedLayout()!.dashboards;
+    expect(panel).toMatchObject({ arrangement: { kind: 'panel', hideHeader: true } });
+    expect(panel!.sections!.flatMap((section) => section.tiles).map((tile) => tile.id)).toEqual(['t-1']);
+  });
 });

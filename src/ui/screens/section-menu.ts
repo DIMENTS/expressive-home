@@ -44,9 +44,11 @@ export class MhSectionMenu extends LitElement {
       width: var(--icon-button-size); height: var(--icon-button-size); margin: calc(var(--space-8) * -1) calc(var(--space-8) * -1) calc(var(--space-8) * -1) 0;
       border-radius: var(--shape-full); color: var(--section-menu-trigger-fg); --icon-size: var(--icon-m);
     }
+    /* on somebody else's picture the dots bring a ground of their own, around them only */
+    .trigger > mh-icon { border-radius: var(--_round, 0); background: var(--_ground); box-shadow: 0 0 0 var(--space-4) var(--_ground); }
     .trigger:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); }
     .trigger[aria-expanded="true"] { background: color-mix(in srgb, currentColor var(--state-pressed), transparent); }
-    .trigger:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+    .trigger:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); box-shadow: 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
     .anchor { position: absolute; top: 100%; right: 0; z-index: var(--layer-menu); margin-top: var(--space-4); }
   `];
 

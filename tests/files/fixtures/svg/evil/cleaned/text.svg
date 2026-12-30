@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text x="4" y="4"><tspan onclick="alert(1)">Send your key</tspan><textPath href="https://evil.example/#a">to me</textPath></text><path d="M4 4h16v16H4z"/></svg>

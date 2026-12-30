@@ -1,17 +1,19 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { ConnectionError } from '../../src/homey/client';
 import type { HomeySnapshot } from '../../src/homey/types';
 import type { AppEnvironment, MhApp } from '../../src/ui/app/app';
-import '../../src/ui/app/app';
+import { loadApp } from '../helpers/app';
 import { deep, deepAll, deepText } from '../helpers/deep';
 import { camperSnapshot, fakeHub, HOMEY_ID, memoryConfig } from '../helpers/fake-hub';
+import '../helpers/quick-style';
 
 // Every state of the dashboard, from start to finish: the whole app with a fake hub, a configuration
 // in memory and fake time, looking at what the person sees and at what is sent to the hub.
 
 const SEVEN = ['homey.system.readonly', 'homey.device.readonly', 'homey.device.control', 'homey.flow.readonly', 'homey.flow.start', 'homey.insights.readonly', 'homey.zone.readonly'];
 
+beforeAll(loadApp, 60_000);
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame'] }); });
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); });
 

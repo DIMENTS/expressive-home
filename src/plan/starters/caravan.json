@@ -1,0 +1,45 @@
+{
+  "floors": [
+    {
+      "id": "inside", "name": "inside", "w": 1000, "h": 420,
+      "rooms": [
+        { "id": "room-bedroom", "name": "bedroom", "shape": { "x": 30, "y": 30, "w": 230, "h": 360, "round": 6 } },
+        { "id": "room-bathroom", "name": "bathroom", "shape": { "x": 266, "y": 30, "w": 164, "h": 170, "round": 6 } },
+        { "id": "room-kitchen", "name": "kitchen", "shape": { "points": [[436,30],[650,30],[650,390],[266,390],[266,206],[436,206]] } },
+        { "id": "room-seating", "name": "seating", "shape": { "x": 656, "y": 30, "w": 234, "h": 360, "round": 6 } }
+      ],
+      "shapes": [
+        { "id": "shape-1", "shape": { "x": 20, "y": 20, "w": 880, "h": 380, "round": 28 }, "line": "wall", "fill": true },
+        { "id": "shape-2", "shape": { "points": [[900,150],[968,206],[968,214],[900,270]] }, "line": "thin" },
+        { "id": "shape-3", "shape": { "x": 968, "y": 198, "w": 24, "h": 24, "round": 12 }, "line": "thin" },
+        { "id": "shape-4", "shape": { "x": 460, "y": 46, "w": 46, "h": 30, "round": 8 }, "line": "thin" },
+        { "id": "shape-5", "shape": { "x": 500, "y": 226, "w": 70, "h": 70, "round": 8 }, "line": "dash" }
+      ],
+      "items": [
+        { "id": "item-6", "kind": "bed", "x": 40, "y": 130, "w": 210, "h": 170, "turn": 270 },
+        { "id": "item-7", "kind": "cupboard", "x": 40, "y": 346, "w": 150, "h": 38, "turn": 180 },
+        { "id": "item-8", "kind": "shower", "x": 366, "y": 38, "w": 56, "h": 56, "turn": 0 },
+        { "id": "item-9", "kind": "toilet", "x": 284, "y": 140, "w": 38, "h": 52, "turn": 180 },
+        { "id": "item-10", "kind": "counter", "x": 378, "y": 134, "w": 44, "h": 58, "turn": 90 },
+        { "id": "item-11", "kind": "counter", "x": 446, "y": 36, "w": 144, "h": 50, "turn": 0 },
+        { "id": "item-12", "kind": "hob", "x": 526, "y": 40, "w": 54, "h": 42, "turn": 0 },
+        { "id": "item-13", "kind": "fridge", "x": 596, "y": 36, "w": 48, "h": 50, "turn": 0 },
+        { "id": "item-14", "kind": "cupboard", "x": 274, "y": 346, "w": 130, "h": 38, "turn": 180 },
+        { "id": "item-15", "kind": "table", "x": 690, "y": 170, "w": 104, "h": 110, "turn": 0 },
+        { "id": "item-16", "kind": "sofa", "x": 822, "y": 40, "w": 62, "h": 278, "turn": 90 },
+        { "id": "item-17", "kind": "sofa", "x": 666, "y": 324, "w": 218, "h": 60, "turn": 180 }
+      ],
+      "doors": [
+        { "id": "door-18", "kind": "door", "x1": 470, "y1": 400, "x2": 550, "y2": 400, "hinge": "end", "side": -1 },
+        { "id": "door-19", "kind": "door", "x1": 300, "y1": 203, "x2": 370, "y2": 203, "hinge": "end", "side": 1 },
+        { "id": "door-20", "kind": "door", "x1": 263, "y1": 250, "x2": 263, "y2": 320, "hinge": "end", "side": -1 },
+        { "id": "door-21", "kind": "window", "x1": 20, "y1": 140, "x2": 20, "y2": 290, "hinge": "start", "side": -1 },
+        { "id": "door-22", "kind": "window", "x1": 100, "y1": 20, "x2": 200, "y2": 20, "hinge": "start", "side": 1 },
+        { "id": "door-23", "kind": "window", "x1": 470, "y1": 20, "x2": 570, "y2": 20, "hinge": "start", "side": 1 },
+        { "id": "door-24", "kind": "window", "x1": 690, "y1": 20, "x2": 800, "y2": 20, "hinge": "start", "side": 1 },
+        { "id": "door-25", "kind": "window", "x1": 900, "y1": 110, "x2": 900, "y2": 310, "hinge": "start", "side": 1 }
+      ],
+      "texts": []
+    }
+  ]
+}

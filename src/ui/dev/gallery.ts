@@ -1,6 +1,8 @@
 // The gallery (galerij.html): every part in every variant, side by side.
 // Only for development; it is not an entry of the build. Each task adds its parts to SECTIONS.
 import { LitElement, css, html, type TemplateResult } from 'lit';
+import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { until } from 'lit/directives/until.js';
 import { applyThemeTo } from '../apply-theme';
 import { adoptPageStyles } from '../page-styles';
 import { darkMedia, watchSystemDark } from '../../theme/system-mode';
@@ -20,6 +22,8 @@ import { boardFromDashboard } from '../../layout/board';
 import '../screens/dashboard-screen';
 import '../screens/connect-screen';
 import type { IconName } from '../icons/icons';
+import { readLiving } from '../icons/living/index';
+import { livingStyles } from '../icons/living/styles';
 import '../fonts';
 import '../parts/icon';
 import '../parts/button';
@@ -66,6 +70,11 @@ function toggle(tag: 'mh-sheet' | 'mh-dialog', open: boolean): void {
   const element = galleryRoot()?.querySelector(tag);
   if (element) element.open = open;
 }
+
+const living = readLiving();
+/** The icons that move, in one size: a row that moves or one that stands still. */
+const livingRow = (size: 'm' | 'l' | 'xl', still: boolean) => until(living.then(({ LIVING }) => html`<div class="row living ${size} ${still ? 'still' : ''}">
+  ${Object.entries(LIVING).map(([name, drawing]) => html`<span title=${name}>${unsafeHTML(drawing)}</span>`)}</div>`));
 
 /** The rest screen of a wall tablet over the gallery, until it is clicked. */
 function showRest(ctx: UiContext, night: boolean): void {
@@ -197,6 +206,12 @@ export const SECTIONS: GallerySection[] = [
     title: 'Icoonbibliotheek', icon: 'category',
     render: () => html`<div class="row"><mh-icon-picker .value=${null} .auto=${'lightbulb'}></mh-icon-picker><mh-icon-picker .value=${'bed'}></mh-icon-picker></div>`,
   },
+  {
+    title: 'Bewegende iconen', icon: 'mode_fan',
+    render: () => html`
+      <h3>Aan</h3>${livingRow('m', false)}${livingRow('l', false)}${livingRow('xl', false)}
+      <h3>Stil</h3>${livingRow('m', true)}${livingRow('l', true)}${livingRow('xl', true)}`,
+  },
 ];
 
 type DashState = 'normal' | 'loading' | 'offline' | 'empty' | 'nostart';
@@ -249,7 +264,7 @@ class MhGallery extends LitElement {
     this.apply();
   }
 
-  static override styles = css`
+  static override styles = [livingStyles, css`
     :host { display: block; }
     .page { max-width: var(--page-max-width); margin: 0 auto; padding: var(--page-pad); }
     .page.bar { padding-bottom: 0; }
@@ -273,7 +288,12 @@ class MhGallery extends LitElement {
     .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--tile-gap); }
     @container (width < ${TILE_GRID_WIDE_MIN_PX}px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--sheet-width), 1fr)); gap: var(--space-16) var(--space-24); }
-  `;
+    .living { color: var(--tile-icon-fg); margin-bottom: var(--space-12); --icon-size: var(--icon-l); }
+    .living.m { --icon-size: var(--icon-m); }
+    .living.xl { --icon-size: var(--space-40); }
+    .living.still { --own-play: paused; }
+    .living span { display: grid; width: var(--icon-size); height: var(--icon-size); }
+  `];
 
   private renderDashboard() {
     const state = this.dashState;

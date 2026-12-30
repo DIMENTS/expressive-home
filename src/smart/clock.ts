@@ -4,19 +4,22 @@ import type { Store } from '../state/store';
 import { tileView, type TileState } from '../ui/model/tile-view';
 import { limitLevels, type Level } from './limits';
 import { allHold, type Devices } from './rules';
+import { belongsHere, type ScreenKind } from './screens';
 
 /** How long something stays after its reason went: a value that swings around a limit does not make it come and go. */
 export const HOLD_MS = 60_000;
 
 export interface WatchedTile { spec: TileSpec; sectionId: string }
-/** A section to look at: with conditions of its own, or with a tile that has some. */
-export interface WatchedSection { id: string; show?: ShowRule[]; tileIds: string[] }
+/** A section to look at: with conditions or a choice of screens of its own, or with a tile that has some. */
+export interface WatchedSection { id: string; show?: ShowRule[]; screens?: ScreenKind[]; tileIds: string[] }
 /** The tiles and sections of a house with something to look at. A section here has all its tiles here. */
 export interface Watch { tiles: WatchedTile[]; sections: WatchedSection[] }
 
 export interface TileSmart {
-  /** Hidden by its conditions. */
+  /** Hidden by its conditions, or because it does not belong on this screen. */
   hidden: boolean;
+  /** Hidden because it does not belong on this screen, whatever its conditions say. */
+  elsewhere: boolean;
   /** The colour of the whole tile: an alarm of any of its values, attention of a sensor or tank. */
   level: Level | null;
   /** Per value with limits: the colour of that value. */
@@ -29,7 +32,15 @@ export interface Memory {
   colours: Map<string, { level: Level | null; since: number | null }>;
 }
 
-export interface Settled { tiles: Map<string, TileSmart>; sections: Map<string, boolean>; memory: Memory; next: number | null }
+interface SectionSmart {
+  hidden: boolean;
+  /** Hidden because it, or every tile in it, does not belong on this screen. */
+  elsewhere: boolean;
+  /** Of a section that does not belong on this screen the tiles that are there all the same: those in alarm. Null for all of them. */
+  only: ReadonlySet<string> | null;
+}
+
+export interface Settled { tiles: Map<string, TileSmart>; sections: Map<string, SectionSmart>; memory: Memory; next: number | null }
 
 /** A value of a tile that is past one of its limits now, as its colour shows it. */
 export interface PastLimit { spec: DeviceTileSpec; key: string; level: Level }
@@ -82,10 +93,11 @@ function colour(key: string, raw: Level | null, now: number, before: Memory, aft
 }
 
 /**
- * What is shown and in which colour now, by the conditions, the values, the time and what was remembered; and the
- * first moment at which that changes by itself. A tile in alarm is always shown, and so is its section.
+ * What is shown and in which colour now, by the conditions, the screen, the values, the time and what was remembered;
+ * and the first moment at which that changes by itself. A tile in alarm is always shown, on every screen, and so is its
+ * section; both stay a minute after the alarm. Another screen counts at once. Without a screen everything belongs here.
  */
-export function settle(watch: Watch, devices: Devices, t: Translate, now: number, before: Memory): Settled {
+export function settle(watch: Watch, devices: Devices, t: Translate, now: number, before: Memory, screen: ScreenKind | null = null): Settled {
   const after: Memory = { shown: new Map(), colours: new Map() };
   let next: number | null = null;
   const until = (at: number | null): void => { if (at !== null && (next === null || at < next)) next = at; };
@@ -93,7 +105,10 @@ export function settle(watch: Watch, devices: Devices, t: Translate, now: number
   const danger = new Set<string>();
   // in alarm by the colour that is held, and by the values of now: what is kept by an alarm goes with its colour
   const dangerNow = new Set<string>();
-  for (const { spec } of watch.tiles) {
+  // kept by an alarm where it does not belong itself, or its section does not
+  const kept = new Set<string>();
+  const bound = new Set(watch.sections.flatMap(({ id, screens }) => (screens ? [id] : [])));
+  for (const { spec, sectionId } of watch.tiles) {
     const device = isDeviceTile(spec) && Object.hasOwn(devices, spec.deviceId) ? devices[spec.deviceId] : undefined;
     const raw = isDeviceTile(spec) ? limitLevels(spec, device, spec.limits) : {};
     const levels = Object.fromEntries(Object.entries(raw).map(([key, level]): [string, Level | null] => {
@@ -110,15 +125,23 @@ export function settle(watch: Watch, devices: Devices, t: Translate, now: number
     if (selfNow === 'danger') dangerNow.add(spec.id);
     const shown = held(`t:${spec.id}`, selfNow === 'danger' || allHold(spec.show, devices, selfNow), now, before, after);
     until(shown.until);
-    tiles.set(spec.id, { hidden: !shown.shown && self !== 'danger', level, levels });
+    if (spec.screens || bound.has(sectionId)) {
+      const alarm = held(`a:${spec.id}`, selfNow === 'danger', now, before, after);
+      until(alarm.until);
+      if (alarm.shown || self === 'danger') kept.add(spec.id);
+    }
+    const elsewhere = !belongsHere(spec.screens, screen) && !kept.has(spec.id);
+    tiles.set(spec.id, { hidden: elsewhere || (!shown.shown && self !== 'danger'), elsewhere, level, levels });
   }
-  const sections = new Map<string, boolean>();
+  const sections = new Map<string, SectionSmart>();
   for (const section of watch.sections) {
     const alarm = section.tileIds.some((id) => danger.has(id));
     const own = held(`s:${section.id}`, section.tileIds.some((id) => dangerNow.has(id)) || allHold(section.show, devices, null), now, before, after);
     until(own.until);
-    const allHidden = section.tileIds.length > 0 && section.tileIds.every((id) => tiles.get(id)?.hidden === true);
-    sections.set(section.id, !alarm && (!own.shown || allHidden));
+    const every = (what: 'hidden' | 'elsewhere'): boolean => section.tileIds.length > 0 && section.tileIds.every((id) => tiles.get(id)?.[what] === true);
+    const only = belongsHere(section.screens, screen) ? null : new Set(section.tileIds.filter((id) => kept.has(id)));
+    const elsewhere = only?.size === 0 || every('elsewhere');
+    sections.set(section.id, { hidden: elsewhere || (!alarm && (!own.shown || every('hidden'))), elsewhere, only });
   }
   return { tiles, sections, memory: after, next };
 }
@@ -128,8 +151,14 @@ export interface SmartClock {
   watch(next: Watch): void;
   tile(id: string): TileSmart | undefined;
   sectionHidden(id: string): boolean;
+  /** Whether a section is hidden because it, or every tile in it, does not belong on this screen. */
+  sectionElsewhere(id: string): boolean;
+  /** Of a section that does not belong on this screen the tiles that are there all the same: those in alarm. Null for all of them. */
+  sectionOnly(id: string): ReadonlySet<string> | null;
   /** Every value past a limit now: for the rest screen, the header, the rooms and the screen at night. */
   pastLimits(): PastLimit[];
+  /** Looks again: this has become another kind of screen. */
+  refresh(): void;
   /** Hears when anything of it changed. */
   subscribe(listener: () => void): () => void;
   dispose(): void;
@@ -139,6 +168,8 @@ interface ClockDeps {
   store: Store;
   t: () => Translate;
   now?: () => number;
+  /** What kind of screen this is now; without it everything belongs here. */
+  screen?: () => ScreenKind;
 }
 
 /**
@@ -161,11 +192,11 @@ export function createSmartClock(deps: ClockDeps): SmartClock {
     timer = null;
     const at = now();
     const devices = Object.fromEntries(deps.store.getDevices().map((device) => [device.id, device]));
-    const settled = settle(current, devices, deps.t(), at, memory);
+    const settled = settle(current, devices, deps.t(), at, memory, deps.screen?.() ?? null);
     memory = settled.memory;
     state = { tiles: settled.tiles, sections: settled.sections };
     if (settled.next !== null) timer = setTimeout(recompute, Math.max(0, settled.next - at));
-    const next = JSON.stringify([[...settled.tiles], [...settled.sections]]);
+    const next = JSON.stringify([[...settled.tiles], [...settled.sections].map(([id, { only, ...rest }]) => [id, rest, only && [...only]])]);
     if (next === plain) return;
     plain = next;
     for (const listener of [...listeners]) listener();
@@ -190,8 +221,11 @@ export function createSmartClock(deps: ClockDeps): SmartClock {
       recompute();
     },
     tile: (id) => state.tiles.get(id),
-    sectionHidden: (id) => state.sections.get(id) === true,
+    sectionHidden: (id) => state.sections.get(id)?.hidden === true,
+    sectionElsewhere: (id) => state.sections.get(id)?.elsewhere === true,
+    sectionOnly: (id) => state.sections.get(id)?.only ?? null,
     pastLimits: () => pastLimits(current, state.tiles),
+    refresh: recompute,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

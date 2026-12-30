@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import '../../../src/ui/panels/device-panel';
 import type { MhDevicePanel } from '../../../src/ui/panels/device-panel';
 import type { DashboardStatus } from '../../../src/ui/app/context';
@@ -113,6 +113,40 @@ test('closing gives the focus back to the tile', async () => {
   await settle(panel);
   await settle(sheet(panel) as unknown as { updateComplete: Promise<unknown> });
   expect(document.activeElement).toBe(tile);
+});
+
+test('a finger that is still down as the window closes, or shows another device, taps nothing of what is under it then; the next one does', async () => {
+  const { panel, ctx } = await open();
+  const tapped = vi.fn();
+  const under = document.createElement('button');
+  under.addEventListener('click', tapped);
+  document.body.append(under);
+  const finger = (on: Element, type: string) => on.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch', bubbles: true, composed: true, cancelable: true }));
+  const tap = () => under.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, composed: true, cancelable: true }));
+  for (const next of [null, 'other']) {
+    tapped.mockClear();
+    Object.assign(panel, { ctx, deviceId: 'l' });
+    await settle(panel);
+    finger(inside(panel, 'h3'), 'pointerdown');
+    panel.deviceId = next;
+    await panel.updateComplete;
+    finger(under, 'pointerup');
+    tap();
+    expect([next, tapped.mock.calls.length]).toEqual([next, 0]);
+    finger(under, 'pointerdown');
+    finger(under, 'pointerup');
+    tap();
+    expect([next, tapped.mock.calls.length]).toEqual([next, 1]);
+  }
+  // closed by a tap: that was lifted already
+  panel.deviceId = 'l';
+  await settle(panel);
+  finger(inside(panel, 'h3'), 'pointerdown');
+  finger(inside(panel, 'h3'), 'pointerup');
+  panel.deviceId = null;
+  await panel.updateComplete;
+  tap();
+  expect(tapped).toHaveBeenCalledTimes(2);
 });
 
 test('Escape and the close button ask to close', async () => {

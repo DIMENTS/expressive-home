@@ -1,6 +1,8 @@
 import { LIMITS } from '../layout/types';
 import { DEFAULT_HOUSE, type HouseLook } from './choose';
 import { isValidSeed } from './engine';
+import { liveBytes, normalizeLive, type LooksLive } from './live-doc';
+import { LIVE_LIMITS } from './live-file';
 import type { ThemeFile } from './look';
 import { LIMITS_LOOKS, isOwnThemeId, isThemeId, parseThemeFile } from './theme-file';
 import { MODE_PREFERENCES, type ModePreference } from './types';
@@ -18,6 +20,8 @@ export interface LooksDoc {
   cssFrom?: Record<string, CssFrom>;
   /** The themes taken in from someone else, never sent in to the gallery as made here; kept apart from what older versions read. */
   takenIn?: string[];
+  /** What follows something: the base colour of the house, and values of its themes. Kept apart as well: an older version sees the fixed colours. */
+  live?: LooksLive;
 }
 
 export type CssFrom = 'house' | 'other';
@@ -88,6 +92,7 @@ export function normalizeLooksDoc(raw: unknown): LooksDoc {
   const themes = normalizeThemes(raw['themes']);
   const cssFrom = normalizeCssFrom(raw['cssFrom'], themes);
   const takenIn = normalizeTakenIn(raw['takenIn'], themes);
+  const live = normalizeLive(raw['live'], themes.map(({ id }) => id));
   return {
     revision: normalizeCount(raw['revision']),
     house: normalizeHouse(raw['house']),
@@ -96,14 +101,21 @@ export function normalizeLooksDoc(raw: unknown): LooksDoc {
     rescue: normalizeCount(raw['rescue']),
     ...(Object.keys(cssFrom).length > 0 ? { cssFrom } : {}),
     ...(takenIn.length > 0 ? { takenIn } : {}),
+    ...(live ? { live } : {}),
   };
 }
 
 /** The size of all themes together, as they are sent and kept. */
 export const themesBytes = (themes: readonly ThemeFile[]): number => new TextEncoder().encode(JSON.stringify(themes)).length;
 
-/** Whether a change keeps the themes within the limit of all together; one that makes them smaller always does. */
+/** Whether a change keeps what follows something within its own limit; one that makes it smaller always does. */
+export function withinLive(before: LooksLive | undefined, after: LooksLive | undefined): boolean {
+  const size = liveBytes(after);
+  return size <= LIVE_LIMITS.docBytes || size <= liveBytes(before);
+}
+
+/** Whether a change keeps the themes, and what follows something, each within the limit of all together; one that makes them smaller always does. */
 export function withinTotal(before: LooksDoc, after: LooksDoc): boolean {
   const size = themesBytes(after.themes);
-  return size <= LIMITS_LOOKS.totalBytes || size <= themesBytes(before.themes);
+  return (size <= LIMITS_LOOKS.totalBytes || size <= themesBytes(before.themes)) && withinLive(before.live, after.live);
 }

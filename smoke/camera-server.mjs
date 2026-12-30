@@ -188,7 +188,7 @@ class FakeApi {
 const app = await startHomeServer({
   homey: {
     version: '13.5.5',
-    settings: { get: (k) => settings.get(k), set: (k, v) => settings.set(k, structuredClone(v)) },
+    settings: { get: (k) => settings.get(k), set: (k, v) => settings.set(k, structuredClone(v)), unset: (k) => settings.delete(k) },
     api: { getOwnerApiToken: async () => 'smoke-token', getLocalUrl: async () => `http://127.0.0.1:${local.address().port}` },
     cloud: { getHomeyId: async () => '5f2a00000000000000000c99', getLocalAddress: async () => '127.0.0.1:80' },
     flow: { getTriggerCard: () => ({ getArgumentValues: async () => [], on: () => {}, registerRunListener: () => {}, trigger: async () => {} }) },

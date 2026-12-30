@@ -17,3 +17,10 @@ test('the calendar is not said to be at home only: a phone paired for away from 
   expect(calendar('README.nl.md', 'Agenda')).not.toMatch(/alleen thuis/i);
   expect(calendar('README.nl.md', 'Agenda')).toContain('Onderweg, op een gekoppelde telefoon, alleen de titels en tijden.');
 });
+
+test('the examples for makers are free to use, and both READMEs say under which licence', () => {
+  expect(readFileSync('docs/widgets/LICENSE', 'utf8')).toMatch(/^MIT License\n\nCopyright \(c\) 2026 DIMENTS\n/);
+  const licence = (path: string, heading: string) => readFileSync(path, 'utf8').split(`## ${heading}`)[1] ?? '';
+  expect(licence('README.md', 'License')).toContain('The examples in `docs/widgets/` are under the [MIT licence](docs/widgets/LICENSE)');
+  expect(licence('README.nl.md', 'Licentie')).toContain('De voorbeelden in `docs/widgets/` vallen onder de [MIT-licentie](docs/widgets/LICENSE)');
+});

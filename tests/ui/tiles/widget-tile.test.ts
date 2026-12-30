@@ -51,6 +51,50 @@ test('a note shows its title and text, and the accent when chosen', async () => 
   expect(inside(tile, '.tile').classList.contains('accent')).toBe(true);
 });
 
+/** A note about the garden, with its text as typed next to the one with values. */
+async function valueNote(typed: string, values?: WidgetTileSpec['values'], editing = false) {
+  const fake = fakeContext([device({ id: 'yard', name: 'Buiten', deviceClass: 'sensor', caps: [cap('measure_temperature', { units: '°C', value: 11.4 })] })]);
+  const listen = vi.spyOn(fake.store, 'subscribeDevice');
+  const tile = createTile({ ...spec('note', { title: 'Weer', text: typed }), ...(values ? { values } : {}) }, fake.ctx, 'comfortable') as MhWidgetTile;
+  tile.editing = editing;
+  document.body.append(tile);
+  await settle(tile);
+  const report = async (value: number) => {
+    fake.store.apply({ type: 'capability', deviceId: 'yard', capabilityId: 'measure_temperature', value, at: null });
+    fake.flush();
+    await settle(tile);
+  };
+  return { tile, listen, report, said: () => tile.shadowRoot!.querySelector('.text')?.textContent ?? null };
+}
+const OUT = { out: { deviceId: 'yard' } };
+
+test('a note with values is filled in, with its new lines, and follows them', async () => {
+  const s = await valueNote('Buiten {out}\nHet is {time}', { text: 'Buiten {out}\nHet is {time}', slots: OUT });
+  expect(s.said()).toBe('Buiten 11,4 °C\nHet is 11:08');
+  await s.report(9);
+  expect(s.said()).toBe('Buiten 9 °C\nHet is 11:08');
+  vi.advanceTimersByTime(30_000);
+  await settle(s.tile);
+  expect(s.said()).toBe('Buiten 9 °C\nHet is 11:09');
+});
+
+test('a note without values is the text as typed, also with braces in it, and follows nothing', async () => {
+  const s = await valueNote('Zet {out} niet {if weg}');
+  expect([s.said(), s.listen.mock.calls.length, vi.getTimerCount()]).toEqual(['Zet {out} niet {if weg}', 0, 0]);
+});
+
+test('a note that says nothing now has only its title; one that cannot be read is the text as typed', async () => {
+  const quiet = await valueNote('{if out > 20}Warm{end}', { text: '{if out > 20}Warm{end}', slots: OUT });
+  expect([quiet.said(), inside(quiet.tile, '.name').textContent]).toEqual([null, 'Weer']);
+  await quiet.report(24);
+  expect(quiet.said()).toBe('Warm');
+  expect((await valueNote('Buiten {out', { text: 'Buiten {out', slots: OUT })).said()).toBe('Buiten {out');
+});
+
+test('while editing a note shows its values too', async () => {
+  expect((await valueNote('Buiten {out}', { text: 'Buiten {out}', slots: OUT }, true)).said()).toBe('Buiten 11,4 °C');
+});
+
 test('a link opens its dashboard', async () => {
   const { tile, openBoard } = await setup(spec('board', { board: 'd-1' }));
   expect(inside(tile, 'button').getAttribute('aria-label')).toBe('Open dashboard Slaapkamer');
@@ -146,4 +190,10 @@ test('on a phone a widget taller than a tile takes the whole width; a small one 
   tile.density = 'comfortable';
   await tile.updateComplete;
   expect(tile.wide).toBe(false);
+});
+
+test('a widget that fills the screen has no tile around it, but over a photo it keeps the pane of one, up to the edges of the screen: it was drawn to lie on that', () => {
+  const css = [(customElements.get('mh-widget-tile') as unknown as { styles: unknown }).styles].flat(Infinity as 1).map((sheet) => String((sheet as { cssText?: string }).cssText ?? '')).join(' ').replace(/\s+/g, ' ');
+  expect(css).toContain(':host([edge]) .tile.own { border-end-start-radius: 0; border-end-end-radius: 0; }');
+  expect(css).toContain(':host([full]) .tile.own { padding: 0; border-radius: 0; background: var(--photo-full-bg, none); box-shadow: 0 0 0 var(--full-alarm-ring-width) var(--photo-full-bg, transparent); transform: none; }');
 });

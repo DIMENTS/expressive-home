@@ -114,6 +114,10 @@ test('set-arrangement to panel keeps the chosen or first tile in panelSectionId,
   expect(first.dashboards[0]!.arrangement).toEqual({ kind: 'panel', hideHeader: true });
   expect(first.dashboards[0]!.sections![0]!.tiles.map((t) => t.id)).toEqual(['t-1']);
 
+  // null: none of them can fill a panel, so none stays
+  const none = applyEdit(sample(), { type: 'set-arrangement', dashboardId: 'overview', arrangement: { kind: 'panel' }, keepTileId: null });
+  expect(none.dashboards[0]).toMatchObject({ arrangement: { kind: 'panel' }, sections: [] });
+
   // already panel: toggling hideHeader leaves sections untouched
   const shownHeader = applyEdit(picked, { type: 'set-arrangement', dashboardId: 'overview', arrangement: { kind: 'panel', hideHeader: true } });
   expect(shownHeader.dashboards[0]!.arrangement).toEqual({ kind: 'panel', hideHeader: true });

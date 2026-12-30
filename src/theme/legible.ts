@@ -1,3 +1,5 @@
+import { rustigExpressive } from './rustig-expressive';
+
 /** A colour with alpha, each channel 0–1. */
 export interface Rgba { r: number; g: number; b: number; a: number }
 
@@ -24,7 +26,7 @@ function parts(text: string): string[] {
 }
 
 /** CSS colour-mix in srgb: premultiplied by alpha, as browsers do it. */
-function mix(a: Rgba, pa: number, b: Rgba, pb: number): Rgba {
+export function mix(a: Rgba, pa: number, b: Rgba, pb: number): Rgba {
   const total = pa + pb;
   const [wa, wb] = [pa / total, pb / total];
   const alpha = a.a * wa + b.a * wb;
@@ -73,14 +75,15 @@ export function coloursOf(value: string, tokens: Record<string, string>, current
 }
 
 /** A colour over another: what the eye sees. */
-const over = (top: Rgba, under: Rgba): Rgba => {
+export const over = (top: Rgba, under: Rgba): Rgba => {
   const a = top.a + under.a * (1 - top.a);
   if (a === 0) return { ...CLEAR };
   const channel = (k: 'r' | 'g' | 'b'): number => (top[k] * top.a + under[k] * under.a * (1 - top.a)) / a;
   return { r: channel('r'), g: channel('g'), b: channel('b'), a };
 };
 
-const luminance = ({ r, g, b }: Rgba): number => {
+/** How light a solid colour is to the eye, 0 to 1, as WCAG counts it. */
+export const luminance = ({ r, g, b }: Rgba): number => {
   const linear = (v: number): number => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 };
@@ -97,7 +100,7 @@ export function contrastOf(a: Rgba, b: Rgba): number {
  */
 export interface Pair {
   id: string; fg: string; stack: string[]; min: number;
-  /** The token whose colour is `currentColor` in the stack, for a background in the colour of the text. */
+  /** The token whose colour is `currentColor`, for a background in the colour of the text, or a text that has none of its own. */
   current?: string;
 }
 
@@ -147,26 +150,66 @@ export const TEXT_PAIRS: readonly Pair[] = Object.freeze([
   { id: 'chart-line-4', fg: '--chart-line-4', stack: ['--sheet-row-bg', '--sheet-bg'], min: 3 },
 ]);
 
+/** The colours a block of a template can choose, each for letters and lines and as a pill with letters of its own. */
+const BLOCK_ROLES = ['auto', 'primary', 'secondary', 'tertiary', 'surface', 'muted'] as const;
+const blocks = (start: 'block-' | 'block-on-', on: string[], current: string): Pair[] => BLOCK_ROLES.flatMap((role) => [
+  { id: `${start}${role}`, fg: `--${start}${role}-fg`, stack: on, current, min: 4.5 },
+  { id: `${start}${role}-pill`, fg: `--${start}${role}-on-fill`, stack: [`--${start}${role}-fill`, ...on], current, min: 4.5 },
+]);
+
+/** What a template can draw with on a tile that is off, and on one that is on: the colours of its blocks, and the track of a dial. */
+export const BLOCK_PAIRS: readonly Pair[] = Object.freeze([
+  ...blocks('block-', tile, '--tile-fg'), ...blocks('block-on-', tileOn, '--tile-on-fg'),
+  { id: 'dial-off', fg: '--dial-track-off', stack: tile, current: '--tile-fg', min: 3 },
+  { id: 'dial-on', fg: '--dial-track-on', stack: tileOn, current: '--tile-on-fg', min: 3 },
+]);
+
+const BY_ID = new Map([...TEXT_PAIRS, ...BLOCK_PAIRS].map((pair) => [pair.id, pair]));
+export const pairOf = (id: string): Pair | undefined => BY_ID.get(id);
+
+const OF_BLOCKS = /^--(?:block|dial)-/;
+/** Whether a colour of a block is one of `own`, or takes over one that is. */
+function saidOf(tokens: Record<string, string>, own: ReadonlySet<string>, name: string): boolean {
+  if (own.has(name)) return true;
+  const other = /^var\((--block-[a-z-]+)\)$/.exec(tokens[name] ?? '')?.[1];
+  return other !== undefined && saidOf(tokens, own, other);
+}
+
+/**
+ * What is looked at for a theme: all texts, and the blocks it says something of itself, whatever it says. `own`: the custom
+ * properties the theme sets, and those that follow something. The other colours of a block go with the colours of the theme,
+ * and only matter to somebody who has a template with one: whoever shows that measures it there.
+ */
+export function pairsFor(tokens: Record<string, string>, own: Iterable<string>): readonly Pair[] {
+  const said = new Set([...own].filter((name) => OF_BLOCKS.test(name)));
+  return said.size === 0 ? TEXT_PAIRS : [...TEXT_PAIRS, ...BLOCK_PAIRS.filter(({ fg, stack }) => [fg, ...stack].some((name) => saidOf(tokens, said, name)))];
+}
+
 export interface Legibility { id: string; ratio: number; ok: boolean }
 
 /**
  * How well each text stands out, at its worst: over a gradient or through a see-through surface, against every colour
- * that can lie beneath. A pair that cannot be worked out counts as unreadable.
+ * that can lie beneath. A pair that cannot be worked out counts as unreadable. `under`: colours that take the place of a
+ * layer in every stack, such as those of a photo behind the page.
  */
-export function legibility(tokens: Record<string, string>, pairs: readonly Pair[] = TEXT_PAIRS): Legibility[] {
+export function legibility(tokens: Record<string, string>, pairs: readonly Pair[] = TEXT_PAIRS, under?: { token: string; grounds: readonly Rgba[] }): Legibility[] {
   return pairs.map(({ id, fg, stack, min, current }) => {
     let grounds: Rgba[] = [{ r: 1, g: 1, b: 1, a: 1 }];
     for (const name of [...stack].reverse()) {
       const value = tokens[name];
       // the colour of the text over what lies beneath this layer, when the layer is made of it
       const text = current === undefined || tokens[current] === undefined ? null : coloursOf(tokens[current]!, tokens, grounds[0]!)?.[0] ?? null;
-      const colours = value === undefined ? null : coloursOf(value, tokens, text);
-      if (!colours) return { id, ratio: 0, ok: false };
+      const instead = name === under?.token ? under.grounds : null;
+      const colours = instead ?? (value === undefined ? null : coloursOf(value, tokens, text));
+      if (!colours || instead?.length === 0) return { id, ratio: 0, ok: false };
       grounds = grounds.flatMap((ground) => colours.map((colour) => over(colour, ground)));
     }
     let ratio = Infinity;
+    // only a text in the colour of what it lies on is another one on every ground; one in the colour of the text around it has that
+    const around = current === undefined ? null : coloursOf(tokens[current] ?? '', tokens)?.[0] ?? null;
+    const same = coloursOf(tokens[fg] ?? '', tokens, around);
     for (const ground of grounds) {
-      const text = tokens[fg] === undefined ? null : coloursOf(tokens[fg]!, tokens, ground);
+      const text = same ?? coloursOf(tokens[fg] ?? '', tokens, ground);
       if (!text) return { id, ratio: 0, ok: false };
       for (const colour of text) ratio = Math.min(ratio, contrastOf(over(colour, ground), ground));
     }
@@ -174,9 +217,9 @@ export function legibility(tokens: Record<string, string>, pairs: readonly Pair[
   });
 }
 
-/** Every colour a stack of layers can show, from the top down to a white page. Null when one is no colour. */
-function groundsOf(tokens: Record<string, string>, stack: readonly string[]): Rgba[] | null {
-  let grounds: Rgba[] = [{ r: 1, g: 1, b: 1, a: 1 }];
+/** Every colour a stack of layers can show, from the top down to a white page, or to each of those that are given. Null when one is no colour. */
+export function groundsOf(tokens: Record<string, string>, stack: readonly string[], ...beneath: readonly Rgba[]): Rgba[] | null {
+  let grounds: Rgba[] = beneath.length > 0 ? [...beneath] : [WHITE];
   for (const name of [...stack].reverse()) {
     const value = tokens[name];
     const colours = value === undefined ? null : coloursOf(value, tokens);
@@ -187,16 +230,56 @@ function groundsOf(tokens: Record<string, string>, stack: readonly string[]): Rg
 }
 
 /** How far apart two colours lie, 0 to 1. */
-const distance = (a: Rgba, b: Rgba): number => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b) / Math.sqrt(3);
+export const distance = (a: Rgba, b: Rgba): number => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b) / Math.sqrt(3);
 const DANGER_DISTANCE = 0.04;
 
-/** Whether a tile with an alarm still looks different from a plain tile: danger must always read as danger. */
-export function dangerStandsOut(tokens: Record<string, string>): boolean {
-  const plain = groundsOf(tokens, ['--tile-bg', '--section-bg', '--page-bg']);
-  const alert = groundsOf(tokens, ['--tile-alert-bg', '--section-bg', '--page-bg']);
-  if (!plain || !alert) return false;
-  return plain.every((a) => alert.every((b) => distance(a, b) >= DANGER_DISTANCE));
+/** Every way a plain tile gets its background, from the top down: in a section with a frame, and in one without, which has no ground of its own. */
+const PLAIN_IN_FRAME: readonly (readonly string[])[] = [['--tile-bg'], ['--tile-on-bg'], ['--flow-bg'], ['--camera-bg', '--camera-bg']];
+const PLAIN_ON_PAGE: readonly (readonly string[])[] = [['--tile-frameless-bg'], ...PLAIN_IN_FRAME.slice(1)];
+
+/** What a floor plan is drawn with, from the top down: the floor, a room on it, and on either the plate of a name, a value, or an area that is on. */
+const ON_PLAN: readonly (readonly string[])[] = [['--plan-floor'], ['--plan-room', '--plan-floor']].flatMap((under) => [under, ...['--plan-plate', '--plan-pill-bg', '--plan-area-on'].map((own) => [own, ...under])]);
+/** What a theme can say of those itself; an area has the colour of what is open. */
+const SAID_OF_PLAN: readonly string[] = [...new Set(ON_PLAN.flat()), '--plan-open'];
+
+/** From this contrast on a line is plainly seen. */
+const MARK = 3;
+/** From this much ground of its own on a tile is seen as a pane, that a line around another one tells apart; with less there is only the photo. */
+const PANE = 0.4;
+/** The line that only an alarm has, where a look draws one over a photo. */
+function alarmLine(tokens: Record<string, string>): Rgba | null {
+  const drawn = Number.parseFloat(tokens['--photo-alert-edge-width'] ?? '0') > 0;
+  const [colour] = (drawn && coloursOf(tokens['--photo-alert-edge'] ?? '', tokens)) || [];
+  return colour?.a === 1 ? colour : null;
 }
+
+/**
+ * Whether a tile with an alarm still looks different from a plain tile: danger must always read as danger. `photo`: the
+ * colours that a photo behind the page can give it beside its own (`photoGrounds`). With a photo every kind of plain tile
+ * is looked at, wherever it stands, for what only the photo makes of it; a line around an alarm that stands out from both
+ * tells it from a tile with a ground of its own as well. On a floor plan an alarm is a label in the same colour: that is
+ * looked at for a theme that says itself how one is drawn.
+ */
+export function dangerStandsOut(tokens: Record<string, string>, photo: readonly Rgba[] = []): boolean {
+  const page = groundsOf(tokens, ['--page-bg']);
+  if (!page) return false;
+  const line = photo.length > 0 ? alarmLine(tokens) : null;
+  const isPane = (tile: readonly string[]): boolean => (coloursOf(tokens[tile[0]!] ?? '', tokens) ?? []).every(({ a }) => a >= PANE);
+  const apart = (tile: readonly string[], under: readonly string[], beneath: readonly Rgba[]): boolean => {
+    const [plain, alert] = [tile, ['--tile-alert-bg']].map((own) => groundsOf(tokens, [...own, ...under], ...beneath));
+    const around = line && isPane(tile) ? line : null;
+    return !!plain && !!alert && plain.every((a) => alert.every((b) => distance(a, b) >= DANGER_DISTANCE || (around !== null && [a, b].every((ground) => contrastOf(around, ground) >= MARK))));
+  };
+  const seen = [...page, ...photo];
+  if (!apart(['--tile-bg'], ['--section-bg'], seen)) return false;
+  const ownPlan = SAID_OF_PLAN.some((name) => tokens[name] !== undefined && tokens[name] !== rustigExpressive.components[name.slice(2)]);
+  if (ownPlan && ON_PLAN.some((drawn) => [['--section-bg'], []].some((under) => !apart(drawn, under, page)))) return false;
+  return photo.length === 0 || ([[PLAIN_IN_FRAME, ['--section-bg']], [PLAIN_ON_PAGE, []]] as const)
+    .every(([tiles, under]) => tiles.every((tile) => apart(tile, under, seen) || !apart(tile, under, page)));
+}
+
+/** What an ordinary tile lies on beside `--tile-bg`: one that is on, one that starts a flow, a camera, and one in a section without a frame. */
+export const TILE_GROUNDS: readonly string[] = ['--tile-on-bg', '--flow-bg', '--camera-bg', '--tile-frameless-bg'];
 
 /**
  * Whether a tile with attention looks different from a plain tile and from an alarm: attention must read as more than
@@ -210,15 +293,22 @@ export function warnStandsOut(tokens: Record<string, string>): boolean {
   return warn.every((a) => [...plain, ...alert].every((b) => distance(a, b) >= DANGER_DISTANCE));
 }
 
-const BLACK: Rgba = { r: 17 / 255, g: 17 / 255, b: 17 / 255, a: 1 };
 const WHITE: Rgba = { r: 1, g: 1, b: 1, a: 1 };
 
-/** For a place that is hard to read: black or white, whichever stands out most at its worst. Null for an unknown place. */
+/** For a place that is hard to read: black or white, whichever stands out most at its worst. Null for an unknown place, or one nobody knows the colours of. */
 export function betterText(tokens: Record<string, string>, id: string): '#111111' | '#ffffff' | null {
-  const pair = TEXT_PAIRS.find((item) => item.id === id);
+  const pair = pairOf(id);
   if (!pair) return null;
-  const grounds = groundsOf(tokens, pair.stack);
-  if (!grounds) return null;
-  const worst = (text: Rgba): number => Math.min(...grounds.map((ground) => contrastOf(text, ground)));
-  return worst(BLACK) >= worst(WHITE) ? '#111111' : '#ffffff';
+  // measured as every place is: a background in the colour of the text goes along with it
+  const [black, white] = (['#111111', '#ffffff'] as const).map((text) => legibility({ ...tokens, [pair.fg]: text }, [pair])[0]!.ratio) as [number, number];
+  if (black === 0) return null;
+  return black >= white ? '#111111' : '#ffffff';
+}
+
+/** Black or white, whichever reads best on a plain colour: one of the two always does. */
+export function inkOn(colour: string): '#000000' | '#ffffff' {
+  const [ground] = coloursOf(colour, {}) ?? [WHITE];
+  // so light is a colour that black and white stand out from alike
+  const middle = Math.sqrt(1.05 * 0.05) - 0.05;
+  return luminance(ground!) > middle ? '#000000' : '#ffffff';
 }

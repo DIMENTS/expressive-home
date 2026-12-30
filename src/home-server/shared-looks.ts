@@ -27,9 +27,10 @@ export function createSharedLooks(deps: { load(): unknown; save(doc: LooksDoc): 
 
   return {
     get: (): LooksDoc => doc,
-    apply: (ops: readonly LookOp[]): LooksDoc => commit(applyLookOps(doc, ops)),
+    /** `away`: the changes come from a page away from home, whose word on where CSS comes from does not count. */
+    apply: (ops: readonly LookOp[], options?: { away?: boolean }): LooksDoc => commit(applyLookOps(doc, ops, options)),
     /** Whether these changes keep all themes together within the limit. */
-    fits: (ops: readonly LookOp[]): boolean => withinTotal(doc, applyLookOps(doc, ops)),
+    fits: (ops: readonly LookOp[], options?: { away?: boolean }): boolean => withinTotal(doc, applyLookOps(doc, ops, options)),
     /** The built-in styles and the house's themes whose name holds what was typed, named in the language of the hub. */
     choices(query: string, language: Language = 'en'): ThemeChoice[] {
       const t = createTranslate(language);
@@ -48,11 +49,13 @@ export function createSharedLooks(deps: { load(): unknown; save(doc: LooksDoc): 
       commit(applyLookOps(doc, [{ house: { mode } }]));
     },
     /**
-     * "Alle apparaten weer in Rustig": the house and the dashboards; the number of rescues goes up, so every device
-     * follows the house again as soon as it sees it, also one that is away or closed now.
+     * "Alle apparaten weer in Rustig": the house, with what that follows, and the dashboards; the themes stay as they are,
+     * and so does which half of the world the house is in.
+     * The number of rescues goes up, so every device follows the house again as soon as it sees it, also one that is away
+     * or closed now.
      */
     reset(): LooksDoc {
-      return commit({ ...doc, house: { ...DEFAULT_HOUSE }, boards: {}, rescue: doc.rescue + 1 }, true);
+      return commit({ ...applyLookOps(doc, [{ liveHouse: { seed: null } }]), house: { ...DEFAULT_HOUSE }, boards: {}, rescue: doc.rescue + 1 }, true);
     },
     subscribe(listener: (revision: number, reset: boolean) => void): () => void {
       listeners.add(listener);

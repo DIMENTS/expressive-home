@@ -1,17 +1,20 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { RequestError, type LinkEvents } from '../../src/served/link';
 import { LOOKS_RETRY_MS, createLooksSync } from '../../src/served/looks-sync';
 import type { ThemeFile } from '../../src/theme/look';
 import { applyLookOps } from '../../src/theme/look-ops';
 import { emptyLooksDoc, type LooksDoc } from '../../src/theme/looks-doc';
+import { BY_LAMP, PAGE_BY_SKY } from '../helpers/live-themes';
 
 const A = 't-aaaaaaaaaaaaaaaa';
 const avond: ThemeFile = { format: 1, id: A, name: 'Avondlicht', maker: '', base: 'glas', seed: null, userSeed: true, knobs: {}, app: '' };
 
-function bed() {
+function bed(more: { away?: boolean } = {}) {
   const listeners: Record<string, ((value: unknown) => void)[]> = {};
   let hub: LooksDoc = emptyLooksDoc();
   let answer: 'ok' | 'use-only' | 'too-big' | 'offline' = 'ok';
+  /** What of a change makes the hub say that it is too big. */
+  let grows: readonly string[] = ['save'];
   const asked: string[] = [];
   const posted: unknown[][] = [];
   const timers: (() => void)[] = [];
@@ -29,7 +32,7 @@ function bed() {
         return doc;
       }
       if (answer === 'use-only') throw new RequestError(403, { error: 'use-only' });
-      if (answer === 'too-big' && (body as { ops: object[] }).ops.some((op) => 'save' in op)) throw new RequestError(413, { error: 'too-big' });
+      if (answer === 'too-big' && (body as { ops: object[] }).ops.some((op) => grows.some((kind) => kind in op))) throw new RequestError(413, { error: 'too-big' });
       hub = { ...applyLookOps(hub, (body as { ops: [] }).ops), revision: hub.revision + 1 };
       return hub;
     },
@@ -39,7 +42,7 @@ function bed() {
   let tooBig = 0;
   const sync = createLooksSync({
     link, adopt: (doc) => adopted.push(doc), refused: () => { refusals += 1; }, tooBig: () => { tooBig += 1; },
-    setTimeout: (fn, ms) => { expect(ms).toBe(LOOKS_RETRY_MS); timers.push(fn); return timers.length; }, clearTimeout: () => {},
+    setTimeout: (fn, ms) => { expect(ms).toBe(LOOKS_RETRY_MS); timers.push(fn); return timers.length; }, clearTimeout: () => {}, ...more,
   });
   const emit = <K extends keyof LinkEvents>(type: K, value: LinkEvents[K]) => { for (const listener of listeners[type] ?? []) listener(value); };
   const settle = () => new Promise((done) => { setTimeout(done, 0); });
@@ -48,7 +51,7 @@ function bed() {
     gate = new Promise((done) => { release = () => { gate = null; done(); }; });
     return release;
   };
-  return { sync, emit, settle, asked, posted: () => posted, adopted, timers, slowReads, refusals: () => refusals, tooBig: () => tooBig, setAnswer: (next: typeof answer) => { answer = next; }, setHub: (doc: LooksDoc) => { hub = doc; } };
+  return { sync, emit, settle, asked, posted: () => posted, adopted, timers, slowReads, refusals: () => refusals, tooBig: () => tooBig, setAnswer: (next: typeof answer, what = grows) => { answer = next; grows = what; }, setHub: (doc: LooksDoc) => { hub = doc; } };
 }
 
 test('when the stream opens, the looks are read if the hub has another number than this page knows', async () => {
@@ -229,4 +232,146 @@ test('the mark of a theme taken in always goes in a request of its own: a hub of
   bodies.push(...b.posted());
   expect(b.asked.length).toBeGreaterThan(posts);
   expect(bodies).toEqual([[{ save: avond }], [{ takenIn: { id: A, on: true } }], [{ house: { theme: A } }]]);
+});
+
+test.each([[true, 'other'], [undefined, 'house']] as const)('CSS that waits is shown as the hub will keep it: away from home (%s) it is %s', async (away, from) => {
+  const b = bed(away ? { away } : {});
+  b.setAnswer('offline');
+  b.sync.send([{ save: avond }, { css: { id: A, text: '::part(tile) { border-radius: 0 }', from: 'house' } }]);
+  await b.settle();
+  // the hub cannot be told yet, and has news of its own
+  b.setAnswer('ok');
+  b.setHub({ ...emptyLooksDoc(), revision: 3 });
+  b.emit('looks', { revision: 3 });
+  await b.settle();
+  expect(b.adopted.at(-1)).toMatchObject({ revision: 3, cssFrom: { [A]: from } });
+});
+
+test.each([
+  ['a theme', { liveTheme: { id: A, live: PAGE_BY_SKY } }],
+  ['the house', { liveHouse: { seed: BY_LAMP } }],
+  ['CSS alone', { css: { id: A, text: '::part(tile) { color: red }', from: 'house' } }],
+] as const)('what %s would follow or look like and is too big is dropped and told once, not sent again and again', async (_what, op) => {
+  const b = bed();
+  b.setHub({ ...emptyLooksDoc(), themes: [avond] });
+  b.emit('open', { revision: 0, role: 'edit', looks: 0, rescue: 0 });
+  await b.settle();
+  b.setAnswer('too-big', ['liveTheme', 'liveHouse', 'css']);
+  b.sync.send([op, { house: { mode: 'dark' } }]);
+  for (let i = 0; i < 6; i += 1) await b.settle();
+  expect([b.sync.pending(), b.timers.length, b.refusals()]).toEqual([0, 0, 0]);
+  expect(b.posted().length).toBeLessThanOrEqual(2);
+  expect(b.adopted.at(-1)!).not.toHaveProperty('live');
+  expect(b.adopted.at(-1)!.themes).toEqual([avond]);
+});
+
+test('what a change makes a theme follow is shown at once and goes along with the theme', async () => {
+  const b = bed();
+  b.emit('open', { revision: 0, role: 'edit', looks: 0, rescue: 0 });
+  await b.settle();
+  const ops = [{ save: avond }, { liveTheme: { id: A, live: PAGE_BY_SKY } }, { house: { theme: A } }];
+  b.sync.send(ops);
+  await b.settle();
+  expect(b.posted()).toEqual([ops]);
+  expect(b.adopted.at(-1)).toMatchObject({ house: { theme: A }, themes: [avond], live: { themes: { [A]: PAGE_BY_SKY } } });
+});
+
+test.each([
+  [{ seed: null }, { house: { south: true } }], [{ south: false }, { house: { seed: BY_LAMP } }], [{ seed: null, south: false }, undefined],
+] as const)('%j of the house only takes something away, so it still gets through beside something that is too large', async (liveHouse, live) => {
+  const b = bed();
+  b.setHub({ ...emptyLooksDoc(), themes: [avond], live: { house: { seed: BY_LAMP, south: true } } });
+  b.emit('open', { revision: 0, role: 'edit', looks: 0, rescue: 0 });
+  await b.settle();
+  b.setAnswer('too-big', ['liveTheme']);
+  const large = { liveTheme: { id: A, live: PAGE_BY_SKY } };
+  b.sync.send([{ liveHouse }, large]);
+  for (let i = 0; i < 6; i += 1) await b.settle();
+  expect(b.posted()).toEqual([[{ liveHouse }, large], [{ liveHouse }]]);
+  expect(b.adopted.at(-1)!.live).toEqual(live);
+});
+
+const B = 't-bbbbbbbbbbbbbbbb';
+const other: ThemeFile = { ...avond, id: B, name: 'Zee' };
+
+test('what only takes something away gets through, also beside a theme that is too large', async () => {
+  const b = bed();
+  const css = { version: 1, text: '::part(tile) { color: red }' };
+  b.setHub({ ...emptyLooksDoc(), themes: [{ ...avond, css }], cssFrom: { [A]: 'house' }, live: { house: { seed: BY_LAMP }, themes: { [A]: PAGE_BY_SKY } } });
+  b.emit('open', { revision: 0, role: 'edit', looks: 0, rescue: 0 });
+  await b.settle();
+  b.setAnswer('offline');
+  const away = [{ css: { id: A, text: null, from: 'house' } }, { liveTheme: { id: A, live: null } }, { liveHouse: null }, { house: { mode: 'dark' } }] as const;
+  b.sync.send(away);
+  b.sync.send([{ save: other }]);
+  await b.settle();
+  b.setAnswer('too-big', ['save']);
+  b.emit('open', { revision: 0, role: 'edit', looks: 0, rescue: 0 });
+  for (let i = 0; i < 6; i += 1) await b.settle();
+  expect(b.posted()).toEqual([[...away, { save: other }], away]);
+  expect([b.sync.pending(), b.tooBig()]).toEqual([0, 1]);
+  expect(b.adopted.at(-1)).toMatchObject({ house: { mode: 'dark' }, themes: [avond] });
+  expect(b.adopted.at(-1)!).not.toHaveProperty('live');
+  expect(b.adopted.at(-1)!.themes[0]).not.toHaveProperty('css');
+});
+
+test('what came along with a theme that was dropped goes with it, so that theme does not change by half', async () => {
+  const b = bed();
+  b.setHub({ ...emptyLooksDoc(), themes: [avond, other] });
+  b.emit('open', { revision: 0, role: 'edit', looks: 0, rescue: 0 });
+  await b.settle();
+  b.setAnswer('too-big');
+  // the first word about the theme is a change of its own; the rest came along with what was saved
+  const before = [{ liveTheme: { id: A, live: null } }] as const;
+  const after = [{ css: { id: B, text: null, from: 'house' } }, { house: { mode: 'dark' } }] as const;
+  b.sync.send([...before, { save: { ...avond, name: 'Groot' } }, { css: { id: A, text: null, from: 'house' } }, { liveTheme: { id: A, live: null } }, ...after]);
+  for (let i = 0; i < 6; i += 1) await b.settle();
+  expect(b.posted().slice(1)).toEqual([[...before, ...after]]);
+  expect([b.sync.pending(), b.tooBig()]).toEqual([0, 1]);
+});
+
+test('a hub that says too big to what only takes something away is not asked again and again', async () => {
+  const b = bed();
+  b.setAnswer('too-big', ['css']);
+  b.sync.send([{ css: { id: A, text: null, from: 'house' } }]);
+  for (let i = 0; i < 6; i += 1) await b.settle();
+  expect([b.posted().length, b.sync.pending(), b.timers.length, b.tooBig()]).toEqual([1, 0, 0, 1]);
+});
+
+describe('whoever sent a change hears what became of it', () => {
+  const B = 't-bbbbbbbbbbbbbbbb';
+  const told = (kept: Promise<boolean>): boolean[] => {
+    const heard: boolean[] = [];
+    void kept.then((one) => heard.push(one));
+    return heard;
+  };
+
+  test('that the hub has it, once it has all of it, and nothing while it cannot be reached', async () => {
+    const b = bed();
+    b.setAnswer('offline');
+    const heard = told(b.sync.send([{ save: avond }, { house: { theme: A } }]));
+    await b.settle();
+    expect(heard).toEqual([]);
+    b.setAnswer('ok');
+    b.timers.at(-1)!();
+    await b.settle();
+    expect(heard).toEqual([true]);
+    expect(await b.sync.send([])).toBe(true);
+  });
+
+  test('that it was too much, also when what came with it was kept, and nothing of that to whoever else sent something', async () => {
+    const b = bed();
+    b.setAnswer('too-big');
+    const [mine, other] = [told(b.sync.send([{ save: avond }, { house: { mode: 'dark' } }])), told(b.sync.send([{ house: { mode: 'light' } }]))];
+    for (let i = 0; i < 4; i += 1) await b.settle();
+    expect([mine, other]).toEqual([[false], [true]]);
+  });
+
+  test('that this device may not', async () => {
+    const b = bed();
+    b.setAnswer('use-only');
+    const [one, two] = [told(b.sync.send([{ save: avond }])), told(b.sync.send([{ save: { ...avond, id: B } }]))];
+    for (let i = 0; i < 4; i += 1) await b.settle();
+    expect([one, two]).toEqual([[false], [false]]);
+  });
 });

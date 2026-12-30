@@ -214,6 +214,34 @@ test('a pill that changes width, as with its tick, has the pills measured again,
   }
 });
 
+test('put somewhere else on the page the pills are measured again when the tile changes width', async () => {
+  const watching = new Map<{ told(): void }, Set<Element>>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(readonly told: () => void) { watching.set(this, new Set()); }
+    observe(element: Element): void { watching.get(this)!.add(element); }
+    disconnect(): void { watching.get(this)!.clear(); }
+  });
+  let room = 600;
+  const widths = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('pills') ? room : this.classList.contains('plus') ? 48 : 80;
+  });
+  try {
+    const s = await setup(spec('single', { zone: 'living' }));
+    const fits = () => s.pills().filter((pill) => !pill.classList.contains('spare')).map((pill) => pill.text);
+    expect(fits()).toEqual(['Avond', 'Film', 'Lezen']);
+    document.body.appendChild(document.createElement('div')).append(s.tile);
+    await s.tile.updateComplete;
+    await s.face.updateComplete;
+    room = 200;
+    for (const [observer, elements] of watching) if (elements.has(inside(s.face, '.pills'))) observer.told();
+    await s.face.updateComplete;
+    expect(fits()).toEqual(['Avond']);
+  } finally {
+    widths.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 test('the face takes the whole tile, also where the tile lays out in a row, as on a phone: else the pills measure a box of their own width', async () => {
   const s = await setup(spec('single', { zone: 'living' }));
   expect(getComputedStyle(s.face).flexGrow).toBe('1');

@@ -201,6 +201,31 @@ test('the right of a device, and taking it away', async ({ browser }) => {
   await s.context.close();
 });
 
+test('what is refused goes back to what the hub has, also when the page never heard that the change before had arrived', async ({ browser }) => {
+  const { link } = await hand<{ link: string }>('getcode', { role: 'use' });
+  await pairWith(link, 'Tablet');
+  const s = await settings(browser, { width: 360 });
+  await expect(s.page.getByLabel('Wat mag Tablet?')).toHaveValue('use');
+  // both arrive; what the page asks afterwards does not come
+  await hand('slow-settings', { ms: 1000 });
+  await s.page.getByLabel('Wat mag Tablet?').selectOption('edit');
+  await s.page.getByLabel('Naam van Tablet in flows').fill('Keuken');
+  await s.page.getByLabel('Naam van Tablet in flows').blur();
+  await expect.poll(() => hand('devices')).toMatchObject([{ role: 'edit', name: 'Keuken' }]);
+  await hand('refuse-settings', { on: true });
+  await hand('slow-settings', { ms: 0 });
+  // it goes by its new name at once
+  const right = s.page.getByLabel('Wat mag Keuken?');
+  const name = s.page.getByLabel('Naam van Keuken in flows');
+  await right.selectOption('use');
+  await expect(right).toHaveValue('edit');
+  await name.fill('Zolder');
+  await name.blur();
+  await expect(name).toHaveValue('Keuken');
+  await hand('refuse-settings', { on: false });
+  await s.context.close();
+});
+
 test('the buttons of the flows are named, and the key for flows is one of three choices', async ({ browser }) => {
   await hand('buttons', { names: ['Welterusten', 'Film <i>kijken</i>'] });
   const s = await settings(browser);

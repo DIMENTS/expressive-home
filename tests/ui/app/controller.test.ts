@@ -7,14 +7,23 @@ import type { CapabilityValue, Device, HomeySnapshot, RawHomey } from '../../../
 import { cap, device } from '../../helpers/build';
 import { createSwitchableTranslate, t } from '../../../src/i18n';
 import { boardFromDashboard } from '../../../src/layout/board';
-import { board, hubLayout, overview, ownSection } from '../../helpers/layout';
+import type { LayoutEdit } from '../../../src/layout/edit';
+import { ROOMS_ID, roomBoardId, type DashboardLayout, type HubLayout, type TileLayout } from '../../../src/layout/types';
+import { houseRaw } from '../../../src/mock/house';
+import { board, hubLayout, overview, ownSection, sensorTile } from '../../helpers/layout';
+import { listTile, STORE } from '../../helpers/lists';
+import { BY_LAMP, BY_SKY, PAGE_BY_SKY } from '../../helpers/live-themes';
+import { album, backdrop, roomPhoto } from '../../helpers/photos';
 import { createStore } from '../../../src/state/store';
 import { createDefaultConfig, type AppConfig, type ConfigStore } from '../../../src/storage/config';
+import { mergeChoices } from '../../../src/storage/layout-normalize';
 import { createLocalConfigStore } from '../../../src/storage/local-store';
+import { createFollowStore } from '../../../src/storage/follow-store';
 import { createLooksStore } from '../../../src/storage/looks-store';
 import { emptyLooksDoc } from '../../../src/theme/looks-doc';
 import { defaultWall, emptyWallHub, withWallHub } from '../../../src/wall/settings';
 import { CONTROL_TIMEOUT_MS, PERMISSION_HINT_MS, REBUILD_QUIET_MS, RESTORED_MS, START_RETRY_MS, createController, type ControllerDeps } from '../../../src/ui/app/controller';
+import type { Slots } from '../../../src/value-text/types';
 
 const ID = '5f2a00000000000000000c81';
 
@@ -82,7 +91,7 @@ function fakeHub(snapshot: HomeySnapshot = toSnapshot(camperRaw as unknown as Ra
   return hub;
 }
 
-function setup(options: { saved?: Partial<AppConfig['connection']> | null; hub?: ReturnType<typeof fakeHub>; scopes?: string[]; extra?: Device[]; browser?: string[]; peek?: ConfigStore['peek']; looks?: Pick<ControllerDeps, 'looksStore' | 'lookRole' | 'sendLooks'> } = {}) {
+function setup(options: { saved?: Partial<AppConfig['connection']> | null; hub?: ReturnType<typeof fakeHub>; scopes?: string[]; extra?: Device[]; browser?: string[]; peek?: ConfigStore['peek']; looks?: Pick<ControllerDeps, 'looksStore' | 'followStore' | 'lookRole' | 'sendLooks'>; lostThemes?: () => readonly string[] } = {}) {
   const configStore = memoryConfig(options.saved ?? null);
   if (options.peek) configStore.peek = options.peek;
   const snapshot = toSnapshot(camperRaw as unknown as RawHomey);
@@ -98,6 +107,7 @@ function setup(options: { saved?: Partial<AppConfig['connection']> | null; hub?:
     configStore, store, createRealClient, createDemoClient: () => demo, notify,
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     t: createSwitchableTranslate('nl'), browserLanguages: options.browser ?? ['nl-NL'], ...options.looks,
+    ...(options.lostThemes ? { lostThemes: options.lostThemes } : {}),
   };
   const controller = createController(deps);
   const run = () => { const f = flush; flush = null; f?.(); };
@@ -1598,6 +1608,30 @@ test('a layout file leaves the colour and light or dark alone where this device 
   expect(looks.device()).toMatchObject({ followStyle: true, mode: 'dark' });
 });
 
+test('what follows the sky or a lamp is in what the app shows at once, and kept where this device keeps it', async () => {
+  const items = new Map<string, string>();
+  const storage = { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => { items.set(key, value); }, removeItem: (key: string) => { items.delete(key); } };
+  const stores = () => ({ looksStore: createLooksStore(storage), followStore: createFollowStore(storage) });
+  const c = await connected({ looks: stores() });
+  expect(c.state().look).toMatchObject({ live: undefined, follow: null });
+  const theme = { format: 1 as const, id: 't-eigen00000000000', name: 'Eigen', maker: '', base: 'glas' as const, seed: null, userSeed: true, knobs: {}, app: '' };
+  expect(c.controller.saveTheme(theme, 'house', false, PAGE_BY_SKY)).toBe(true);
+  expect(c.controller.setFollow('device', BY_LAMP)).toBe(true);
+  expect(c.controller.setFollowLamp({ deviceId: 'lamp-1' })).toBe(true);
+  expect(c.controller.setFollow('theme', BY_LAMP, theme.id)).toBe(true);
+  const { live, follow } = c.state().look;
+  expect([live, follow]).toEqual([{ themes: { [theme.id]: { ...PAGE_BY_SKY, seed: BY_LAMP } } }, { seed: BY_LAMP, lamp: { deviceId: 'lamp-1' } }]);
+  expect((await connected({ looks: stores() })).state().look).toMatchObject({ live, follow });
+  // on the example house it is tried without a trace
+  const before = new Map(items);
+  await c.controller.startDemo();
+  c.controller.setFollow('device', BY_SKY);
+  expect(c.state().look.follow!.seed).toEqual(BY_SKY);
+  c.controller.leaveDemo();
+  expect(c.state().look.follow).toEqual(follow);
+  expect(['dashboard.looks.follow', 'dashboard.looks.live'].map((key) => items.get(key))).toEqual(['dashboard.looks.follow', 'dashboard.looks.live'].map((key) => before.get(key)));
+});
+
 // ----- the dashboard to start with -----
 
 const HUB = '5f2a00000000000000000c81';
@@ -1884,10 +1918,547 @@ test('kiosk mode: nothing of the dashboard itself can be changed, on a hub and o
   expect(s.controller.getState().editing).toBe(false);
 });
 
+test('a device that is set up as a wall tablet says so', async () => {
+  const c = await connected();
+  expect(c.controller.status().wall).toBe(false);
+  c.controller.setWall({ ...defaultWall(), on: true });
+  expect(c.controller.status().wall).toBe(true);
+});
+
+test('a change says whether it changed anything', async () => {
+  const c = await connected();
+  const board: DashboardLayout = { id: 'd-1', name: 'Tuin', icon: null, sections: [] };
+  expect(c.controller.edit({ type: 'add-dashboard', dashboard: board })).toBe(true);
+  // it is there already
+  expect(c.controller.edit({ type: 'add-dashboard', dashboard: board })).toBe(false);
+  c.controller.setWall({ ...defaultWall(), kiosk: true });
+  expect(c.controller.edit({ type: 'remove-dashboard', dashboardId: 'd-1' })).toBe(false);
+});
+
 test('kiosk mode from another tab ends editing here too', async () => {
   const c = await connected();
   c.controller.setEditing(true);
   c.configStore.stored().wall = { ...defaultWall(), kiosk: true };
   await c.controller.reloadStored();
   expect([c.state().wall.kiosk, c.state().editing, c.controller.status().canArrange]).toEqual([true, false, false]);
+});
+
+// ----- texts with values -----
+
+const greeting = { text: 'Hallo, {greeting}' };
+const greetingNow = (c: Awaited<ReturnType<typeof connected>>) => c.state().layout.dashboards.find((d) => d.id === 'overview')!.greeting;
+
+test('a greeting on the automatic overview does not freeze it, and undo brings the one before back', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'set-greeting', dashboardId: 'overview', greeting });
+  c.controller.edit({ type: 'set-greeting', dashboardId: 'overview', greeting: { text: 'Dag' } });
+  expect([c.overviewSections(), greetingNow(c)]).toEqual([null, { text: 'Dag' }]);
+  c.controller.undo();
+  expect(greetingNow(c)).toEqual(greeting);
+  c.controller.undo();
+  expect([c.overviewSections(), greetingNow(c), c.state().canUndo]).toEqual([null, undefined, false]);
+});
+
+test('undo leaves what was chosen for the whole house', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'set-greeting', dashboardId: 'overview', greeting });
+  await settle();
+  // chosen on another device: no step to undo here
+  const [houseSlots, themeSlots] = [{ sun: { deviceId: 'device-1' } }, { glas: { out: { deviceId: 'device-1' } } }];
+  Object.assign(c.configStore.stored().layouts[ID]!, { houseSlots, themeSlots });
+  await c.controller.reloadStored();
+  expect(c.state().layout).toMatchObject({ houseSlots, themeSlots });
+  c.controller.undo();
+  expect(greetingNow(c)).toBeUndefined();
+  expect(c.state().layout).toMatchObject({ houseSlots, themeSlots });
+});
+
+test('undoing that a device was forgotten brings its places in a theme and the house back', async () => {
+  const c = await connected();
+  c.moveFirstLight();
+  await settle();
+  const slots = { sun: { deviceId: 'device-1' }, wind: { deviceId: 'device-2', capabilityId: 'measure_power' } };
+  const greets = { text: 'Hallo {sun}', slots: { sun: slots.sun } };
+  const places = { themeSlots: { glas: { sun: slots.sun }, helder: slots }, houseSlots: slots };
+  const stored = c.configStore.stored().layouts[ID]!;
+  Object.assign(stored, places);
+  stored.dashboards[0]!.greeting = greets;
+  await c.controller.reloadStored();
+  const lamp = structuredClone(c.store.getDevice('device-1')!);
+  const forget = async () => {
+    c.hub.emit({ type: 'deviceRemoved', deviceId: 'device-1' });
+    await c.quiet();
+    c.controller.acknowledgeGone();
+  };
+  await forget();
+  const left = { wind: slots.wind };
+  expect(greetingNow(c)).toEqual({ text: 'Hallo {sun}' });
+  expect([c.state().layout.themeSlots, c.state().layout.houseSlots]).toEqual([{ helder: left }, left]);
+  c.controller.undo();
+  expect(greetingNow(c)).toEqual(greets);
+  expect(c.state().layout).toMatchObject(places);
+  expect(c.state().layout.names['device-1']).toBe(lamp.name);
+  // chosen anew on another device in between: that stays, and only what nobody touched since comes back
+  await forget();
+  await settle();
+  const other = { rain: { deviceId: 'device-3' } };
+  Object.assign(c.configStore.stored().layouts[ID]!, { houseSlots: other });
+  await c.controller.reloadStored();
+  c.controller.undo();
+  expect(c.state().layout).toMatchObject({ themeSlots: places.themeSlots });
+  expect(c.state().layout.houseSlots).toEqual(other);
+});
+
+test('the devices for a theme and for the house are one step to undo each, and leave the overview automatic', async () => {
+  const c = await connected();
+  const [lamp, sun] = [{ deviceId: 'device-1' }, { deviceId: 'device-2', capabilityId: 'measure_power' }];
+  const places = () => { const { themeSlots, houseSlots } = c.state().layout; return [themeSlots, houseSlots]; };
+  c.controller.edit({ type: 'set-theme-slots', themeId: 'glas', slots: { lamp } });
+  c.controller.edit({ type: 'set-theme-slots', themeId: 'glas', slots: { lamp, sun } });
+  c.controller.edit({ type: 'set-house-slots', slots: { sun } });
+  expect([places(), c.overviewSections()]).toEqual([[{ glas: { lamp, sun } }, { sun }], null]);
+  await settle();
+  expect(c.configStore.stored().layouts[ID]).toMatchObject({ themeSlots: { glas: { lamp, sun } }, houseSlots: { sun } });
+  // the same again is no step
+  c.controller.edit({ type: 'set-house-slots', slots: { sun } });
+  c.controller.undo();
+  expect(places()).toEqual([{ glas: { lamp, sun } }, undefined]);
+  c.controller.undo();
+  expect(places()).toEqual([{ glas: { lamp } }, undefined]);
+  c.controller.undo();
+  expect([places(), c.state().canUndo, c.overviewSections()]).toEqual([[undefined, undefined], false, null]);
+});
+
+test('undoing the devices for one theme leaves those that another device chose for another theme since', async () => {
+  const c = await connected();
+  const [lamp, sun] = [{ deviceId: 'device-1' }, { deviceId: 'device-2' }];
+  c.controller.edit({ type: 'set-theme-slots', themeId: 'glas', slots: { lamp } });
+  await settle();
+  Object.assign(c.configStore.stored().layouts[ID]!, { themeSlots: { glas: { lamp }, helder: { sun } } });
+  await c.controller.reloadStored();
+  c.controller.undo();
+  expect(c.state().layout.themeSlots).toEqual({ helder: { sun } });
+});
+
+test('a place taken away and chosen again goes back in two steps, also when another device chose something in between', async () => {
+  const c = await connected();
+  const [one, two, sun] = [{ deviceId: 'device-1' }, { deviceId: 'device-2' }, { deviceId: 'device-3' }];
+  const choose = async (slots: Slots) => { c.controller.edit({ type: 'set-theme-slots', themeId: 'glas', slots }); await settle(); };
+  const glas = () => c.state().layout.themeSlots?.['glas'];
+  await choose({ lamp: one, sun });
+  const sent = structuredClone(c.configStore.stored().layouts[ID]!);
+  await choose({ sun });
+  await choose({ sun, lamp: two });
+  // what the hub has by then goes first, so the places come back in its order
+  const stored = c.configStore.stored().layouts[ID]!;
+  Object.assign(stored, mergeChoices({ ...sent, houseSlots: { sun } }, sent, stored, 'here'));
+  await c.controller.reloadStored();
+  expect([Object.keys(glas()!), c.state().layout.houseSlots]).toEqual([['lamp', 'sun'], { sun }]);
+  c.controller.undo();
+  expect(glas()).toEqual({ sun });
+  c.controller.undo();
+  expect(glas()).toEqual({ lamp: one, sun });
+  c.controller.undo();
+  expect([glas(), c.state().layout.houseSlots, c.state().canUndo]).toEqual([undefined, { sun }, false]);
+});
+
+test('steps that go on as one go back as one, in whatever order they name the places', async () => {
+  const c = await connected();
+  const [one, two] = [{ deviceId: 'device-1' }, { deviceId: 'device-2' }];
+  c.controller.edit({ type: 'set-house-slots', slots: { lamp: one, sun: one } }, 'places');
+  c.controller.edit({ type: 'set-house-slots', slots: { sun: one, lamp: two } }, 'places');
+  c.controller.undo();
+  expect([c.state().layout.houseSlots, c.state().canUndo]).toEqual([undefined, false]);
+});
+
+test('the places of a theme that this page saw go leave with the next step, not before', async () => {
+  let lost: string[] = [];
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' }, lostThemes: () => lost });
+  await s.controller.start();
+  const themes = () => s.controller.getState().layout.themeSlots;
+  const slots = { lamp: { deviceId: 'device-1' } };
+  s.controller.edit({ type: 'set-theme-slots', themeId: 't-0123456789abcdef', slots });
+  s.controller.edit({ type: 'set-theme-slots', themeId: 'glas', slots });
+  lost = ['t-0123456789abcdef'];
+  await s.controller.reloadStored();
+  expect(Object.keys(themes()!)).toEqual(['t-0123456789abcdef', 'glas']);
+  s.controller.edit({ type: 'set-greeting', dashboardId: 'overview', greeting });
+  expect(themes()).toEqual({ glas: slots });
+  s.controller.undo();
+  expect(Object.keys(themes()!)).toEqual(['t-0123456789abcdef', 'glas']);
+});
+
+test('the greeting stays when the overview is frozen and when it goes back to automatic', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'set-greeting', dashboardId: 'overview', greeting });
+  c.moveFirstLight();
+  expect([c.overviewSections() === null, greetingNow(c)]).toEqual([false, greeting]);
+  c.controller.resetOverview();
+  expect([c.overviewSections(), greetingNow(c)]).toEqual([null, greeting]);
+});
+
+/** The layout file of the connected app, with other choices for the whole house. */
+const exported = (c: Awaited<ReturnType<typeof connected>>, extra: Record<string, unknown>) => JSON.stringify({ ...JSON.parse(c.controller.exportLayout(new Date())!.text), ...extra });
+
+test('a file of another house lets go of the devices that are not here', async () => {
+  const c = await connected();
+  const slots = { here: { deviceId: 'device-1' }, away: { deviceId: 'elsewhere', capabilityId: 'measure_temperature' } };
+  const kept = { here: { deviceId: 'device-1' } };
+  c.controller.edit({ type: 'set-greeting', dashboardId: 'overview', greeting: { text: '{here} {away}', slots } });
+  const text = exported(c, { homeyId: 'f'.repeat(24), houseSlots: slots, themeSlots: { glas: slots, helder: { away: slots.away } } });
+  expect(c.controller.importLayout(text)).toEqual({ ok: true, dropped: 0, otherHub: true });
+  expect(greetingNow(c)).toEqual({ text: '{here} {away}', slots: kept });
+  expect(c.state().layout).toMatchObject({ houseSlots: kept });
+  expect(c.state().layout.themeSlots).toEqual({ glas: kept });
+  expect(JSON.stringify(c.state().layout)).not.toContain('elsewhere');
+});
+
+test('a file of another house brings the template of a tile, without its devices that are not here, and undo is one step', async () => {
+  const c = await connected();
+  const use = 'tpl-0000000000000042';
+  const slots = { here: { deviceId: 'device-1' }, away: { deviceId: 'elsewhere', capabilityId: 'measure_temperature' } };
+  const templates = () => c.state().layout.dashboards.flatMap((d) => d.sections ?? []).flatMap((s) => s.tiles).flatMap((tile) => (tile.template ? [tile.template] : []));
+  const dashboards = [{ id: 'overview', name: null, icon: null, sections: null }, { id: 'd-1', name: 'Een', icon: null, sections: [{
+    id: 'own:a', kind: 'own', column: 'left', name: 'A', icon: null, hero: null, tiles: [
+      { ...sensorTile('t-1', 'device-2'), template: { use, slots } }, { ...sensorTile('t-2', 'device-2'), template: { use: false } }, { ...sensorTile('t-3', 'elsewhere'), template: { use } },
+    ],
+  }] }];
+  expect(c.controller.importLayout(exported(c, { homeyId: 'f'.repeat(24), dashboards }))).toEqual({ ok: true, dropped: 1, otherHub: true });
+  expect(templates()).toEqual([{ use, slots: { here: slots.here } }, { use: false }]);
+  const choose = (tileId: string, template: TileLayout['template'] | null) => c.controller.edit({ type: 'set-tile', dashboardId: 'd-1', tileId, patch: { template: template ?? null } });
+  // a device for it, chosen with one edit, is one step back
+  choose('t-1', { use, slots: { here: { deviceId: 'device-2' } } });
+  choose('t-2', null);
+  expect(templates()).toEqual([{ use, slots: { here: { deviceId: 'device-2' } } }]);
+  c.controller.undo();
+  expect(templates()).toEqual([{ use, slots: { here: { deviceId: 'device-2' } } }, { use: false }]);
+  c.controller.undo();
+  expect(templates()).toEqual([{ use, slots: { here: slots.here } }, { use: false }]);
+});
+
+test('a file with places for the house brings them, one without leaves those of this house', async () => {
+  const c = await connected();
+  const [one, two] = [{ sun: { deviceId: 'device-1' } }, { sun: { deviceId: 'device-2' } }];
+  c.controller.importLayout(exported(c, { houseSlots: one, themeSlots: { glas: one } }));
+  expect(c.state().layout).toMatchObject({ houseSlots: one, themeSlots: { glas: one } });
+  c.controller.importLayout(exported(c, { houseSlots: two, themeSlots: undefined }));
+  expect(c.state().layout).toMatchObject({ houseSlots: two, themeSlots: { glas: one } });
+  c.controller.importLayout(exported(c, { houseSlots: undefined, themeSlots: undefined }));
+  expect(c.state().layout).toMatchObject({ houseSlots: two, themeSlots: { glas: one } });
+});
+
+test('a file that is loaded without the right to read devices keeps the devices in its texts', async () => {
+  const c = await connected();
+  const text = exported(c, { houseSlots: { sun: { deviceId: 'elsewhere' } } });
+  const other = await connected({ hub: (() => { const snap = toSnapshot(camperRaw as unknown as RawHomey); snap.scopes = ['homey.zone.readonly']; snap.devices = {}; return fakeHub(snap); })() });
+  other.controller.importLayout(text);
+  expect(other.state().layout.houseSlots).toEqual({ sun: { deviceId: 'elsewhere' } });
+});
+
+// ----- pop-ups -----
+
+test('how a room opens is kept for the whole house: a setting, with nothing to undo; as a page is not written down', async () => {
+  const c = await connected();
+  expect([c.state().roomsOpen, c.state().canUndo]).toEqual(['page', false]);
+  c.controller.setRoomsOpen('popup');
+  await settle();
+  expect([c.state().roomsOpen, c.state().canUndo, c.configStore.stored().layouts[ID]!.roomsOpen]).toEqual(['popup', false, 'popup']);
+  c.controller.setRoomsOpen('page');
+  await settle();
+  expect([c.state().roomsOpen, Object.hasOwn(c.configStore.stored().layouts[ID]!, 'roomsOpen')]).toEqual(['page', false]);
+});
+
+test('kiosk mode leaves how a room opens as it is', async () => {
+  const c = await connected();
+  c.controller.setWall({ ...defaultWall(), kiosk: true });
+  c.controller.setRoomsOpen('popup');
+  await settle();
+  expect([c.state().roomsOpen, c.state().layout.roomsOpen]).toEqual(['page', undefined]);
+});
+
+test('undo and a file leave how a room opens as it was chosen here', async () => {
+  const c = await connected();
+  const plain = exported(c, {});
+  c.moveFirstLight();
+  c.controller.setRoomsOpen('popup');
+  c.controller.undo();
+  expect([c.overviewSections(), c.state().roomsOpen]).toEqual([null, 'popup']);
+  expect(c.controller.importLayout(plain)).toMatchObject({ ok: true });
+  expect(c.state().roomsOpen).toBe('popup');
+});
+
+test('undo leaves how a room opens', async () => {
+  const c = await connected();
+  c.moveFirstLight();
+  await settle();
+  // chosen on another device: no step to undo here
+  Object.assign(c.configStore.stored().layouts[ID]!, { roomsOpen: 'popup' });
+  await c.controller.reloadStored();
+  expect(c.state()).toMatchObject({ canUndo: true, layout: { roomsOpen: 'popup' } });
+  c.controller.undo();
+  expect([c.overviewSections(), c.state().layout.roomsOpen]).toEqual([null, 'popup']);
+});
+
+test('a file that chooses nothing for the house leaves how a room opens, one that does brings it', async () => {
+  const c = await connected();
+  const plain = exported(c, {});
+  expect(c.controller.importLayout(exported(c, { roomsOpen: 'popup' }))).toMatchObject({ ok: true });
+  expect(c.state().layout.roomsOpen).toBe('popup');
+  await settle();
+  expect(c.configStore.stored().layouts[ID]!.roomsOpen).toBe('popup');
+  c.controller.importLayout(plain);
+  expect(c.state().layout.roomsOpen).toBe('popup');
+  // undoing a file takes back what it brought
+  c.controller.undo();
+  c.controller.undo();
+  expect(c.state().layout).not.toHaveProperty('roomsOpen');
+});
+
+test('putting a dashboard in the bar or out of it does not freeze the automatic overview', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'add-dashboard', dashboard: { id: 'd-a', name: 'Pop-ups', icon: null, sections: [] } });
+  c.controller.edit({ type: 'set-in-bar', dashboardId: 'overview', shown: false });
+  expect([c.overviewSections(), c.state().layout.dashboards[0]]).toEqual([null, expect.not.objectContaining({ inBar: false })]);
+  c.controller.edit({ type: 'set-in-bar', dashboardId: 'd-a', shown: false });
+  expect([c.overviewSections(), c.state().layout.dashboards[1]!.inBar]).toEqual([null, false]);
+  c.controller.undo();
+  expect(c.state().layout.dashboards[1]).not.toHaveProperty('inBar');
+});
+
+/** The first dashboard is outside the bar, and the Overzicht is the last. */
+const hiddenFirst = () => hubLayout([
+  board('d-pop', [ownSection('own:s-a')], { name: 'Pop-ups', inBar: false }), board('d-buiten', [ownSection('own:s-b')], { name: 'Buiten' }), overview(null),
+]);
+
+test('a device begins with the first dashboard in the bar, unless another was chosen for it', async () => {
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
+  s.configStore.stored().layouts = { [ID]: hiddenFirst() };
+  await s.controller.start();
+  expect(s.controller.getState().boardId).toBe('d-buiten');
+  // chosen for this device: it opens, also outside the bar
+  s.controller.setStartBoard('d-pop');
+  s.controller.openStart();
+  expect(s.controller.getState().boardId).toBe('d-pop');
+});
+
+test('where the open dashboard goes away the first in the bar opens, also from a file', async () => {
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' } });
+  s.configStore.stored().layouts = { [ID]: hiddenFirst() };
+  await s.controller.start();
+  s.run();
+  s.controller.openBoard('d-buiten');
+  s.controller.edit({ type: 'remove-dashboard', dashboardId: 'd-buiten' });
+  expect([s.controller.getState().boardId, s.controller.getState().layout.dashboards.map((d) => d.id)]).toEqual(['overview', ['d-pop', 'overview']]);
+  const text = s.controller.exportLayout(new Date())!.text;
+  s.controller.openBoard('d-pop');
+  expect(s.controller.importLayout(text)).toMatchObject({ ok: true });
+  expect(s.controller.getState().boardId).toBe('overview');
+});
+
+// ----- a dashboard that is not open -----
+
+/** The house with rooms, and dashboards of every kind: one that fills itself, columns, a grid, one widget and one outside the bar. */
+async function houseWithBoards() {
+  const house = toSnapshot(houseRaw('nl'));
+  const [first, second, third] = Object.values(house.devices).filter((d) => d.capabilities['measure_temperature']).map((d) => d.id);
+  const s = setup({ saved: { homeyId: ID, apiKey: 'k' }, hub: fakeHub(house) });
+  s.configStore.stored().layouts = { [ID]: hubLayout([
+    overview(null),
+    board('d-columns', [ownSection('own:s-a', [sensorTile('t-1', first!)]), ownSection('own:s-b', [sensorTile('t-2', second!)], { column: 'right' })]),
+    board('d-grid', [ownSection('own:s-c', [], { column: 'right' }), ownSection('own:s-d')], { arrangement: { kind: 'grid', columns: 3 } }),
+    board('d-panel', [ownSection('own:panel:d-panel', [sensorTile('t-3', third!)])], { arrangement: { kind: 'panel' } }),
+    board('d-hidden', [ownSection('own:s-e', [sensorTile('t-4', first!)])], { inBar: false }),
+  ]) };
+  return s;
+}
+
+test('a dashboard that is not open can be looked at as it would be drawn, and nothing changes by it', async () => {
+  const s = await houseWithBoards();
+  expect(s.controller.peekBoard('overview')).toBeNull();
+  await s.controller.start();
+  s.run();
+  await settle();
+  const before = s.controller.getState();
+  const changed = vi.fn();
+  s.controller.subscribe(changed);
+  const kept = JSON.stringify(s.configStore.stored());
+  const saves = vi.mocked(s.configStore.save).mock.calls.length;
+  const ids = [...before.layout.dashboards.map((d) => d.id), ROOMS_ID, roomBoardId('living')];
+  const peeked = ids.map((id) => s.controller.peekBoard(id));
+  expect(peeked.map((view) => view?.id)).toEqual(ids);
+  expect([s.controller.peekBoard('d-gone'), s.controller.peekBoard(roomBoardId('nowhere'))]).toEqual([null, null]);
+  expect([s.controller.getState() === before, changed.mock.calls.length, vi.mocked(s.configStore.save).mock.calls.length, JSON.stringify(s.configStore.stored())]).toEqual([true, 0, saves, kept]);
+  // what stands there once it is open is the same
+  for (const [index, id] of ids.entries()) {
+    s.controller.openBoard(id);
+    expect([id, s.controller.getState().boardId, s.controller.getState().board]).toEqual([id, id, peeked[index]]);
+  }
+  expect(peeked[ids.indexOf('d-hidden')]!.left).toHaveLength(1);
+});
+
+test('the screen with the rooms cannot be looked at while it is hidden', async () => {
+  const s = await houseWithBoards();
+  await s.controller.start();
+  s.run();
+  s.controller.setRooms(false);
+  expect([s.controller.peekBoard(ROOMS_ID), s.controller.peekBoard(roomBoardId('living')), s.controller.peekBoard('d-columns')?.id]).toEqual([null, null, 'd-columns']);
+});
+
+// ----- photos -----
+
+/** Something chosen on another device: no step to undo here. */
+async function elsewhere(c: Awaited<ReturnType<typeof connected>>, change: Partial<HubLayout>) {
+  // every change made here is saved by now
+  for (let i = 0; i < 5; i += 1) await settle();
+  Object.assign(c.configStore.stored().layouts[ID]!, change);
+  await c.controller.reloadStored();
+}
+
+test('a photo behind the automatic overview leaves it automatic, one behind a section of it does not', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'set-backdrop', dashboardId: 'overview', backdrop: backdrop('meer') });
+  expect([c.overviewSections(), c.state().layout.dashboards[0]!.backdrop]).toEqual([null, backdrop('meer')]);
+  c.controller.edit({ type: 'set-section-backdrop', dashboardId: 'overview', sectionId: 'type:lights', backdrop: backdrop('tuin') });
+  expect(c.overviewSections()!.find((section) => section.id === 'type:lights')!.backdrop).toEqual(backdrop('tuin'));
+  expect(c.sectionOf('type:lights')!.backdrop).toEqual(backdrop('tuin'));
+  // the photo of the dashboard stays when it is frozen, and when it is automatic again
+  expect(c.state().layout.dashboards[0]!.backdrop).toEqual(backdrop('meer'));
+  c.controller.resetOverview();
+  expect([c.overviewSections(), c.state().layout.dashboards[0]!.backdrop]).toEqual([null, backdrop('meer')]);
+  c.controller.undo();
+  c.controller.undo();
+  expect([c.overviewSections(), c.state().layout.dashboards[0]!.backdrop]).toEqual([null, backdrop('meer')]);
+  c.controller.undo();
+  expect([c.state().layout.dashboards[0]!.backdrop, c.state().canUndo]).toEqual([undefined, false]);
+});
+
+test('undo brings back the photo of a room, the photo of all dashboards and an album, exactly as they were', async () => {
+  const c = await connected();
+  const start = { backdrop: backdrop('strand', { veil: 30 }), roomPhotos: { 'z-1': roomPhoto('keuken', { focus: [10, 20] }), 'z-2': roomPhoto('zolder') }, albums: [album('a-1', 'Een'), album('a-2', 'Twee', 'zee', 'kade'), album('a-3', 'Drie')] };
+  c.controller.edit({ type: 'set-album', album: album('a-0', 'Nul') });
+  await elsewhere(c, start);
+  const photos = () => { const { backdrop, roomPhotos, albums } = c.state().layout; return { backdrop, roomPhotos, albums }; };
+  expect(photos()).toEqual(start);
+  const edits: LayoutEdit[] = [
+    { type: 'set-room-photo', roomId: 'z-1', photo: null }, { type: 'set-room-photo', roomId: 'z-1', photo: roomPhoto('fornuis') }, { type: 'set-room-photo', roomId: 'z-3', photo: roomPhoto('gang') },
+    { type: 'set-backdrop', dashboardId: 'overview', backdrop: null, all: null }, { type: 'set-backdrop', dashboardId: 'overview', backdrop: backdrop('duin'), all: backdrop('duin') },
+    { type: 'remove-album', id: 'a-2' }, { type: 'set-album', album: album('a-2', 'Twee', 'kade') }, { type: 'rename-photo', from: 'asset:strand', to: 'asset:kust' },
+  ];
+  for (const edit of edits) {
+    c.controller.edit(edit);
+    expect([edit, JSON.stringify(photos()) === JSON.stringify(start)]).toEqual([edit, false]);
+    c.controller.undo();
+    expect([edit, photos()]).toEqual([edit, start]);
+    expect(c.state().layout.dashboards[0]!.backdrop).toBeUndefined();
+  }
+  await settle();
+  expect(c.configStore.stored().layouts[ID]).toMatchObject(start);
+});
+
+test('undo of a photo or an album leaves what another device chose for the house since', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'set-album', album: album('a-0', 'Nul') });
+  await elsewhere(c, { backdrop: backdrop('strand'), roomPhotos: { 'z-1': roomPhoto('keuken') }, albums: [album('a-1', 'Een', 'zee'), album('a-2', 'Twee')] });
+  // the photo of a room, while another room gets one
+  c.controller.edit({ type: 'set-room-photo', roomId: 'z-1', photo: null });
+  await elsewhere(c, { roomPhotos: { 'z-2': roomPhoto('zolder') }, roomsOpen: 'popup' });
+  c.controller.undo();
+  expect(c.state().layout.roomPhotos).toEqual({ 'z-1': roomPhoto('keuken'), 'z-2': roomPhoto('zolder') });
+  expect(c.state().layout.roomsOpen).toBe('popup');
+  // the photo behind all dashboards, while an album is added
+  c.controller.edit({ type: 'set-backdrop', dashboardId: 'overview', backdrop: null, all: null });
+  await elsewhere(c, { albums: [album('a-1', 'Een', 'zee'), album('a-2', 'Twee'), album('a-3', 'Drie')] });
+  c.controller.undo();
+  expect(c.state().layout.backdrop).toEqual(backdrop('strand'));
+  // an album, while another one is changed: it comes back in its place
+  c.controller.edit({ type: 'remove-album', id: 'a-1' });
+  await elsewhere(c, { albums: [album('a-2', 'Tweede', 'kade'), album('a-3', 'Drie')] });
+  c.controller.undo();
+  expect(c.state().layout.albums).toEqual([album('a-1', 'Een', 'zee'), album('a-2', 'Tweede', 'kade'), album('a-3', 'Drie')]);
+  // the same room chosen anew there: that stays
+  c.controller.edit({ type: 'set-room-photo', roomId: 'z-1', photo: null });
+  await elsewhere(c, { roomPhotos: { 'z-1': roomPhoto('fornuis'), 'z-2': roomPhoto('zolder') } });
+  c.controller.undo();
+  expect(c.state().layout.roomPhotos).toEqual({ 'z-1': roomPhoto('fornuis'), 'z-2': roomPhoto('zolder') });
+});
+
+test('typing the name of an album and sliding the veil of all dashboards are one step to undo each', async () => {
+  const c = await connected();
+  c.controller.edit({ type: 'set-album', album: album('a-1', 'Zomer', 'zee') });
+  for (const name of ['W', 'Wi', 'Winter']) c.controller.edit({ type: 'set-album', album: album('a-1', name, 'zee') }, 'album:a-1');
+  expect(c.state().layout.albums).toEqual([album('a-1', 'Winter', 'zee')]);
+  c.controller.undo();
+  expect(c.state().layout.albums).toEqual([album('a-1', 'Zomer', 'zee')]);
+  const veil = (value: number) => c.controller.edit({ type: 'set-backdrop', dashboardId: 'overview', backdrop: null, all: backdrop('strand', { veil: value }) }, 'veil');
+  veil(10);
+  veil(20);
+  // chosen on another device while it slides: that stays when the sliding is undone
+  await elsewhere(c, { roomPhotos: { 'z-1': roomPhoto('keuken') } });
+  veil(30);
+  expect(c.state().layout.backdrop).toEqual(backdrop('strand', { veil: 30 }));
+  c.controller.undo();
+  expect([c.state().layout.backdrop, c.state().layout.roomPhotos]).toEqual([undefined, { 'z-1': roomPhoto('keuken') }]);
+  c.controller.undo();
+  expect([c.state().layout.albums, c.state().canUndo]).toEqual([undefined, false]);
+});
+
+test('a file with albums or photos of the house replaces those of here, one without leaves them', async () => {
+  const c = await connected();
+  const zone = Object.keys(c.store.getSnapshot()!.zones)[0]!;
+  const photos = () => { const { backdrop, roomPhotos, albums } = c.state().layout; return { backdrop, roomPhotos, albums }; };
+  const [one, two] = [
+    { backdrop: backdrop('strand'), roomPhotos: { [zone]: roomPhoto('keuken') }, albums: [album('a-1', 'Een', 'zee')] },
+    { backdrop: backdrop('duin'), roomPhotos: { [zone]: roomPhoto('fornuis') }, albums: [album('a-2', 'Twee')] },
+  ];
+  expect(c.controller.importLayout(exported(c, one))).toMatchObject({ ok: true });
+  expect(photos()).toEqual(one);
+  c.controller.importLayout(exported(c, { backdrop: undefined, roomPhotos: undefined, albums: undefined }));
+  expect(photos()).toEqual(one);
+  c.controller.importLayout(exported(c, { ...two, backdrop: undefined }));
+  expect(photos()).toEqual({ ...two, backdrop: one.backdrop });
+  c.controller.undo();
+  expect(photos()).toEqual(one);
+});
+
+test('undo of a file takes away what it brought for the house, not what another device chose since', async () => {
+  const c = await connected();
+  const zone = Object.keys(c.store.getSnapshot()!.zones)[0]!;
+  const photos = () => { const { backdrop, roomPhotos, albums } = c.state().layout; return { backdrop, roomPhotos, albums }; };
+  const slots = (name: string) => ({ [name]: { deviceId: 'device-2' } });
+  c.controller.edit({ type: 'set-album', album: album('a-0', 'Nul') });
+  c.controller.edit({ type: 'set-room-photo', roomId: zone, photo: roomPhoto('keuken') });
+  // one without photos and albums, and then one with them
+  for (const file of [{ backdrop: undefined, roomPhotos: undefined, albums: undefined }, { backdrop: backdrop('strand'), roomPhotos: { [zone]: roomPhoto('fornuis') }, albums: [album('a-0', 'Nul'), album('a-file', 'Uit het bestand')], houseSlots: slots('sun') }]) {
+    c.controller.importLayout(exported(c, file));
+    const { roomPhotos, albums } = photos();
+    await elsewhere(c, { roomPhotos: { ...roomPhotos, 'z-9': roomPhoto('gang') }, albums: [...albums!, album('a-9', 'Zomer', 'zee')] });
+    expect(c.state().canUndo).toBe(true);
+    c.controller.undo();
+    expect(photos()).toEqual({ backdrop: undefined, roomPhotos: { [zone]: roomPhoto('keuken'), 'z-9': roomPhoto('gang') }, albums: [album('a-0', 'Nul'), album('a-9', 'Zomer', 'zee')] });
+    expect(c.state().layout.houseSlots).toBeUndefined();
+    await elsewhere(c, { roomPhotos: { [zone]: roomPhoto('keuken') }, albums: [album('a-0', 'Nul')] });
+  }
+});
+
+test('the photo of a room that is not in this house does not come in with a file, and takes none away here', async () => {
+  const c = await connected();
+  const zone = Object.keys(c.store.getSnapshot()!.zones)[0]!;
+  c.controller.importLayout(exported(c, { roomPhotos: { [zone]: roomPhoto('keuken'), 'zone-elsewhere': roomPhoto('zolder') } }));
+  expect(c.state().layout.roomPhotos).toEqual({ [zone]: roomPhoto('keuken') });
+  c.controller.importLayout(exported(c, { roomPhotos: { 'zone-elsewhere': roomPhoto('zolder') } }));
+  expect(c.state().layout.roomPhotos).toEqual({ [zone]: roomPhoto('keuken') });
+  // when the zones cannot be read nobody knows which rooms are here
+  const blind = await connected({ hub: (() => { const snap = toSnapshot(camperRaw as unknown as RawHomey); snap.scopes = ['homey.device.readonly']; snap.zones = {}; return fakeHub(snap); })() });
+  blind.controller.importLayout(exported(c, { roomPhotos: { 'zone-elsewhere': roomPhoto('zolder') } }));
+  expect(blind.state().layout.roomPhotos).toEqual({ 'zone-elsewhere': roomPhoto('zolder') });
+});
+
+test('another name for a list is one step for every tile with it, and leaves the overview automatic', async () => {
+  const c = await connected();
+  const titles = () => c.state().layout.dashboards.slice(1).flatMap((d) => d.sections![0]!.tiles.map((tile) => (tile.spec.kind === 'widget' ? tile.spec.settings['title'] : null)));
+  for (const id of ['a', 'b']) c.controller.edit({ type: 'add-dashboard', dashboard: board(`d-${id}`, [ownSection(`own:s-${id}`, [listTile(`t-${id}`)])]) });
+  for (const title of ['Win', 'Winkel']) c.controller.edit({ type: 'set-store-title', store: STORE, title }, 'title');
+  expect([titles(), c.overviewSections()]).toEqual([['Winkel', 'Winkel'], null]);
+  c.controller.undo();
+  expect(titles()).toEqual(['Boodschappen', 'Boodschappen']);
 });

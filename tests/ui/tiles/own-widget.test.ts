@@ -37,6 +37,14 @@ test('a widget that was starting when the page went waits for "Opnieuw"', async 
   expect(element.shadowRoot!.textContent).toContain('Opnieuw');
 });
 
+test('what is said over the whole screen is a pane with an edge where a photo lies behind it', () => {
+  const css = [customElements.get('mh-own-widget')!].flatMap((own) => (own as unknown as { styles: unknown }).styles).flat(9).map((sheet) => String((sheet as { cssText?: string }).cssText ?? '')).join('');
+  for (const part of ['.starting span', ':host([full]) .stuck']) {
+    const body = css.split('}').find((rule) => rule.trim().startsWith(`${part} {`));
+    expect([part, body?.includes('box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-edge);')]).toEqual([part, true]);
+  }
+});
+
 test('a widget that is taken off the page while it starts is no widget that hung it', async () => {
   const fake = fakeContext([]);
   const first = await mount<HTMLElement>('mh-own-widget', { spec, ctx: fake.ctx, widget: gauge() });

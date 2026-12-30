@@ -84,7 +84,7 @@
     "help": "Als er iets mis is",
     "helpText": "Is een dashboard onleesbaar of onbruikbaar geworden door een thema? Zet dan alles terug: het huis en elk dashboard krijgen Rustig, en elk apparaat volgt het huis weer. De thema’s zelf blijven bewaard. Op één apparaat kan het ook door #veilig achter het adres te zetten.",
     "away": "Een telefoon voor onderweg koppelen",
-    "awayIntro": "Open op die telefoon het dashboard dat met een API-sleutel verbindt, ga naar Instellingen → Gelijk met je Homey → Koppelen met je Homey, en typ daar deze code. Daarna zijn de dashboards daar en hier gelijk, ook onderweg, via de Homey-cloud. Widgets van apps op je dashboards werken daar dan ook, de Agenda toont er de titels en tijden van je afspraken, en Wie is thuis toont er per persoon de naam en of die thuis is. Wie die telefoon in handen heeft, ziet dus ook wanneer iedereen weg is.",
+    "awayIntro": "Open op die telefoon het dashboard dat met een API-sleutel verbindt, ga naar Instellingen → Gelijk met je Homey → Koppelen met je Homey, en typ daar deze code. Daarna zijn de dashboards daar en hier gelijk, ook onderweg, via de Homey-cloud. Widgets van apps op je dashboards werken daar dan ook, de Agenda toont er de titels en tijden van je afspraken, en Wie is thuis toont er per persoon de naam en of die thuis is. Wie die telefoon in handen heeft, ziet dus ook wanneer iedereen weg is. Lijstjes zijn daar ook bij te werken, behalve waar je dat uitzet. Eigen foto’s en letters zijn daar ook te zien; na ontkoppelen zijn ze er weg.",
     "awayUse": "Alleen gebruiken",
     "awayEdit": "Ook bewerken",
     "awayUntil": "Werkt één keer, tot __time__.",

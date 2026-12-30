@@ -10,4 +10,5 @@ homey-app/public/
 homey-app/lib/
 homey-app/.homeybuild/
 compare-look/
+/old-browser/
 theme-gallery/preview/

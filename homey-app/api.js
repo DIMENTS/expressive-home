@@ -2,7 +2,8 @@
 
 // For the settings of the app: Homey lets only its own users in. A key goes in and never comes out; a code to pair with only
 // comes out when it is asked for. One exception, `sync`: the door for a device away from home, open to anyone through the
-// cloud, which keeps to its own pairing and only ever hands out the shared dashboards.
+// cloud, which keeps to its own pairing. It hands out the shared dashboards, what the widgets on them show and keep, lists
+// among it, and the files of the house. A list can be written there too, only where that is on; files cannot.
 module.exports = {
   async getState({ homey }) { return homey.app.getState(); },
   async getCode({ homey, body }) { return homey.app.getCode(body); },

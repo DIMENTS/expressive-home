@@ -403,3 +403,10 @@ test('a mouse that was dragging when it went away leaves nothing for a finger', 
   finger(s.control, 'pointercancel', 252, 90);
   expect([s.heard.commit.length, s.slider.dragging]).toEqual([before, false]);
 });
+
+test('a finger that goes across on it is for the slider, also while the slider is off', async () => {
+  for (const props of [{ fraction: 0.5 }, { fraction: 0.5, dimmed: true }, { fraction: 0.5, disabled: true }]) {
+    const slider = await mount<MhSlider>('mh-slider', { label: 'Helderheid', ...props });
+    expect(inside(slider, '.handle').closest('[data-own-swipe]')).toBe(inside(slider, '[role="slider"]'));
+  }
+});

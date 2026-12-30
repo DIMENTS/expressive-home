@@ -1,6 +1,5 @@
-import { css, html, nothing, type CSSResultGroup, type PropertyValues } from 'lit';
+import { css, html, type CSSResultGroup, type PropertyValues } from 'lit';
 import type { DeviceTileSpec } from '../../dashboard/types';
-import { tileStatePart } from '../part-names';
 import { DeviceTileElement } from './tile-base';
 import { valueStyles, valueTemplate } from './value-styles';
 
@@ -23,7 +22,14 @@ export class MhTankTile extends DeviceTileElement<Extract<DeviceTileSpec, { kind
     :host([density="compact"][state="danger"]) .tile { background: linear-gradient(to right, var(--tank-alert-track) calc(var(--_level) * 1%), var(--tile-alert-bg) 0) !important; }
     :host([density="phone"]) .tile { flex-direction: column; align-items: stretch; gap: var(--space-8); }
     :host([density="phone"]) .bar { height: var(--space-8); }
+    /* free: the bar right under what is above it on a wide tile, or down where there is room for more */
+    :host([density="comfortable"][wide]) :is(.inside, .stands) { grid-template-rows: auto minmax(0, 1fr); }
+    :host([density="comfortable"][wide]:is([data-rows], [panel])) .inside > .bar { align-self: end; }
+    /* no icon: what the dashboard says itself starts at the edge */
+    .stands { --_start: 0px; gap: var(--space-8); }
   `];
+
+  protected override readonly extraIsControl = false;
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
@@ -32,16 +38,11 @@ export class MhTankTile extends DeviceTileElement<Extract<DeviceTileSpec, { kind
 
   protected override renderHead() {
     const { view } = this;
-    return html`<div class="head"><span class="text">${valueTemplate(view.value)}<span class="name" part=${`tile-name ${tileStatePart(view.state)}`}>${view.name}</span>${this.renderState()}</span></div>`;
+    return html`<div class="head" part=${this.inner('tile-head')}><span class="text" part=${this.inner('tile-text')}>${valueTemplate(view.value, this.named('tile-value', false))}<span class="name" part=${this.named('tile-name')}>${view.name}</span>${this.renderState()}</span></div>`;
   }
 
-  protected override renderState() {
-    const { view } = this;
-    if (this.concealed) return this.renderConcealed();
-    if (view.limit) return this.renderLimit(view.limit);
-    const text = view.stateText || view.subText;
-    if (!text && !view.warn) return nothing;
-    return html`<span class="state" part=${`tile-state ${tileStatePart(view.state)}`}>${view.warn ? html`<mh-icon class="warn" name="battery_alert" filled></mh-icon>` : nothing}<span>${text}</span></span>`;
+  protected override renderStands() {
+    return html`${super.renderStands()}${this.renderExtra()}`;
   }
 
   protected override renderExtra() {

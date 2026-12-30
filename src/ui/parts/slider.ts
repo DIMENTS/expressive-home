@@ -75,12 +75,15 @@ export class MhSlider extends LitElement {
     :host { display: block; --_fill: var(--slider-fill); --_track: var(--slider-track); }
     :host([dimmed]) { --_fill: var(--slider-off-fill); --_track: var(--slider-off-track); }
     :host([dimmed]) .slider { opacity: var(--slider-off-opacity); }
+    /* the ring of the focus fades with it: over a photo, where a tile has less to stand out on, it is whole then */
+    :host([dimmed]:not([disabled])) .slider:focus-visible { opacity: var(--photo-slider-opacity, var(--slider-off-opacity)); }
     .slider {
       position: relative; width: 100%; height: var(--slider-height); touch-action: pan-y pinch-zoom; cursor: ew-resize;
       -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
       transition: opacity var(--motion-effects), transform var(--motion-effects);
     }
-    .slider::before { content: ""; position: absolute; inset: calc((var(--target-min) - var(--slider-height)) / -2) 0; }
+    /* --_reach: what it is touched in beyond that, where its tile cuts some of it off */
+    .slider::before { content: ""; position: absolute; inset: calc((var(--target-min) - var(--slider-height)) / -2 - var(--_reach, 0px)) 0; }
     .fill, .rest { position: absolute; top: 0; bottom: 0; transition: background-color var(--motion-effects); }
     .fill {
       left: 0; width: max(0px, calc(var(--_v) * 1% - var(--slider-gap))); background: var(--_fill);
@@ -96,6 +99,8 @@ export class MhSlider extends LitElement {
       border-radius: calc(var(--slider-handle-width) / 2); background: var(--_fill);
       transition: width var(--motion-effects), left var(--motion-effects), background-color var(--motion-effects);
     }
+    /* on a device that draws sparingly it stands at another value at once */
+    :host([still]) :is(.fill, .rest, .handle) { transition: none; }
     :host([gripped]) .slider { transform: scaleY(var(--slider-grip-scale)); }
     :host([dragging]) .handle {
       width: var(--slider-handle-width-dragging); left: calc(var(--_v) * 1% - var(--slider-handle-width-dragging) / 2); transition: none;
@@ -244,6 +249,16 @@ export class MhSlider extends LitElement {
     if (changed.has('fraction') || changed.has('held')) this.style.setProperty('--_v', String(clean(this.position()) * 100));
   }
 
+  /** What it stands in goes away, as a window that closes: it follows the finger no more, and nothing is sent of where that was. */
+  letGo(): void {
+    this.grip = null;
+    this.throttle.cancel();
+    this.dragging = false;
+    this.gripped = false;
+    this.held = null;
+    if (this.hasUpdated) this.watchHold();
+  }
+
   private position(): number {
     return this.held ?? this.fraction;
   }
@@ -260,7 +275,7 @@ export class MhSlider extends LitElement {
   }
 
   override render() {
-    return html`<div class="slider" part=${this.dimmed ? 'slider off' : 'slider on'} role="slider" aria-label=${this.label} aria-valuemin="0" aria-valuemax="100"
+    return html`<div class="slider" data-own-swipe part=${this.dimmed ? 'slider off' : 'slider on'} role="slider" aria-label=${this.label} aria-valuemin="0" aria-valuemax="100"
       aria-valuenow=${Math.round(clean(this.position()) * 100)} aria-valuetext=${this.valueText || nothing}
       aria-disabled=${this.disabled ? 'true' : 'false'} tabindex=${this.disabled ? '-1' : '0'}
       @pointerdown=${(e: PointerEvent) => this.onPointerDown(e)} @pointermove=${(e: PointerEvent) => this.onPointerMove(e)}

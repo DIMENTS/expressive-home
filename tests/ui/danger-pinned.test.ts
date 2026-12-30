@@ -51,3 +51,28 @@ test('with own CSS, Thema and Instellingen in the bars keep a ground and a colou
   expect([...rail.shadowRoot!.querySelectorAll('button.kept')].every((button) => !button.hasAttribute('part'))).toBe(true);
   rail.remove();
 });
+
+test('where a photo shines through the tiles one that is on has a hairline of its own, beside the outline of every tile; an alarm has not', async () => {
+  await import('../../src/ui/screens/room-card');
+  const line = 'inset 0 0 0 var(--photo-on-edge-width) var(--photo-on-edge)';
+  const tile = cssOf(MhTileBase as unknown as { styles: unknown });
+  expect(tile).toContain(`box-shadow: ${line}, inset 0 0 0 var(--tile-outline-width) var(--tile-outline);`);
+  expect(tile.split(line)).toHaveLength(2);
+  expect(cssOf(customElements.get('mh-room-card') as unknown as { styles: unknown })).toContain(`box-shadow: ${line}, inset 0 0 0 var(--photo-edge-width) var(--photo-edge);`);
+});
+
+test('where a photo shines through the tiles an alarm has a line around it: on its tile, on its chip and at a room; the focus keeps its own', async () => {
+  await import('../../src/ui/screens/room-card');
+  const line = 'outline: var(--photo-alert-edge-width) solid var(--photo-alert-edge); outline-offset: calc(var(--photo-alert-edge-width) * -1);';
+  const tile = cssOf(MhTileBase as unknown as { styles: unknown });
+  expect(tile).toContain(`:host([state="danger"]) .tile { ${line} }`);
+  expect(tile.indexOf(line)).toBeLessThan(tile.indexOf('.tile:has(.face:focus-visible) { outline:'));
+  expect(cssOf(customElements.get('mh-chip') as unknown as { styles: unknown })).toContain(`:host([tone="alert"]) .chip:not(:focus-visible) { ${line} }`);
+  expect(cssOf(customElements.get('mh-room-card') as unknown as { styles: unknown })).toContain(`.fact.danger { ${line} }`);
+});
+
+test('the ground that the menu in the bar of a phone keeps with own CSS has round corners and stays off the edges of the bar', async () => {
+  await import('../../src/ui/screens/nav-bar');
+  const css = cssOf(customElements.get('mh-nav-bar') as unknown as { styles: unknown });
+  expect(css).toMatch(/:host\(\[own-css\]\) button\.kept \{[^}]*height: calc\(var\(--nav-bar-height\) - var\(--space-8\)\);[^}]*border-radius: var\(--shape-lg\);/);
+});

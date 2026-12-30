@@ -415,19 +415,32 @@
         var settingCameras = 0;
         /** The name that is being set. */
         var naming = 0;
+        /** What the hub has of this device; everything that is refused goes back to it. */
+        function has(now) {
+          var other = !device || device.name !== now.name;
+          device = now;
+          if (!other) return;
+          name.setAttribute('aria-label', t('nameOf', { name: now.name }));
+          role.setAttribute('aria-label', t('roleOf', { name: now.name }));
+          camInput.setAttribute('aria-label', t('camerasOf', { name: now.name }));
+          button.setAttribute('aria-label', t('removeName', { name: now.name }));
+        }
+        /** A change that arrived; the hub has it, also when it does not answer the question after it. */
+        function took(change) { has(Object.assign({}, device, change)); return refresh(); }
         name.onchange = function () {
           var wanted = name.value.trim();
           if (wanted === '' || wanted === device.name) { name.value = device.name; return; }
           naming += 1;
-          call('PUT', '/devices/' + encodeURIComponent(id) + '/name', { name: wanted }).then(function () { naming -= 1; return refresh(); }, function () {
+          call('PUT', '/devices/' + encodeURIComponent(id) + '/name', { name: wanted }).then(function () { naming -= 1; return took({ name: wanted }); }, function () {
             naming -= 1;
             name.value = device.name;
             failed();
           });
         };
         role.onchange = function () {
+          var wanted = role.value;
           setting += 1;
-          call('PUT', '/devices/' + encodeURIComponent(id), { role: role.value }).then(function () { setting -= 1; return refresh(); }, function () {
+          call('PUT', '/devices/' + encodeURIComponent(id), { role: wanted }).then(function () { setting -= 1; return took({ role: wanted }); }, function () {
             setting -= 1;
             role.value = device.role;
             failed();
@@ -436,7 +449,7 @@
         camInput.onchange = function () {
           var wanted = camInput.checked;
           settingCameras += 1;
-          call('PUT', '/devices/' + encodeURIComponent(id) + '/cameras', { cameras: wanted }).then(function () { settingCameras -= 1; return refresh(); }, function () {
+          call('PUT', '/devices/' + encodeURIComponent(id) + '/cameras', { cameras: wanted }).then(function () { settingCameras -= 1; return took({ cameras: wanted }); }, function () {
             settingCameras -= 1;
             camInput.checked = device.cameras !== false;
             failed();
@@ -450,14 +463,7 @@
         return {
           element: element,
           show: function (now) {
-            var other = !device || device.name !== now.name;
-            device = now;
-            if (other) {
-              name.setAttribute('aria-label', t('nameOf', { name: now.name }));
-              role.setAttribute('aria-label', t('roleOf', { name: now.name }));
-              camInput.setAttribute('aria-label', t('camerasOf', { name: now.name }));
-              button.setAttribute('aria-label', t('removeName', { name: now.name }));
-            }
+            has(now);
             camWrap.hidden = now.via === 'cloud' || !hasCameras;
             var seen = (now.via === 'cloud' ? t('cloud') + ' · ' : '') + t('seen') + ' ' + new Date(now.lastSeen).toLocaleString();
             if (small.textContent !== seen) small.textContent = seen;

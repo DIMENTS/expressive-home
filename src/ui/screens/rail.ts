@@ -3,7 +3,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { t as dutch, type Translate } from '../../i18n';
 import { LIMITS, ROOMS_ID } from '../../layout/types';
 import type { IconName } from '../icons/icons';
-import { sharedStyles } from '../parts/shared-styles';
+import { keptLetters, sharedStyles } from '../parts/shared-styles';
 import '../parts/button';
 import '../parts/icon';
 import '../parts/kiosk-lock';
@@ -11,8 +11,11 @@ import '../parts/kiosk-lock';
 /** Where a tap in the rail goes: a dashboard, or a panel. */
 export type RailTarget = `board:${string}` | 'theme' | 'settings';
 
-/** A dashboard in the rail; `badge` is the dot for something new on the hub. */
-export interface RailBoard { id: string; name: string; icon: IconName; badge: boolean }
+/**
+ * A dashboard in the rail; `badge` is the dot for something new on the hub. `hidden`: it is outside the bar, so it only
+ * stands there while editing or while it is open, see-through.
+ */
+export interface RailBoard { id: string; name: string; icon: IconName; badge: boolean; hidden?: true }
 
 /**
  * The navigation rail: the dashboards at the top, and "Nieuw" under them while editing;
@@ -30,6 +33,7 @@ export class MhRail extends LitElement {
     editBlocked: { type: Boolean },
     useOnly: { type: Boolean },
     ownCss: { type: Boolean, attribute: 'own-css', reflect: true },
+    overPhoto: { type: Boolean, attribute: 'over-photo', reflect: true },
     pointEdit: { type: Boolean, attribute: 'point-edit', reflect: true },
     kiosk: { type: Boolean },
   };
@@ -43,8 +47,10 @@ export class MhRail extends LitElement {
   declare editBlocked: boolean;
   /** This device may not arrange the dashboards: there is no "Bewerken". */
   declare useOnly: boolean;
-  /** Own CSS is on: Thema and Instellingen keep a ground and colour of their own, whatever it did to the bar. */
+  /** Own CSS changes something where the bar is: Thema and Instellingen keep a ground and colour of their own, whatever it did to the bar. */
   declare ownCss: boolean;
+  /** A photo lies behind the page that is seen well (`overPhoto`): what stands straight on it brings a small ground. */
+  declare overPhoto: boolean;
   /** After the first start: a pointer beside "Bewerken", until it is understood. */
   declare pointEdit: boolean;
   /** Kiosk mode: the lock out of it in the place of Thema and Instellingen. */
@@ -60,6 +66,7 @@ export class MhRail extends LitElement {
     this.editBlocked = false;
     this.useOnly = false;
     this.ownCss = false;
+    this.overPhoto = false;
     this.pointEdit = false;
     this.kiosk = false;
   }
@@ -76,14 +83,24 @@ export class MhRail extends LitElement {
       margin: calc(var(--space-4) * -1) 0; padding: var(--space-4);
     }
     .grow { flex: 1; }
+    .tools { flex: none; display: flex; flex-direction: column; align-items: center; gap: var(--space-16); }
+    /* over a photo that is seen well: as far from the edge of the window as from the page beside it */
+    :host([over-photo]) nav { padding-left: var(--space-8); }
+    :host([over-photo]) :is(.boards, .new, .tools) { background: var(--photo-text-bg); box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-edge); border-radius: var(--shape-xl); }
+    :host([over-photo]) .boards { margin-top: calc(var(--space-10) * -1); padding-block: var(--space-8); max-height: calc(6 * (var(--rail-item-height) + var(--space-12)) + var(--space-16)); }
+    :host([over-photo]) .tools { gap: var(--space-8); padding: var(--space-8) var(--space-4); }
+    :host([over-photo]) .new { padding-block: var(--space-8); }
     button {
       all: unset; box-sizing: border-box; cursor: pointer; flex: none; display: grid; justify-items: center; align-content: center; gap: var(--space-4);
       min-width: var(--rail-item-min-width); min-height: var(--rail-item-height); border-radius: var(--shape-lg);
       font-size: var(--type-label-s-size); line-height: var(--type-label-s-line); font-weight: var(--weight-strong); color: var(--rail-item-fg);
       --icon-size: var(--icon-l);
     }
+    button.kept { ${keptLetters} }
     :host([own-css]) button.kept { background: var(--sheet-bg); color: var(--sheet-fg); }
-    button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+    button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); box-shadow: 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
+    /* the ground it has over a photo draws a line of its own, that weighs more */
+    :host([over-photo]) .new:focus-visible { box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-edge), 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
     .indicator {
       position: relative; width: var(--rail-indicator-width); height: var(--rail-indicator-height); border-radius: var(--rail-indicator-radius);
       display: grid; place-items: center; transition: background-color var(--motion-effects), color var(--motion-effects);
@@ -93,6 +110,7 @@ export class MhRail extends LitElement {
     button:disabled:hover .indicator { background: none; }
     button.active { color: var(--rail-item-active-fg); }
     button.active .indicator { background: var(--rail-indicator-bg); color: var(--rail-indicator-fg); }
+    button.unlisted > * { opacity: var(--photo-stale-opacity, var(--state-stale)); }
     .new .indicator { border: var(--add-slot-border-width) dashed var(--add-slot-border); }
     .badge {
       position: absolute; top: var(--space-2); right: var(--space-12); width: var(--rail-badge-size); height: var(--rail-badge-size);
@@ -127,8 +145,10 @@ export class MhRail extends LitElement {
 
   private board(board: RailBoard) {
     const active = board.id === this.activeBoard && (this.panel === 'none' || this.editing);
-    return html`<button part=${active ? 'rail-item active' : 'rail-item'} class=${active ? 'active' : ''} aria-current=${active ? 'page' : 'false'} title=${board.name}
-      aria-label=${board.badge ? this.t('nav.news', { name: board.name }) : nothing}
+    const { name, hidden } = board;
+    const outside = hidden ? this.t('nav.notInBar', { name }) : null;
+    return html`<button part=${active ? 'rail-item active' : 'rail-item'} class="${active ? 'active' : ''} ${hidden ? 'unlisted' : ''}" aria-current=${active ? 'page' : 'false'} title=${outside ?? name}
+      aria-label=${outside ?? (board.badge ? this.t('nav.news', { name }) : nothing)}
       @click=${() => this.emit('navigate', { to: `board:${board.id}` })}>${this.face(board.icon, board.name, active, board.badge)}</button>`;
   }
 
@@ -149,11 +169,11 @@ export class MhRail extends LitElement {
       <div class="boards">${repeat(this.boards, (board) => board.id, (board) => this.board(board))}</div>
       ${this.editing && this.boards.filter((board) => board.id !== ROOMS_ID).length < LIMITS.dashboards ? html`<button class="new" @click=${() => this.emit('new-board')}>${this.face('add', t('nav.newBoard'), false)}</button>` : nothing}
       <span class="grow"></span>
-      ${this.useOnly ? nothing : html`<span class="pointed"><button class="edit ${editing ? 'active' : ''}" ?disabled=${this.editBlocked} aria-pressed=${this.editing ? 'true' : 'false'}
+      <div class="tools">${this.useOnly ? nothing : html`<span class="pointed"><button class="edit ${editing ? 'active' : ''}" ?disabled=${this.editBlocked} aria-pressed=${this.editing ? 'true' : 'false'}
         aria-describedby=${this.pointEdit && !this.editBlocked && !this.editing ? 'pointer' : nothing} @click=${() => this.emit('toggle-edit')}>${this.face('edit', t('nav.edit'), editing)}</button>
         ${this.pointEdit && !this.editBlocked && !this.editing ? html`<div class="pointer" id="pointer" role="note">${t('pointer.edit')}<mh-button variant="text" small @click=${() => this.emit('pointer-ok')}>${t('pointer.ok')}</mh-button></div>` : nothing}</span>`}
       ${this.kiosk ? html`<mh-kiosk-lock exportparts="kiosk-lock" bar="rail" .t=${t}></mh-kiosk-lock>`
-        : html`${this.panelItem('theme', 'palette', t('nav.theme'))}${this.panelItem('settings', 'settings', t('nav.settings'))}`}
+        : html`${this.panelItem('theme', 'palette', t('nav.theme'))}${this.panelItem('settings', 'settings', t('nav.settings'))}`}</div>
     </nav>`;
   }
 }

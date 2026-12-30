@@ -4,7 +4,9 @@ import type { AppEnvironment, MhApp } from '../../../src/ui/app/app';
 import type { HubLayout } from '../../../src/layout/types';
 import { toSnapshot } from '../../../src/homey/map';
 import { houseRaw } from '../../../src/mock/house';
+import { loadApp } from '../../helpers/app';
 import { deep, deepAll, deepText } from '../../helpers/deep';
+import '../../helpers/quick-style';
 
 // "Tegels breder of smaller" on a phone.
 
@@ -16,7 +18,7 @@ const phoneMedia = {
 };
 const media = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+beforeAll(loadApp, 60_000);
 beforeEach(() => {
   phoneMedia.matches = true;
   phoneListeners.clear();

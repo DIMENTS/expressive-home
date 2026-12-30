@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { cap, device } from '../helpers/build';
-import { statusLabels } from '../../src/dashboard/status';
+import { alarmLabels, statusLabels } from '../../src/dashboard/status';
 
 const alarm = (id: string, on: boolean) => device({ id, name: id, caps: [cap('alarm_generic', { type: 'boolean', value: on })] });
 
@@ -37,4 +37,15 @@ test('an alarm of a limit counts as an alarm, after those of devices; attention 
 test('only danger alarms become header labels', () => {
   const sensor = device({ id: 'm', name: 'Melder', caps: [cap('alarm_motion', { type: 'boolean', value: true }), cap('alarm_generic', { type: 'boolean', value: true }), cap('alarm_power.mains', { type: 'boolean', value: true })] });
   expect(statusLabels([sensor], 'local')).toEqual([{ kind: 'route', route: 'local' }, { kind: 'alarm', deviceId: 'm', capabilityId: 'alarm_generic' }]);
+});
+
+test('all alarms, for where there is room for every one of them', () => {
+  const limits = [
+    { id: 'limit:fr/t', deviceId: 'fr', level: 'alarm' as const, name: 'Vriezer', what: 'boven -12 °C', full: 'Temperatuur boven -12 °C' },
+    { id: 'limit:k/t', deviceId: 'k', level: 'warn' as const, name: 'Kelder', what: 'boven 18 °C', full: 'Temperatuur boven 18 °C' },
+  ];
+  expect(alarmLabels(['d', 'b', 'c', 'a'].map((id) => alarm(id, true)), 'nl', limits)).toEqual([
+    ...['a', 'b', 'c', 'd'].map((deviceId) => ({ kind: 'alarm', deviceId, capabilityId: 'alarm_generic' })),
+    { kind: 'limit', deviceId: 'fr', name: 'Vriezer', what: 'boven -12 °C' },
+  ]);
 });

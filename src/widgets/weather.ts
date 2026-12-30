@@ -20,6 +20,8 @@ export interface WeatherPoint {
   temperature: number | null;
   max: number | null;
   min: number | null;
+  /** Whether the sun is up then, by the name of the icon; null when that does not say. */
+  daylight: boolean | null;
 }
 
 export interface Weather {
@@ -78,7 +80,7 @@ function pointOf(raw: unknown): WeatherPoint | null {
   if (!isRecord(raw)) return null;
   const time = timeOf(raw['time']);
   if (time === null) return null;
-  return { time, ...iconOf(raw['iconId']), temperature: num(raw['temperature']), max: num(raw['temperatureMax']), min: num(raw['temperatureMin']) };
+  return { time, ...iconOf(raw['iconId']), temperature: num(raw['temperature']), max: num(raw['temperatureMax']), min: num(raw['temperatureMin']), daylight: daylightOf(raw['iconId']) };
 }
 
 const pointsOf = (raw: unknown): WeatherPoint[] => (Array.isArray(raw) ? raw.slice(0, 48).flatMap((item) => pointOf(item) ?? []) : []);

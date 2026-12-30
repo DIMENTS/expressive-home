@@ -44,6 +44,7 @@ const mixed = (a: string, b: string, share: number): string => {
 const textOn = (ground: string): string => (contrastOf(rgb('#111111'), rgb(ground)) >= contrastOf(rgb('#ffffff'), rgb(ground)) ? '#111111' : '#ffffff');
 /** With room to spare: a mark in a chart lies on a faint band of its own as well. */
 const stands = (mark: string, ground: string): boolean => contrastOf(rgb(mark), rgb(ground)) >= MARK_MIN + 0.5;
+const TEXT_MIN = 4.5;
 
 export interface LeegColours {
   /** The colour roles, as CSS custom properties, without the error roles. */
@@ -52,11 +53,13 @@ export interface LeegColours {
   marks: Record<string, string>;
 }
 
-/** The colours of the empty base for light or dark, with the accent chosen (null: its own blue). */
-export function leegColours(mode: Mode, chosen: string | null): LeegColours {
+/** The ground of what is on, made of an accent. */
+export const leegContainer = (mode: Mode, accent: string): string => mixed(accent, NEUTRAL[mode]['surface']!, CONTAINER_SHARE[mode]);
+
+/** The colours of the empty base for light or dark, with the accent chosen (null: its own blue), and another ground of what is on where that is given. */
+export function leegColours(mode: Mode, chosen: string | null, container = leegContainer(mode, chosen ?? ACCENT[mode])): LeegColours {
   const accent = (chosen ?? ACCENT[mode]).toLowerCase();
   const neutral = NEUTRAL[mode];
-  const container = mixed(accent, neutral['surface']!, CONTAINER_SHARE[mode]);
   const onContainer = textOn(container);
   const roles: Record<string, string> = {
     ...neutral,
@@ -66,11 +69,14 @@ export function leegColours(mode: Mode, chosen: string | null): LeegColours {
   };
   const onContainerMark = stands(accent, container) ? 'var(--c-primary)' : 'var(--c-on-primary-container)';
   const onRowMark = stands(accent, neutral['surface-container-high']!) && stands(accent, neutral['surface']!) ? 'var(--c-primary)' : 'var(--c-on-surface)';
+  // a block of a template can have letters in the accent: on a tile, and on a section where that has no ground of its own
+  const reads = [neutral['surface-container-high']!, neutral['surface']!].every((ground) => contrastOf(rgb(accent), rgb(ground)) >= TEXT_MIN);
   return {
     roles: Object.fromEntries(Object.entries(roles).map(([role, value]) => [`--c-${role}`, value])),
     marks: {
       '--tile-on-slider-fill': onContainerMark, '--hero-wave-fg': onContainerMark, '--hero-chart-line': onContainerMark,
       '--chart-line': onRowMark, '--chart-band-on': onRowMark,
+      ...(reads ? {} : { '--block-primary-fg': 'var(--c-on-surface)', '--block-tertiary-fg': 'var(--c-on-surface)' }),
     },
   };
 }

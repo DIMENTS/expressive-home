@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createTranslate } from '../../../src/i18n';
+import { CAMERA_DETAIL_INTERVAL_MS } from '../../../src/ui/model/camera-view';
 import { cameraLeftText, type MhWallCamera } from '../../../src/ui/parts/wall-camera';
 import type { ShownCamera } from '../../../src/wall/camera';
 import { cameras } from '../../helpers/cameras';
@@ -142,6 +143,39 @@ test('the picture is live only while that is wanted, and a touch or a key on it 
   key(card, 'Tab');
   expect(s.touched).toHaveLength(2);
   expect(s.closed).toHaveLength(0);
+});
+
+/** Every way in which a camera on a wall goes: its time is over, or what shows it goes with the page behind it. */
+const GOES: Record<string, (element: MhWallCamera) => void> = {
+  'its time is over': (element) => { element.camera = null; },
+  'what shows it goes': (element) => { element.remove(); },
+};
+
+test.each(Object.keys(GOES))('a camera that went asks for no more pictures, ring after ring (%s)', async (goes) => {
+  const views: HTMLElement[] = [];
+  /** The pictures that everything which ever stood here asks for in so much time, each there as soon as it was asked for; they come off the page as well. */
+  const asked = async (ms: number): Promise<string[]> => {
+    const came: string[] = [];
+    for (let at = 0; at <= ms; at += CAMERA_DETAIL_INTERVAL_MS) {
+      await vi.advanceTimersByTimeAsync(at === 0 ? 0 : CAMERA_DETAIL_INTERVAL_MS);
+      for (const view of views) {
+        const pending = view.shadowRoot!.querySelector('img.pending');
+        if (!pending) continue;
+        came.push(pending.getAttribute('src')!);
+        pending.dispatchEvent(new Event('load'));
+        await vi.advanceTimersByTimeAsync(0);
+      }
+    }
+    return came;
+  };
+  for (const ring of [1, 2, 3]) {
+    const s = await setup({ ...shown('cam-driveway', 30), at: Date.now(), until: Date.now() + 30_000 });
+    views.push(s.view()!);
+    expect(await asked(6000), `ring ${ring}, on the page`).toHaveLength(4);
+    GOES[goes]!(s.element);
+    await s.element.updateComplete;
+    expect(await asked(60_000), `ring ${ring}, gone`).toEqual([]);
+  }
 });
 
 test('at night the picture is dimmed, and its lenses have the colours of the night, which are not dimmed', () => {

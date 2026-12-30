@@ -229,6 +229,9 @@ test('the settings have a way to pair a phone for away from home, and mark a dev
   // what that phone then has besides the dashboards
   expect(nl!['settings']!['awayIntro']).toContain('Widgets van apps op je dashboards werken daar dan ook, de Agenda toont er de titels en tijden van je afspraken, en Wie is thuis toont er per persoon de naam en of die thuis is. Wie die telefoon in handen heeft, ziet dus ook wanneer iedereen weg is.');
   expect(en!['settings']!['awayIntro']).toContain('Widgets of apps on your dashboards then work there too, the calendar shows the titles and times of your appointments, and Who’s home shows each person’s name and whether they are home. So whoever holds that phone can also see when everyone is out.');
+  // lists can be changed there, and what was fetched there does not stay behind
+  expect(nl!['settings']!['awayIntro']).toContain('Lijstjes zijn daar ook bij te werken, behalve waar je dat uitzet. Eigen foto’s en letters zijn daar ook te zien; na ontkoppelen zijn ze er weg.');
+  expect(en!['settings']!['awayIntro']).toContain('Lists can be updated there too, except where you switch that off. Your own photos and fonts can be seen there too; after unpairing they are gone.');
   // and the calendars say the same
   expect(nl!['settings']!['calendarsText']).not.toMatch(/alleen thuis/i);
   expect(nl!['settings']!['calendarsText']).toContain('op een telefoon die voor onderweg gekoppeld is, alleen de titels en tijden');

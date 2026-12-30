@@ -69,3 +69,14 @@ test('a sheet closed under an open dialog leaves the focus in the dialog; the di
   await settle(dialog);
   expect(document.activeElement).toBe(before);
 });
+
+test('a wide dialog is only wider', async () => {
+  const dialog = await mount<MhDialog>('mh-dialog', { heading: 'Vraag' });
+  expect([dialog.wide, dialog.hasAttribute('wide')]).toEqual([false, false]);
+  dialog.wide = true;
+  await settle(dialog);
+  expect(dialog.hasAttribute('wide')).toBe(true);
+  const css = (customElements.get('mh-dialog') as unknown as { styles: { cssText?: string }[] }).styles.map((part) => part.cssText ?? '').join('\n');
+  const rules = css.match(/[^{}]*\[wide\][^{}]*\{[^}]*\}/g)!.map((rule) => rule.trim());
+  expect(rules).toEqual([':host([wide]) { --dialog-width: var(--dialog-wide-width); }']);
+});

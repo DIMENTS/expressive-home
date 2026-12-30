@@ -1,0 +1,117 @@
+/*
+ * Retro: the living room of the seventies. Lamps are pills, what is measured stands on a scalloped sticker, a section has a
+ * thick line around it and a hard shadow, and the sun rises in the corner of the page.
+ * For a theme with the base colour #c1440e, --tile-radius: 30px, --section-radius: 34px and --type-greeting-size: 60px. It follows light and dark by the
+ * colours of the theme.
+ */
+
+/* ----- the page ----- */
+
+::part(page) { background: color-mix(in srgb, var(--c-surface) 86%, #e9b949) url("asset:sunburst") right top / 480px no-repeat; }
+@media (max-width: 1000px) { ::part(page) { background: color-mix(in srgb, var(--c-surface) 86%, #e9b949) url("asset:sunburst") right top / 360px no-repeat; } }
+@media (max-width: 600px) { ::part(page) { background: color-mix(in srgb, var(--c-surface) 86%, #e9b949) url("asset:sunburst") right top / 110px no-repeat; } }
+::part(rail) { background: transparent; }
+::part(rail-item) { background: transparent; }
+::part(nav-bar) { --nav-bar-bg: color-mix(in srgb, var(--c-surface-container-lowest) 94%, #e9b949); box-shadow: 0 -3px 0 color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); }
+::part(rail-item active), ::part(nav-item active) { --rail-indicator-bg: #e9b949; --rail-indicator-fg: #3b2414; }
+
+::part(greeting) { font-weight: 400; letter-spacing: -.02em; color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); text-shadow: .03em 0 0 color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f), .06em .06em 0 color-mix(in srgb, var(--c-primary-container) 40%, #d79a10), .09em .06em 0 color-mix(in srgb, var(--c-primary-container) 40%, #d79a10); }
+::part(date) { font-weight: 900; text-transform: uppercase; letter-spacing: .16em; color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); }
+/* on a phone it ends before the sun: closer together, and a date that is too long for that goes on under itself */
+@media (max-width: 600px) { ::part(date) { letter-spacing: .02em; padding-right: 42px; } }
+::part(chip) { font-weight: 800; --chip-bg: color-mix(in srgb, var(--c-surface-container-lowest) 94%, #e9b949); --chip-fg: color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); border-radius: 999px; border: 2px solid color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); }
+
+/* ----- a section: a thick line and a hard shadow ----- */
+
+::part(section) { background: color-mix(in srgb, var(--c-surface-container-lowest) 94%, #e9b949); box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10), 7px 7px 0 color-mix(in srgb, var(--c-on-surface) 22%, #52260f); border-radius: 34px; }
+::part(section-icon) { color: #c1440e; }
+::part(section-title) { font-weight: 400; font-size: 1.25em; letter-spacing: 0; padding-right: .2em; color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); text-shadow: .04em 0 0 color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); }
+::part(section-count) { background: #e9b949; color: #3b2414; font-weight: 900; border-radius: 999px; padding: 3px 12px; box-shadow: inset 0 0 0 2px #3b2414; white-space: nowrap; }
+
+/* ----- the hero ----- */
+
+::part(hero) { background: #e07b22; color: #3b2414; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10), 7px 7px 0 color-mix(in srgb, var(--c-on-surface) 22%, #52260f); border-radius: 34px; --hero-wave-fg: #fff8e8; --hero-wave-track: color-mix(in srgb, #fff8e8 45%, #e07b22); }
+::part(hero-title) { font-family: "asset:shrikhand", "Google Sans Flex Variable", sans-serif; font-weight: 400; font-size: 1.25em; color: #fff8e8; text-shadow: .04em 0 0 #fff8e8, 3px 3px 0 #7a2e12, 4px 3px 0 #7a2e12; }
+::part(hero-number) { font-weight: 400; font-size: 21cqw; line-height: .9; letter-spacing: -.05em; color: #fff8e8; text-shadow: .03em 0 0 #fff8e8, .045em .045em 0 #7a2e12, .07em .045em 0 #7a2e12; }
+/*
+ * It grows with the width of the hero, but not in a wide one: that is no higher, and the wave has to stay in it. Letters can
+ * be six times those around them at most; the rest is scaled, and the line is as high as they look.
+ */
+@container (width >= 624px) { ::part(hero-number) { font-size: 6em; line-height: 1.2285; scale: 1.365; transform-origin: 0 50%; } }
+@media (max-width: 600px) { ::part(hero-number) { font-size: min(21cqw, 4.44em); } }
+::part(hero-unit) { font-size: .5em; letter-spacing: 0; color: #fff8e8; }
+::part(hero-stat) { background: #fff8e8; color: #7a2e12; border-radius: 26px; box-shadow: inset 0 0 0 2.5px #3b2414, 4px 4px 0 #7a2e12; font-weight: 800; }
+
+/* ----- a tile ----- */
+
+::part(tile) {
+  background: color-mix(in srgb, var(--c-surface) 86%, #e9b949); color: color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); border-radius: 30px; box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10);
+  --slider-fill: #c1440e; --slider-track: color-mix(in srgb, var(--c-surface-container-lowest) 66%, #c79a45); --tile-cell-bg: color-mix(in srgb, var(--c-surface-container-lowest) 94%, #e9b949);
+}
+::part(tile on) { background: #e9b949; color: #3b2414; box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); --slider-fill: #7a2e12; --slider-track: #f6ecd6; }
+::part(tile-name) { font-weight: 900; color: color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); }
+/* so that these wide letters need no more room than those of the dashboard */
+@media (max-width: 600px) { ::part(tile-name) { font-size: .92em; letter-spacing: -.025em; } }
+/* the state stays beside what the dashboard says there, as far as it fits, and does not go under it */
+@media (max-width: 600px) { ::part(tile-state kind-light), ::part(tile-state kind-fan) { flex: 1 1 0; } }
+::part(tile-state) { font-weight: 800; color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); }
+::part(tile-name on) { color: #3b2414; }
+::part(tile-state on) { color: #7a2e12; }
+::part(tile-value) { font-weight: 800; color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); }
+::part(tile-value kind-sensor), ::part(tile-value kind-generic), ::part(tile-value kind-tank) { font-weight: 400; }
+::part(tile-value on) { color: #7a2e12; }
+/* on one line with what the dashboard says of one that does not answer */
+::part(tile-value unavailable kind-tank) { margin-right: -7px; }
+::part(tile-icon) { clip-path: var(--shape-flower); background: color-mix(in srgb, var(--c-surface-container-lowest) 66%, #c79a45); color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); }
+::part(tile-icon on) { clip-path: var(--shape-cookie); background: #c1440e; color: #fff8e8; }
+
+@container (height >= 100px) {
+  ::part(tile-icon) { width: 54px; height: 54px; margin: -7px 0 -7px -5px; }
+  ::part(tile-icon kind-multi) { width: 46px; height: 46px; margin: -3px 0; }
+}
+
+/* a lamp with a slider is a pill: its icon in the round end, the slider under its name */
+::part(tile kind-light) { background: transparent; box-shadow: none; }
+::part(tile-backdrop kind-light) { background: color-mix(in srgb, var(--c-surface) 86%, #e9b949); border-radius: 999px; box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); }
+::part(tile-backdrop on kind-light) { background: #e9b949; }
+::part(tile wide kind-light) { padding-left: 64px; padding-right: 28px; }
+::part(tile-text wide kind-light), ::part(tile-controls wide kind-light) { margin-left: 14px; }
+::part(tile-icon wide kind-light) { position: absolute; left: 42px; top: 50%; margin: 0; translate: -50% -50%; }
+
+/* what is measured: a scalloped sticker, in the middle of it the value */
+::part(tile kind-sensor) { background: transparent; box-shadow: none; }
+::part(tile-backdrop kind-sensor) { background: color-mix(in srgb, var(--c-surface) 86%, #e9b949); border-radius: 999px; box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); }
+@container (height >= 100px) {
+  ::part(tile-backdrop kind-sensor) { border-radius: 0; box-shadow: none; background: #3b2414; clip-path: polygon(99.8% 50%, 98.2% 55.1%, 95.5% 59.7%, 95% 64.6%, 96.4% 70.6%, 96.1% 76.6%, 92.3% 80.8%, 87.2% 83.5%, 83.5% 87.2%, 80.8% 92.3%, 76.6% 96.1%, 70.6% 96.4%, 64.6% 95%, 59.7% 95.5%, 55.1% 98.2%, 50% 99.8%, 44.9% 98.2%, 40.3% 95.5%, 35.4% 95%, 29.4% 96.4%, 23.4% 96.1%, 19.2% 92.3%, 16.5% 87.2%, 12.8% 83.5%, 7.7% 80.8%, 3.9% 76.6%, 3.6% 70.6%, 5% 64.6%, 4.5% 59.7%, 1.8% 55.1%, 0.2% 50%, 1.8% 44.9%, 4.5% 40.3%, 5% 35.4%, 3.6% 29.4%, 3.9% 23.4%, 7.7% 19.2%, 12.8% 16.5%, 16.5% 12.8%, 19.2% 7.7%, 23.4% 3.9%, 29.4% 3.6%, 35.4% 5%, 40.3% 4.5%, 44.9% 1.8%, 50% 0.2%, 55.1% 1.8%, 59.7% 4.5%, 64.6% 5%, 70.6% 3.6%, 76.6% 3.9%, 80.8% 7.7%, 83.5% 12.8%, 87.2% 16.5%, 92.3% 19.2%, 96.1% 23.4%, 96.4% 29.4%, 95% 35.4%, 95.5% 40.3%, 98.2% 44.9%); }
+  ::part(tile-backdrop kind-sensor)::before { content: ""; position: absolute; inset: 3.5px; background: #e9b949; clip-path: polygon(99.8% 50%, 98.2% 55.1%, 95.5% 59.7%, 95% 64.6%, 96.4% 70.6%, 96.1% 76.6%, 92.3% 80.8%, 87.2% 83.5%, 83.5% 87.2%, 80.8% 92.3%, 76.6% 96.1%, 70.6% 96.4%, 64.6% 95%, 59.7% 95.5%, 55.1% 98.2%, 50% 99.8%, 44.9% 98.2%, 40.3% 95.5%, 35.4% 95%, 29.4% 96.4%, 23.4% 96.1%, 19.2% 92.3%, 16.5% 87.2%, 12.8% 83.5%, 7.7% 80.8%, 3.9% 76.6%, 3.6% 70.6%, 5% 64.6%, 4.5% 59.7%, 1.8% 55.1%, 0.2% 50%, 1.8% 44.9%, 4.5% 40.3%, 5% 35.4%, 3.6% 29.4%, 3.9% 23.4%, 7.7% 19.2%, 12.8% 16.5%, 16.5% 12.8%, 19.2% 7.7%, 23.4% 3.9%, 29.4% 3.6%, 35.4% 5%, 40.3% 4.5%, 44.9% 1.8%, 50% 0.2%, 55.1% 1.8%, 59.7% 4.5%, 64.6% 5%, 70.6% 3.6%, 76.6% 3.9%, 80.8% 7.7%, 83.5% 12.8%, 87.2% 16.5%, 92.3% 19.2%, 96.1% 23.4%, 96.4% 29.4%, 95% 35.4%, 95.5% 40.3%, 98.2% 44.9%); }
+  ::part(tile-icon kind-sensor) { display: none; }
+  ::part(tile-head kind-sensor) { justify-content: center; align-items: center; text-align: center; }
+  ::part(tile-text kind-sensor) { align-items: center; text-align: center; }
+  ::part(tile-value kind-sensor) { order: -1; font-size: 1.9em; line-height: 1.05; color: #7a2e12; }
+  ::part(tile-name kind-sensor) { font-size: .75em; text-transform: uppercase; letter-spacing: .05em; color: #3b2414; }
+  ::part(tile-state kind-sensor) { justify-content: center; font-size: .75em; color: #7a2e12; }
+}
+
+/* what starts a flow: the yellow of what is on, by day and by night, with the same thick line and an orange cookie to press */
+::part(flow) { --flow-bg: #e9b949; --flow-fg: #3b2414; box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--c-on-surface) 75%, #7a4a10); }
+::part(tile-name kind-flow) { color: #3b2414; }
+::part(tile-icon kind-flow) { width: 36px; height: 36px; margin-left: -8px; clip-path: var(--shape-cookie); background: #c1440e; color: #fff8e8; }
+
+/* a camera is the set of those days: a thick brown edge around the glass, and what is on above it */
+::part(camera-frame) { margin: 36px 10px 10px; border: 4px solid #7a2e12; border-radius: 16px; }
+::part(tile-head kind-camera) { align-self: start; height: 36px; padding: 0 18px; }
+::part(tile-text kind-camera) { display: flex; flex: 1; justify-content: space-between; align-items: center; gap: 10px; }
+::part(tile-state kind-camera) { flex: none; }
+
+::part(tile-icon on kind-fan) { animation: turning 5s linear infinite; }
+@keyframes turning { to { rotate: 360deg; } }
+
+/* ----- a pop-up and the rest screen ----- */
+
+::part(popup-backdrop), ::part(rest-backdrop) { background-image: url("asset:sunburst"); background-size: 480px; background-position: right top; background-repeat: no-repeat; }
+::part(rest) { background: color-mix(in srgb, var(--c-surface) 86%, #e9b949); }
+::part(rest night) { background: #000000; }
+::part(rest-backdrop night) { background-image: none; }
+::part(rest-clock) { font-weight: 400; color: color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f); text-shadow: .03em 0 0 color-mix(in srgb, var(--c-on-primary-container) 80%, #c1660f), .04em .035em 0 color-mix(in srgb, var(--c-primary-container) 40%, #d79a10), .06em .035em 0 color-mix(in srgb, var(--c-primary-container) 40%, #d79a10); }
+::part(rest-clock night) { color: #7a4a24; text-shadow: none; }
+::part(rest-date) { font-weight: 900; text-transform: uppercase; letter-spacing: .12em; }

@@ -13,7 +13,7 @@ test.each([
 
 test.each([
   'color: var(--tile-fg)', 'background: color-mix(in srgb, currentColor var(--state-hover), transparent)', 'padding: 0', 'width: 100%', 'flex: 1 1 0',
-  'grid-template-columns: repeat(4, minmax(0, 1fr))', 'opacity: 0', 'opacity: 1', 'opacity: var(--state-stale)', 'font-weight: var(--weight-strong)',
+  'grid-template-columns: repeat(4, minmax(0, 1fr))', 'opacity: 0', 'opacity: 1', 'opacity: var(--state-stale)', 'opacity: var(--photo-stale-opacity, var(--state-stale))', 'font-weight: var(--weight-strong)',
   'height: calc(var(--target-min) - var(--slider-height))', 'inset: 0', 'z-index: var(--layer-sheet)', 'z-index: 0', 'animation: spin var(--motion-loader) linear infinite',
   'transform: translate(-50%, calc(100% + var(--space-40)))', 'transform: scale(1)', 'transform: scale(var(--flow-press-scale))', 'filter: none', 'flex: 0 0 100%',
   'border-radius: var(--shape-full)', 'background: transparent', 'color: currentColor', 'grid-template-columns: 1fr 2fr', 'animation-name: shift',

@@ -44,6 +44,10 @@ export const rustigExpressive: ThemeDefinition = {
     // continuous motion: one wavelength, one turn or one pulse
     'easing-pulse': 'ease-in-out',
     'motion-wave': '1.8s', 'motion-banner-wave': '1.2s', 'motion-loader': '2.4s', 'motion-pulse': '1.4s', 'motion-spin': '1.2s', 'motion-drift': '60s', 'motion-arrive': '1.6s',
+    // the colours of a theme that follows the sky or a light: slowly from one to the next
+    'motion-live': '1.2s cubic-bezier(.4,0,.2,1)',
+    // icons that move while their device is on: one turn, one roll, one pulse or one fall, each well above a third of a second, and how faint a part gets
+    'living-turn': '2.4s', 'living-roll': '1.8s', 'living-pulse': '1.6s', 'living-fall': '1.4s', 'living-dim': '.4',
     // interaction states
     'state-hover': '8%', 'state-pressed': '10%', 'state-dragged': '16%',
     'state-disabled-content': '.38', 'state-disabled-container': '12%', 'state-stale': '.62',
@@ -71,6 +75,49 @@ export const rustigExpressive: ThemeDefinition = {
     'rest-line': '26', 'rest-line-width': '190', 'rest-stat': '40', 'rest-stat-width': '230', 'rest-wave-height': '44',
     'rest-wave-stroke': '14px', 'rest-night-clock': '200', 'rest-night-text': '26', 'rest-night-width': '600', 'rest-shift': '4px',
     'rest-night-shift-x': '12vw', 'rest-night-shift-y': '20dvh',
+    // box: the letters on what is always the dashboard's own, the layers of a tile that own CSS may draw, and what lies behind the page
+    'font-family-safe': 'var(--font-family)',
+    // `initial` is no value at all: where one of these is read, the letter around it stays. For headings and large numbers, and for what is touched
+    'font-display': 'initial', 'font-family-control': 'initial',
+    // the shape of an icon that is off, of one that is on, and of one that is on where less motion is asked for
+    'shape-icon-off': 'var(--shape-circle)', 'shape-icon-on': 'var(--shape-cookie)', 'shape-icon-still': 'var(--shape-circle)',
+    // the size of the real state and the room beside it, worked out here for the whole page: as that of the state of a plain tile, and never too small to read
+    'box-state-size': 'max(12px, var(--type-body-s-size))', 'box-state-small-size': 'max(12px, var(--type-label-s-size))', 'box-state-line': '1.35',
+    'box-state-weight': 'var(--weight-medium)', 'box-state-icon': 'max(16px, var(--icon-xs))', 'box-state-bleed': '2px',
+    'box-state-face': 'var(--tile-wide-face-basis)', 'box-state-value': 'var(--tile-value-small)',
+    'layer-box-inside': '0', 'layer-box-hit': '1', 'layer-box-controls': '2', 'layer-box-top': '3',
+    'layer-page-backdrop': '-1', 'layer-code-line': '-1',
+    // pop-ups: over the bar, under the window of a device
+    'layer-popup-scrim': '50', 'layer-popup': '51',
+    // swiping: the tip lies over the bar
+    'layer-swipe-tip': '36',
+
+    // photos: the photo frame on the rest screen of a wall tablet (a number is so many units, as there); white letters on a shade that fades out of the corner, over a part of how far its letters reach but at least and at most so much; dark ones where the photo is light, and always where a light of at most so much is enough for them; a photo begins so far outside the text on it, and so far beside the text next to it
+    'frame-bg': '#000000', 'frame-fg': '#ffffff', 'frame-fg-dark': '#1a1c19', 'frame-shade': '#000000', 'frame-glow': '#ffffff', 'frame-glow-most': '.2', 'frame-shade-fade': '.65', 'frame-shade-fade-least': '220', 'frame-shade-fade-most': '400', 'frame-shade-wide': '2', 'frame-inside': '24', 'frame-beside': '8',
+    'frame-clock-scale': '.3', 'frame-number-scale': '.36', 'frame-text': '24', 'frame-name': '19', 'frame-attention-width': '440',
+    'frame-crossfade': '1200ms linear', 'frame-letters-turn': '1200ms cubic-bezier(.85, 0, .15, 1)', 'frame-alarm-veil': '.88',
+
+    // lists and stores: the menu of a line lies over the window it is in
+    'layer-float-menu': '62',
+
+    // a page of a small panel on the wall: its tiles, the strip above them and the dots below
+    'page-tile-gap': '12px', 'page-tile-pad': '14px', 'page-tile-icon-box': '44px', 'page-slider-height': '24px', 'page-row-min': '112px', 'page-side': '12px',
+    'page-time-size': '28px', 'page-time-line': '1', 'pages-side': '480px', 'page-dots-height': '24px', 'page-dot-size': '8px', 'page-dot-here': '20px', 'pages-mini-min': '320px', 'pages-mini-radius': '24px',
+
+    // full screen: the corner button and what it says of an alarm lie over whatever a widget draws, so they are the same in light, in dark and with every theme, their letters and icons too; their ground and their ring are so far apart that one of them always stands out
+    'corner-button-size': '56px', 'corner-button-gap': '16px', 'corner-button-bg': '#23261f', 'corner-button-fg': '#ffffff',
+    'corner-button-ring': '#ffffff', 'corner-button-ring-width': '2px', 'corner-button-icon-size': '24px',
+    'corner-menu-width': '280px', 'corner-menu-text-size': '16px', 'corner-menu-small-size': '14px', 'corner-menu-line': '1.4', 'corner-menu-unlisted': '.62',
+    'corner-menu-title': '#a1d39a', 'corner-menu-current-bg': '#3b4b38', 'corner-menu-current-fg': '#d5e8ce', 'corner-menu-current-round': '12px',
+    'full-alarm-bar-bg': '#93000a', 'full-alarm-bar-fg': '#ffdad6', 'full-alarm-ring': '#de3730', 'full-alarm-ring-width': '6px', 'full-alarm-dot': '#ff897d', 'full-alarm-dot-size': '16px',
+    'full-alarm-text-size': '15px', 'full-alarm-small-size': '14px', 'full-alarm-line': '1.3', 'full-alarm-icon-size': '24px', 'full-alarm-sign-size': '40px',
+    // pointing at a piece of a widget or of the dashboard: the line around it and the label beside it
+    'point-at-outline': '2px dashed var(--c-tertiary)', 'point-at-bg': 'var(--c-tertiary)', 'point-at-fg': 'var(--c-on-tertiary)',
+    // the workbench: the letters of code, larger where they are touched, or a tablet zooms in on them; the colours of code; and the code beside the trial
+    'code-font-size': '14px', 'code-font-size-touch': '16px', 'code-line-height': '20px', 'code-line-height-touch': '24px',
+    'code-bg': 'var(--c-surface-container-lowest)', 'code-fg': 'var(--c-on-surface)', 'code-number-fg': 'var(--c-on-surface-variant)',
+    'code-word': 'var(--c-primary)', 'code-text': 'var(--c-tertiary)', 'code-comment': 'var(--c-on-surface-variant)', 'code-name': 'var(--c-secondary)',
+    'code-mark-bg': 'var(--c-error-container)', 'code-line-bg': 'color-mix(in srgb, var(--c-primary) 10%, transparent)', 'code-wrong': 'var(--c-error)', 'workbench-split': 'minmax(0, 1fr) minmax(360px, 44%)',
   },
   density: {
     comfortable: {
@@ -130,6 +177,8 @@ export const rustigExpressive: ThemeDefinition = {
     'tile-cell-bg': 'var(--c-surface)', 'tile-cell-radius': 'var(--shape-md)', 'tile-value-small': '20px',
     'tile-cell-warn-bg': 'var(--c-warn-container)', 'tile-cell-warn-fg': 'var(--c-on-warn-container)',
     'tile-badge-fg': 'var(--c-error)', 'tile-more-size': '36px',
+    // beside the name, for the button of a tile that has a menu of its own
+    'tile-more-room': '48px',
     'tile-unavailable-bg': 'color-mix(in srgb, var(--c-on-surface) 5%, transparent)', 'tile-unavailable-ring': '2px', 'tile-unavailable-opacity': '.6',
     'tile-wide-face-basis': '52%',
     'tile-frameless-bg': 'var(--section-bg)', 'tile-frameless-inner-bg': 'var(--page-bg)',
@@ -300,5 +349,101 @@ export const rustigExpressive: ThemeDefinition = {
     'camera-badge-bg': 'color-mix(in srgb, var(--c-scrim) 72%, transparent)', 'camera-badge-fg': '#ffffff',
     'camera-motion-outline': 'var(--c-primary)', 'camera-ratio': '16 / 9',
     'camera-outline-width': '2px', 'camera-badge-pad': '4px 10px', 'camera-min-height': '160px', 'camera-view-max-height': '60dvh',
+    // box: the strip with the real state, attention, a device that does not answer, and the line around every box while writing CSS
+    'box-state-inset': '0%', 'box-state-bg': 'var(--c-surface)', 'box-state-fg': 'var(--c-on-surface)',
+    'box-state-pad': '2px 8px', 'box-state-gap': 'var(--space-4)', 'box-state-radius': 'var(--shape-full)',
+    'box-warn-width': '2px', 'box-warn-color': 'var(--tile-icon-warn-bg)', 'box-veil-bg': 'color-mix(in srgb, var(--c-surface) 72%, transparent)',
+    'box-outline-width': '1px', 'box-outline-color': 'var(--c-primary)',
+    // box: the ground under a control that lies over a widget drawing the tile, and how far it reaches around it
+    'box-control-bg': 'var(--tile-bg)', 'box-control-radius': 'var(--shape-md)', 'box-control-spread': 'var(--space-4)',
+    // box: the bar with the name and the real state under what a widget draws, the least room over it for that, and its upper edge
+    'box-bar-room': '56px', 'box-bar-gap': 'var(--space-8)', 'box-bar-line-width': '1px', 'box-bar-line': 'var(--c-outline-variant)',
+    // value text: a greeting of one's own, the most lines of a title or a hero with values, the field that colours the values, its list to fill in from, and the wide window around it
+    'header-greeting-lines': '2', 'header-greeting-line': '1.3', 'header-greeting-bleed': '.16em',
+    'section-title-lines': '2', 'hero-title-lines': '2', 'hero-line-lines': '3',
+    'field-value-bg': 'color-mix(in srgb, var(--c-primary) 14%, transparent)', 'field-value-radius': '4px',
+    'field-list-width': '340px', 'field-list-row-height': '48px', 'field-list-radius': 'var(--shape-md)', 'field-list-bg': 'var(--c-surface-container)',
+    'field-list-selected-bg': 'var(--c-secondary-container)', 'field-list-selected-fg': 'var(--c-on-secondary-container)',
+    'dialog-wide-width': '672px',
+    // pop-ups: a section, a whole dashboard or a room in a window
+    'popup-max-width': '900px', 'popup-board-max-width': '1200px', 'popup-sheet-max-height': '90dvh', 'popup-panel-height': '60dvh',
+    'popup-scrim': 'color-mix(in srgb, var(--c-scrim) 36%, transparent)',
+    'popup-edge': 'var(--c-outline-variant)', 'popup-edge-width': '1px',
+    // swiping: the name of the next dashboard
+    'swipe-label-bg': 'var(--c-surface-container-highest)', 'swipe-label-fg': 'var(--c-primary)',
+
+    // files: the photo behind the page with the veil over it, how strong that may be in percent, the window with the files of the house, and what they take
+    'page-photo': 'none', 'page-veil': 'auto', 'photo-veil-margin': '4', 'photo-veil-max': '90',
+    'veil-hatch': 'repeating-linear-gradient(135deg, var(--c-on-surface-variant) 0 2px, transparent 2px 8px)', 'veil-hatch-edge': 'repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in srgb, var(--c-surface) 65%, transparent) 2px 3px, transparent 3px 8px)', 'veil-line': 'var(--c-on-surface)', 'veil-line-width': '2px',
+    'files-card-min': '160px', 'files-thumb-height': '120px', 'files-row-thumb': '64px', 'files-photo-height': '220px',
+    'files-badge-bg': 'color-mix(in srgb, var(--c-scrim) 68%, transparent)', 'files-badge-fg': '#ffffff',
+    'files-bar-height': '12px', 'files-bar-track': 'var(--c-surface-container-highest)',
+    'files-bar-photo': 'var(--c-primary)', 'files-bar-font': 'var(--c-tertiary)', 'files-bar-icon': 'var(--c-secondary)',
+    'files-specimen-size': '44px', 'files-seed-height': '72px',
+    'files-add-size': '64px', 'files-add-bg': 'var(--c-primary-container)', 'files-add-fg': 'var(--c-on-primary-container)',
+
+    // photos: the photo that is chosen with the point that stays in view, an album, the photo of a device that is off, and how much stronger than measured the veil on the card of a room is
+    'photo-preview-radius': 'var(--shape-lg)', 'photo-preview-height': '240px',
+    'photo-focus-size': '48px', 'photo-focus-ring': '4px', 'photo-focus-fg': '#ffffff', 'photo-focus-edge': 'color-mix(in srgb, #000000 55%, transparent)',
+    'album-thumb-size': '88px', 'album-thumb-radius': 'var(--shape-md)', 'tile-picture-off': '.72', 'photo-card-margin': '3',
+
+    // over a photo behind the page: the small ground under a text that lies straight on it, the hairline around that and around the panes of glass, the one around what is on, the line around an alarm, and the one between something and the ring of the focus around it
+    'photo-text-bg': 'transparent', 'photo-edge': 'transparent', 'photo-edge-width': '0px', 'photo-on-edge': 'transparent', 'photo-on-edge-width': '0px', 'photo-alert-edge': 'transparent', 'photo-alert-edge-width': '0px', 'photo-ring-bg': 'transparent',
+    'photo-control-ground': 'initial', 'photo-control-fill': 'initial', 'photo-control-edge': 'transparent', 'photo-stale-opacity': 'initial', 'photo-stale-part': 'initial', 'photo-slider-opacity': 'initial', 'photo-full-bg': 'initial',
+
+    // lists and stores: the lines of a list, one that is new or suggested, its mark, and the button that adds
+    'list-row-height': '48px', 'list-row-height-wall': '56px', 'list-rule': 'var(--c-outline-variant)', 'list-rule-width': '1px',
+    'list-fresh-row-bg': 'color-mix(in srgb, var(--c-primary) 12%, transparent)', 'list-fresh-bg': 'var(--c-primary-container)', 'list-fresh-fg': 'var(--c-on-primary-container)',
+    'list-add-bg': 'var(--c-primary)', 'list-add-fg': 'var(--c-on-primary)', 'list-hint-fg': 'var(--field-label-fg)', 'list-clear-fg': 'var(--button-text-fg)',
+
+    // the cards to choose fonts, icons, shapes and motion from: the line that shows a font, a shape, and the line a motion follows
+    'style-card-min': '136px', 'style-sample-size': '22px', 'style-shape-size': '56px', 'style-graph-height': '44px', 'style-graph-stroke': '3px',
+
+    // templates: the sizes of what stands on a tile, in steps; the dial, whose smallest leaves room for a finger beside its knob; and the track of a ring that is off and one that is on
+    'block-text-s': 'var(--type-label-s-size)', 'block-text-m': 'var(--type-label-m-size)', 'block-text-l': 'var(--type-title-size)', 'block-text-xl': 'var(--type-value-size)',
+    'block-gap-s': 'var(--space-4)', 'block-gap-m': 'var(--space-12)', 'block-gap-l': 'var(--space-20)',
+    'block-icon-s': 'var(--icon-s)', 'block-icon-m': 'var(--icon-l)', 'block-icon-l': '32px', 'block-icon-xl': '48px',
+    'dial-size-s': '56px', 'dial-size-m': '72px', 'dial-size-l': '84px', 'dial-size-xl': '132px',
+    'dial-track': '6px', 'dial-knob': '14px', 'ring-stroke': '6px', 'dial-track-off': 'var(--c-outline)', 'dial-track-on': 'color-mix(in srgb, var(--tile-on-fg) 64%, transparent)',
+    'block-bar-height': '8px', 'block-chip-height': '28px', 'block-chart-height': '36px', 'block-chart-line': '2px', 'block-chart-dot': '8px', 'block-image-radius': 'var(--shape-md)',
+    // the colours a block can choose, each a pair that reads: letters and lines on the tile, and a pill with what stands on it; then the same on a tile that is on
+    'block-auto-fg': 'currentColor', 'block-auto-fill': 'var(--c-surface)', 'block-auto-on-fill': 'var(--c-on-surface)',
+    'block-primary-fg': 'var(--c-primary)', 'block-primary-fill': 'var(--c-primary)', 'block-primary-on-fill': 'var(--c-on-primary)',
+    'block-secondary-fg': 'var(--c-secondary)', 'block-secondary-fill': 'var(--c-secondary-container)', 'block-secondary-on-fill': 'var(--c-on-secondary-container)',
+    'block-tertiary-fg': 'var(--c-tertiary)', 'block-tertiary-fill': 'var(--c-tertiary-container)', 'block-tertiary-on-fill': 'var(--c-on-tertiary-container)',
+    'block-surface-fg': 'var(--c-on-surface)', 'block-surface-fill': 'var(--c-surface)', 'block-surface-on-fill': 'var(--c-on-surface)',
+    'block-muted-fg': 'var(--c-on-surface-variant)', 'block-muted-fill': 'var(--tile-cell-bg)', 'block-muted-on-fill': 'var(--c-on-surface-variant)',
+    'block-on-auto-fg': 'var(--tile-on-fg)', 'block-on-auto-fill': 'color-mix(in srgb, var(--tile-on-fg) 12%, transparent)', 'block-on-auto-on-fill': 'var(--tile-on-fg)',
+    'block-on-primary-fg': 'var(--tile-on-fg)', 'block-on-primary-fill': 'var(--tile-icon-on-bg)', 'block-on-primary-on-fill': 'var(--tile-icon-on-fg)',
+    'block-on-secondary-fg': 'var(--tile-on-fg)', 'block-on-secondary-fill': 'var(--block-secondary-fill)', 'block-on-secondary-on-fill': 'var(--block-secondary-on-fill)',
+    'block-on-tertiary-fg': 'var(--tile-on-fg)', 'block-on-tertiary-fill': 'var(--block-tertiary-fill)', 'block-on-tertiary-on-fill': 'var(--block-tertiary-on-fill)',
+    'block-on-surface-fg': 'var(--tile-on-fg)', 'block-on-surface-fill': 'var(--block-surface-fill)', 'block-on-surface-on-fill': 'var(--block-surface-on-fill)',
+    // no tile-cell-bg here: where a theme lets that be seen through, the strong colour of a tile that is on would take the letters with it
+    'block-on-muted-fg': 'var(--tile-on-fg)', 'block-on-muted-fill': 'var(--c-surface)', 'block-on-muted-on-fill': 'var(--c-on-surface-variant)',
+
+    // style packs: the picture of a dashboard with one, and the marks of what is always safe and of what asks first; and the colour of a moment that a value follows
+    'pack-preview-height': '128px', 'pack-mark-ask-bg': 'var(--c-warn-container)', 'pack-mark-ask-fg': 'var(--c-on-warn-container)',
+    'pack-mark-safe-bg': 'var(--c-secondary-container)', 'pack-mark-safe-fg': 'var(--c-on-secondary-container)', 'live-swatch-size': '28px',
+
+    // floor plans: the floor, a room with its line, the outer wall and what stands in a room; how thick each line is, and one in dashes
+    'plan-floor': 'var(--c-surface-container-low)', 'plan-room': 'var(--c-surface-container-highest)', 'plan-line': 'var(--c-outline-variant)', 'plan-wall': 'var(--c-outline)',
+    'plan-item': 'color-mix(in srgb, var(--c-outline) 62%, transparent)',
+    'plan-wall-width': '4.5px', 'plan-line-width': '3px', 'plan-item-width': '2.5px', 'plan-dash': '12px 8px', 'plan-radius': 'var(--shape-lg)',
+    // the dot of a light with a ring around it while it is on, and inside that ring an edge in the colour of the room: of the two lines one always stands out on the glow; a device with an icon, and a strip of lights
+    'plan-dot': '22px', 'plan-dot-small': '16px', 'plan-dot-large': '30px', 'plan-dot-ring': '3px', 'plan-dot-edge': '2px', 'plan-ring': 'var(--c-on-surface)',
+    'plan-icon': '36px', 'plan-icon-small': '28px', 'plan-icon-large': '48px', 'plan-strip': '6px',
+    // the letters on a plan, with the plate behind a name and the pill of a value, and how wide a pill can be also where half of the plan is less
+    'plan-name-size': 'var(--type-body-s-size)', 'plan-room-name-size': 'var(--type-label-l-size)',
+    'plan-plate': 'color-mix(in srgb, var(--plan-room) 88%, transparent)', 'plan-pill-bg': 'var(--c-surface-container-lowest)', 'plan-pill-line': 'var(--c-outline-variant)', 'plan-pill-width': '168px',
+    // the glow of a light that is fully on, stronger where it is dark, for warm and for cool white; how much of the floor lies over a photo that is dimmed in the dark; a door or window that is open; motion that was just seen; and how high a plan may be outside a panel
+    'plan-glow-radius': '160px', 'plan-glow-strength': '.7', 'plan-glow-strength-dark': '.85', 'plan-glow-warm': '#ffb74d', 'plan-glow-cool': '#cfe3ff', 'plan-ground-dim': '72%',
+    'plan-open': 'var(--c-primary)', 'plan-pulse': '2.4s ease-out', 'plan-height': '64dvh', 'plan-height-phone': '70dvh',
+    // the real state of a lock or a door, with an icon and letters as large as on a tile (`box-state-icon`, `box-state-size`) whatever the size of the point, the red mark of an alarm with its ring and the line to its label, and the lines that help while editing
+    'plan-real-bg': 'var(--c-surface-container-lowest)', 'plan-real-fg': 'var(--c-on-surface)',
+    'plan-alarm-mark': '16px', 'plan-alarm-ring': '3px', 'plan-alarm-line': '2px', 'plan-guide': 'var(--c-primary)',
+    // the area of something that is on or open, how strong the weakest and the strongest light is in one, and the edge of one that cannot be reached
+    'plan-area-on': 'color-mix(in srgb, var(--plan-open) 32%, transparent)', 'plan-area-least': '.16', 'plan-area-most': '.62', 'plan-area-away-width': '2px',
+    // while drawing: the line of a shape that is not finished, a corner to take hold of and the cross where the next one comes
+    'plan-pen-line': 'var(--c-primary)', 'plan-pen-width': '2px', 'plan-corner-size': '14px', 'plan-corner-bg': 'var(--c-surface)', 'plan-cross-size': '28px',
   },
 };

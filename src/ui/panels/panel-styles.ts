@@ -46,15 +46,33 @@ export const panelStyles = css`
   details summary:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); border-radius: var(--shape-sm); }
 `;
 
-/** The list of results, shared with the settings panel: a tick or a cross, a bold line and an explanation. */
-export const resultListStyles = css`
-  .results { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-8); }
-  .results li {
-    display: flex; gap: var(--space-12); align-items: flex-start; padding: var(--space-12) var(--space-16);
-    border-radius: var(--sheet-cell-radius); background: var(--sheet-row-bg);
-    font-size: var(--type-label-m-size); line-height: var(--type-body-l-line); --icon-size: var(--icon-m);
+/** A row of a panel that is ticked as a whole, `class="row check"`: it keeps the room and the corners of a row. */
+export const tickRowStyles = css`
+  .check { box-sizing: border-box; width: 100%; border: 0; text-align: start; cursor: pointer; --icon-size: var(--icon-l); }
+  .check:hover { background: color-mix(in srgb, currentColor var(--state-hover), var(--sheet-row-bg)); }
+  .check:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+  .check mh-icon { flex: none; color: var(--c-outline); }
+  .check[aria-checked="true"] mh-icon { color: var(--c-primary); }
+`;
+
+/** What is on a page of the theme panel, under each other: its parts, buttons, and a line of explanation. */
+export const stackStyles = css`
+  .stack { display: grid; gap: var(--space-20); }
+  .actions { display: grid; gap: var(--space-8); }
+  .line { margin: var(--space-8) var(--space-4) 0; font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); color: var(--c-on-surface-variant); }
+`;
+
+/** What leads to the gallery: a real link in the shape of a button, and what stands with it. */
+export const galleryStyles = css`
+  .gallery { display: grid; gap: var(--space-4); }
+  .gallery p { margin: 0; font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); color: var(--c-on-surface-variant); }
+  .gallery .address { font-family: var(--share-code-font); overflow-wrap: anywhere; }
+  .link {
+    display: flex; align-items: center; justify-content: center; gap: var(--space-8); min-height: var(--button-height); min-width: var(--target-min);
+    padding: 0 var(--space-16); border-radius: var(--button-radius); color: var(--button-text-fg); text-decoration: none; text-align: center;
+    font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); font-weight: var(--weight-strong); --icon-size: var(--icon-m);
+    transition: background-color var(--motion-effects);
   }
-  .results mh-icon { color: var(--c-primary); margin-top: var(--space-2); }
-  .results li.missing mh-icon { color: var(--c-error); }
-  .results b { display: block; font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); font-weight: var(--weight-strong); }
+  .link:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); }
+  .link:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
 `;

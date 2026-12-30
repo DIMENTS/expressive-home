@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { createTranslate } from '../../../src/i18n';
+import { iconSetState, useIconSet } from '../../../src/ui/icons/active';
 import { ICON_LIBRARY } from '../../../src/ui/icons/library';
+import { loadSet } from '../../../src/ui/icons/sets/index';
 import '../../../src/ui/parts/icon-picker';
 import { MhIconPicker } from '../../../src/ui/parts/icon-picker';
 import { key, mount, record, settle } from '../../helpers/mount';
 
-afterEach(() => { document.body.replaceChildren(); });
+afterEach(() => {
+  document.body.replaceChildren();
+  useIconSet(null);
+});
 
 const picker = (props: Record<string, unknown> = {}) => mount<MhIconPicker>('mh-icon-picker', { value: null, auto: 'lightbulb', ...props });
 const radios = (host: MhIconPicker) => [...host.shadowRoot!.querySelectorAll<HTMLElement>('[role="radio"]')];
@@ -27,6 +32,19 @@ test('the icon picker offers Automatisch first and reports null for it', async (
   const changes = record(host, 'change');
   first!.click();
   expect(changes).toEqual([{ icon: null }]);
+});
+
+test('the icons are those of the set that was chosen for the page', async () => {
+  const host = await picker();
+  const drawings = () => radios(host).slice(1).map((radio) => radio.querySelector('mh-icon')!.shadowRoot!.querySelector('svg')!.getAttribute('viewBox'));
+  const material = drawings();
+  useIconSet('lucide');
+  await vi.waitFor(() => { expect(iconSetState('lucide')).toBe('ready'); }, 10_000);
+  await settle(host);
+  const { icons, box } = await loadSet('lucide');
+  const names = ICON_LIBRARY.flatMap((group) => group.icons.map(({ name }) => name));
+  expect(drawings()).toEqual(names.map((name, at) => (icons[name] ? box : material[at])));
+  expect(drawings()).not.toEqual(material);
 });
 
 test('without an automatic icon there is no Automatisch', async () => {

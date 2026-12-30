@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { tipSeen } from './touch';
 
 // The fan, robot vacuum, white goods, charge point and car of the example house: their sections, narrow and wide, on a
 // laptop, a tablet and a phone, light, dark and compact, and their windows.
@@ -12,6 +13,7 @@ const TAGS = KINDS.map(([kind]) => `mh-${kind}-tile`);
 
 async function open(browser: Browser, options: BrowserContextOptions, theme: { mode?: 'light' | 'dark'; density?: 'comfortable' | 'compact' } = {}) {
   const context = await browser.newContext(options);
+  await tipSeen(context);
   const page = await context.newPage();
   const problems: string[] = [];
   const outside: string[] = [];

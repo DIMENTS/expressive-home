@@ -1,4 +1,5 @@
 import { EMPTY_BASE, type ThemeCss, type ThemeFile } from './look';
+import type { LooksLive } from './live-doc';
 import { isCssFrom, type CssFrom, type LooksDoc } from './looks-doc';
 import { fileFormat, parseThemeFile } from './theme-file';
 
@@ -71,20 +72,27 @@ export function joinCss(themes: readonly ThemeFile[], cssRaw: unknown): { themes
   return { themes: joined, cssFrom };
 }
 
-/** The looks of a hub as they are stored: the document older versions read, the whole themes, and the CSS, each apart. */
-export function looksToStore(doc: LooksDoc): { doc: LooksDoc; full: Record<string, ThemeFile>; css: Record<string, StoredCss>; takenIn: string[] } {
+/**
+ * The looks of a hub as they are stored: the document older versions read, the whole themes, the CSS, and what follows
+ * something, each apart. `live` is undefined where nothing follows anything: then nothing of it is kept either.
+ */
+export function looksToStore(doc: LooksDoc): { doc: LooksDoc; full: Record<string, ThemeFile>; css: Record<string, StoredCss>; takenIn: string[]; live: LooksLive | undefined } {
   const { shadows, full } = splitThemes(doc.themes);
-  const { cssFrom, takenIn = [], ...rest } = doc;
-  return { doc: { ...rest, themes: shadows }, full, css: splitCss(doc.themes, cssFrom), takenIn };
+  const { cssFrom, takenIn = [], live, ...rest } = doc;
+  return { doc: { ...rest, themes: shadows }, full, css: splitCss(doc.themes, cssFrom), takenIn, live };
 }
 
-/** The stored looks as one document again, to be normalized as usual. */
-export function looksFromStore(docRaw: unknown, fullRaw: unknown, cssRaw?: unknown, takenInRaw?: unknown): unknown {
-  if (!isRecord(docRaw) || !Array.isArray(docRaw['themes'])) return docRaw;
+/**
+ * The stored looks as one document again, to be normalized as usual. What follows something is there also where the
+ * document itself is gone or cannot be read: it waits for its themes, and the next save keeps it.
+ */
+export function looksFromStore(docRaw: unknown, fullRaw: unknown, cssRaw?: unknown, takenInRaw?: unknown, liveRaw?: unknown): unknown {
+  if (!isRecord(docRaw)) return isRecord(liveRaw) ? { live: liveRaw } : docRaw;
+  if (!Array.isArray(docRaw['themes'])) return { ...docRaw, live: liveRaw };
   const shadows = docRaw['themes'].flatMap((item) => {
     const parsed = parseThemeFile(item);
     return parsed.ok && isRecord(item) && item['id'] === parsed.file.id ? [parsed.file] : [];
   });
   const { themes, cssFrom } = joinCss(joinThemes(shadows, fullRaw), cssRaw);
-  return { ...docRaw, themes, cssFrom, takenIn: takenInRaw };
+  return { ...docRaw, themes, cssFrom, takenIn: takenInRaw, live: liveRaw };
 }

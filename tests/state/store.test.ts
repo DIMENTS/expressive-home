@@ -294,3 +294,28 @@ test('a doorbell gaining or losing images marks structure dirty', () => {
   expect(structure).toHaveBeenCalledTimes(1);
 });
 
+
+test('the chosen decimals of values come with them, whatever the hub sends, and only those devices are drawn again', () => {
+  const { store, flush } = setup();
+  flush();
+  const [one, other] = [vi.fn(), vi.fn()];
+  store.subscribeDevice('l1', one);
+  store.subscribeDevice('l2', other);
+  const was = store.getDevice('l2');
+  store.setPlaces({ 'l1/dim': 3, 'l1/gone': 2, 'nope/dim': 1 });
+  flush();
+  expect([store.getDevice('l1')!.capabilities['dim']!.places, one.mock.calls.length, other.mock.calls.length]).toEqual([3, 1, 0]);
+  expect(store.getDevice('l2')).toBe(was);
+  // the same again is nothing new
+  const now = store.getDevice('l1');
+  store.setPlaces({ 'l1/dim': 3 });
+  expect(store.getDevice('l1')).toBe(now);
+  store.apply(capEvent(0.7, 'dim'));
+  expect(store.getDevice('l1')!.capabilities['dim']).toMatchObject({ value: 0.7, places: 3 });
+  store.apply({ type: 'device', device: device({ id: 'l1', caps: [cap('dim', { setable: true, value: 0.1 })] }) });
+  expect(store.getDevice('l1')!.capabilities['dim']).toMatchObject({ value: 0.1, places: 3 });
+  store.load(snapshot([device({ id: 'l1', caps: [cap('dim', { setable: true, value: 0.2 })] })]));
+  expect(store.getSnapshot()!.devices['l1']!.capabilities['dim']!.places).toBe(3);
+  store.setPlaces({});
+  expect(store.getDevice('l1')!.capabilities['dim']!.places).toBeUndefined();
+});

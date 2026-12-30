@@ -1,0 +1,76 @@
+/*
+ * Glass over a lake at sunset: tiles and the hero are panes that blur what lies behind them, and a section has no frame.
+ * What is on is warm. The lake is a photo that the theme chose for the page, and the dashboard lays a veil over it: deep in the
+ * evening in dark, a pale haze in light.
+ * For a theme with the base colour #7b4fc4 and --tile-radius: 24px and --type-greeting-size: 44px.
+ */
+
+/* ----- the page ----- */
+
+/* the picture itself is a choice of the theme, and lies under this; towards the end of the page it gets more even */
+::part(page-backdrop) { background-image: linear-gradient(180deg, transparent 35%, color-mix(in srgb, var(--c-surface) 45%, transparent)); }
+/* a little mist behind what stands on the picture above the buttons that have a ground of their own */
+::part(rail) { background: radial-gradient(closest-side, color-mix(in srgb, var(--c-primary-container) 62%, transparent) 42%, transparent) center bottom 144px / 96px 104px no-repeat; --rail-item-fg: var(--c-on-surface); }
+::part(nav-bar) { --nav-bar-bg: var(--c-surface); }
+::part(rail-item active), ::part(nav-item active) { --rail-indicator-bg: color-mix(in srgb, #ff9a5c 42%, var(--c-surface-container)); --rail-indicator-fg: var(--c-on-surface); }
+
+::part(greeting) { font-weight: 300; letter-spacing: -.01em; text-shadow: 0 2px 18px color-mix(in srgb, var(--c-surface) 50%, transparent); }
+::part(date) { color: var(--c-on-surface); }
+::part(chip) { --chip-bg: color-mix(in srgb, var(--c-surface-container-lowest) 62%, transparent); --chip-fg: var(--c-on-surface); border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26); }
+
+/* ----- a section: no frame, its name and its icon each on a pane of their own: over the dark hills in light, and as dark as those in dark ----- */
+
+::part(section) { background: transparent; box-shadow: none; }
+::part(section-title) { font-weight: 500; color: var(--c-on-surface); background: color-mix(in srgb, var(--c-primary-container) 60%, transparent); border-radius: 999px; padding: 0 10px; margin-left: -4px; }
+/* round, and as high as a line of the name; a little less see-through than that, so that the icon can keep its orange */
+::part(section-icon) { color: color-mix(in srgb, var(--c-on-surface) 60%, #ff7a1a); background: color-mix(in srgb, var(--c-primary-container) 80%, transparent); border-radius: 999px; padding: .125em; }
+::part(section-count) { color: var(--c-on-surface); background: color-mix(in srgb, var(--c-surface-container-lowest) 46%, transparent); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+
+/* ----- the hero: a large pane ----- */
+
+::part(hero) {
+  background: color-mix(in srgb, var(--c-surface-container-lowest) 42%, transparent); color: var(--c-on-surface);
+  border-radius: 30px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26); --hero-wave-fg: color-mix(in srgb, var(--c-tertiary) 50%, #ffb347); --hero-wave-track: color-mix(in srgb, var(--c-on-surface) 22%, transparent);
+}
+::part(hero-backdrop) { backdrop-filter: blur(22px); border-radius: 30px; }
+::part(hero-title) { font-weight: 500; color: var(--c-on-surface); }
+::part(hero-number) { font-weight: 200; color: var(--c-on-surface); letter-spacing: -.03em; }
+::part(hero-unit) { font-weight: 400; }
+::part(hero-stat) { background: rgba(255, 255, 255, .12); color: var(--c-on-surface); border-radius: 20px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+
+/* ----- a tile: a pane ----- */
+
+::part(tile) {
+  background: color-mix(in srgb, var(--c-surface-container-lowest) 46%, transparent); color: var(--c-on-surface); border-radius: 24px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26);
+  --slider-fill: color-mix(in srgb, var(--c-tertiary) 50%, #ffb347); --slider-track: color-mix(in srgb, var(--c-on-surface) 16%, transparent); --tile-cell-bg: color-mix(in srgb, var(--c-on-surface) 9%, transparent);
+}
+::part(tile on) {
+  background: linear-gradient(150deg, color-mix(in srgb, #ff8f5c 40%, color-mix(in srgb, var(--c-surface-container-lowest) 46%, transparent)), color-mix(in srgb, #ff6f7d 22%, color-mix(in srgb, var(--c-surface-container-lowest) 46%, transparent)));
+  box-shadow: inset 0 0 0 1px rgba(255, 220, 190, .55);
+}
+::part(tile-backdrop) { backdrop-filter: blur(16px); border-radius: 24px; }
+::part(tile-name) { font-weight: 500; color: var(--c-on-surface); }
+::part(tile-state) { color: var(--c-on-surface); }
+::part(tile-value) { font-weight: 300; color: var(--c-on-surface); }
+::part(tile-icon) { background: color-mix(in srgb, var(--c-on-surface) 14%, transparent); color: var(--c-on-surface); clip-path: var(--shape-circle); }
+::part(tile-icon on) { background: #ffd2a8; color: #4a2333; clip-path: var(--shape-cookie); }
+
+@container (height >= 100px) {
+  ::part(tile-value kind-sensor), ::part(tile-value kind-generic), ::part(tile-value kind-tank) { font-size: 2.3em; font-weight: 200; line-height: 1.1; letter-spacing: -.02em; }
+}
+
+/* what starts a flow: the same pane, with round ends */
+::part(flow) { background: color-mix(in srgb, var(--c-surface-container-lowest) 46%, transparent); color: var(--c-on-surface); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26); }
+::part(tile-backdrop kind-flow) { border-radius: 999px; }
+::part(tile-icon kind-flow) { width: 34px; height: 34px; margin-left: -6px; }
+
+/* a camera: a wide edge of glass around its picture, which has its name on it */
+::part(camera-frame) { margin: 12px; border-radius: 14px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .4), 0 6px 18px rgba(20, 10, 50, .35); }
+
+/* ----- a pop-up and the rest screen ----- */
+
+::part(popup-backdrop) { background-image: linear-gradient(160deg, color-mix(in srgb, #8450c4 26%, transparent), color-mix(in srgb, #ff8f5c 22%, transparent)); }
+::part(rest) { background: linear-gradient(170deg, color-mix(in srgb, var(--c-surface-container-lowest) 72%, #4a48b8), color-mix(in srgb, var(--c-surface-container-lowest) 72%, #c45a92) 70%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, #ff9c5e)); --rest-accent: var(--c-on-surface); --rest-fg-muted: var(--c-on-surface); --rest-wave-track: color-mix(in srgb, var(--c-on-surface) 22%, transparent); }
+::part(rest night) { background: #000000; }
+::part(rest-clock) { font-weight: 200; letter-spacing: -.03em; }
+::part(rest-stat) { font-weight: 400; }

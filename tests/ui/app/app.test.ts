@@ -4,6 +4,7 @@ import { STORAGE_KEY } from '../../../src/storage/local-store';
 import { colorTokens } from '../../../src/theme/engine';
 import type { ThemeSettings } from '../../../src/theme/types';
 import type { HubLayout } from '../../../src/layout/types';
+import { loadApp, windowsSeen, type SeenWindow } from '../../helpers/app';
 import { camperSnapshot } from '../../helpers/fake-hub';
 import { REBUILD_QUIET_MS } from '../../../src/ui/app/controller';
 import type { AppEnvironment, MhApp } from '../../../src/ui/app/app';
@@ -12,6 +13,7 @@ import type { ThemeFile } from '../../../src/theme/look';
 import { cap, device } from '../../helpers/build';
 import { deep, deepAll, deepText } from '../../helpers/deep';
 import { board, heroSection, hubLayout, overview, ownSection, sensorTile } from '../../helpers/layout';
+import '../../helpers/quick-style';
 
 const listeners = new Set<(event: { matches: boolean }) => void>();
 const media = {
@@ -34,9 +36,15 @@ const setPhone = async (app: MhApp, phone: boolean) => {
 };
 
 // The first import transforms every icon of the library; it is not charged to a test.
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+/** Opened before and closed again: what these tests ask of them, they ask of a closed window. */
+const SEEN: readonly SeenWindow[] = ['mh-theme-panel', 'mh-settings-panel', 'mh-add-panel', 'mh-tile-panel', 'mh-show-panel', 'mh-name-icon-dialog', 'mh-hero-panel', 'mh-news-panel', 'mh-name-icon-dialog:board', 'mh-board-look-panel', 'mh-care-panel', 'mh-device-panel', 'mh-chart-panel', 'mh-mood-panel', 'mh-number-dialog', 'mh-logic-panel', 'mh-people-panel', 'mh-timeline-panel'];
+beforeAll(loadApp, 60_000);
+
+/** What the example house and the reads of a page go by; a page that is gone would go on with it, and stay in memory. */
+let ticking: { mock: { results: { value: unknown }[] } }[] = [];
 
 beforeEach(() => {
+  ticking = [vi.spyOn(globalThis, 'setInterval'), vi.spyOn(globalThis, 'setTimeout')] as never;
   media.matches = false;
   listeners.clear();
   phoneMedia.matches = false;
@@ -46,6 +54,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   document.body.replaceChildren();
+  for (const spy of ticking) for (const { value } of spy.mock.results) clearTimeout(value as ReturnType<typeof setTimeout>);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -55,9 +65,18 @@ const surface = () => document.documentElement.style.getPropertyValue('--c-surfa
 async function startApp(): Promise<MhApp> {
   await import('../../../src/ui/app/app');
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   document.body.append(app);
   await settle(app);
   return app;
+}
+
+/** From the connect screen to the example, where the windows were seen before. */
+async function demo(app: MhApp, which?: 'house'): Promise<void> {
+  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', which ? { detail: { which } } : undefined));
+  await settle(app);
+  windowsSeen(app, ...SEEN);
+  await settle(app);
 }
 
 test('in automatic mode the app follows the system when it turns dark', async () => {
@@ -72,8 +91,7 @@ test('in automatic mode the app follows the system when it turns dark', async ()
 
 test('a chosen theme is applied to the document at once and saved', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   app.shadowRoot!.querySelector('mh-dashboard')!.dispatchEvent(new CustomEvent('navigate', { detail: { to: 'theme' } }));
   await settle(app);
   const panel = app.shadowRoot!.querySelector('mh-theme-panel') as HTMLElement & { open: boolean };
@@ -91,8 +109,7 @@ test('a chosen theme is applied to the document at once and saved', async () => 
 test('a window as narrow as a phone gets the sizes of a phone; the choice of the owner stays', async () => {
   phoneMedia.matches = true;
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   const shown = () => [document.documentElement.dataset['density'], (app.shadowRoot!.querySelector('mh-dashboard') as HTMLElement & { density: string }).density];
   expect(shown()).toEqual(['phone', 'phone']);
   await setPhone(app, false);
@@ -106,8 +123,7 @@ test('a window as narrow as a phone gets the sizes of a phone; the choice of the
 
 test('the rail opens the settings and closes the panels again', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   const dashboard = app.shadowRoot!.querySelector('mh-dashboard') as HTMLElement & { activePanel: string };
   dashboard.dispatchEvent(new CustomEvent('navigate', { detail: { to: 'settings' } }));
   await settle(app);
@@ -135,9 +151,7 @@ const within = (element: Element | null, host: Element | null) => {
 
 test('focus follows the person from the connect screen to the dashboard and back', async () => {
   const app = await startApp();
-  const screen = app.shadowRoot!.querySelector('mh-connect-screen')!;
-  screen.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   expect(within(focused(), app.shadowRoot!.querySelector('mh-dashboard'))).toBe(true);
   app.shadowRoot!.querySelector('mh-settings-panel')!.dispatchEvent(new CustomEvent('leave-demo'));
   await settle(app);
@@ -153,6 +167,7 @@ test('an open panel closes when the app leaves the dashboard', async () => {
   await import('../../../src/ui/app/app');
   const hub = fakeHub();
   const app = document.createElement('mh-app') as MhApp & { panel: string };
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' }), createRealClient: () => hub, createDemoClient: () => createMockClient(demoRaw()),
     schedule: (flush) => { setTimeout(flush, 0); }, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -173,7 +188,7 @@ test('an open panel closes when the app leaves the dashboard', async () => {
 
   app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('connect', { detail: { address: HOMEY_ID, apiKey: 'k2' } }));
   await settle(app);
-  expect((app.shadowRoot!.querySelector('mh-theme-panel') as HTMLElement & { open: boolean }).open).toBe(false);
+  expect(app.shadowRoot!.querySelector('mh-theme-panel')).toBeNull();
   await openTheme();
   app.shadowRoot!.querySelector('mh-dashboard')!.dispatchEvent(new CustomEvent('change-connection'));
   await settle(app);
@@ -189,6 +204,7 @@ async function startWithHub(browser: string[] = ['nl-NL'], layout?: HubLayout, q
   const hub = fakeHub();
   const createRealClient = vi.fn(() => hub);
   const app = document.createElement('mh-app') as MhApp & { panel: string };
+  windowsSeen(app, ...SEEN);
   const configStore = memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' });
   if (layout) configStore.stored().layouts = { [HOMEY_ID]: layout };
   app.environment = {
@@ -239,6 +255,7 @@ test('without a saved choice an English browser gets the connect screen in Engli
   await import('../../../src/ui/app/app');
   const { memoryConfig } = await import('../../helpers/fake-hub');
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore: memoryConfig(), createRealClient: () => null, createDemoClient: () => { throw new Error('unused'); },
     schedule: (flush) => { setTimeout(flush, 0); }, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -958,7 +975,7 @@ test('a dashboard is renamed in its menu', async () => {
   const { app } = await startWithHub(['nl-NL'], twoBoards());
   await openBoard(app, 'd-1');
   await toggleEdit(app);
-  expect(menuLabels(app)).toEqual([['Buiten', 'Naam en icoon…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk', 'Lager in de balk (uit)'], ['', 'Dashboard weghalen…']]);
+  expect(menuLabels(app)).toEqual([['Buiten', 'Naam en icoon…', 'Begroeting…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk', 'Lager in de balk (uit)'], ['', 'Niet in de balk'], ['', 'Dashboard weghalen…']]);
   await boardAction(app, 'rename');
   expect(boardDialog(app)).toMatchObject({ open: true, heading: 'Naam en icoon', name: 'Buiten', icon: 'deck', autoIcon: null, confirmLabel: 'Bewaren' });
   boardDialog(app).dispatchEvent(new CustomEvent('confirm', { detail: { kind: 'own', name: 'Tuin', icon: 'yard' } }));
@@ -983,7 +1000,7 @@ test('dashboards move up and down in the rail; the first one opens at start', as
   await toggleEdit(app);
   await boardAction(app, 'up');
   expect(boardsOf(app)).toEqual(['Buiten', 'Overzicht']);
-  expect(menuLabels(app)[0]).toEqual(['Buiten', 'Naam en icoon…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk']);
+  expect(menuLabels(app)[0]).toEqual(['Buiten', 'Naam en icoon…', 'Begroeting…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk']);
   const layout = Object.values(configStore.stored().layouts)[0]!;
   app.remove();
   const again = await startWithHub(['nl-NL'], layout);
@@ -1014,12 +1031,12 @@ test('removing a dashboard asks first, opens the first and can be undone', async
 test('the overview cannot be removed; its menu offers back to automatic', async () => {
   const { app } = await startWithHub(['nl-NL'], twoBoards());
   await toggleEdit(app);
-  expect(menuLabels(app)).toEqual([['Overzicht', 'Naam en icoon…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk'], ['', 'Terug naar automatisch…']]);
+  expect(menuLabels(app)).toEqual([['Overzicht', 'Naam en icoon…', 'Begroeting…', 'Indeling…', 'Uiterlijk…', 'Hoger in de balk (uit)', 'Lager in de balk'], ['', 'Niet in de balk (uit)'], ['', 'Terug naar automatisch…']]);
   await boardAction(app, 'reset');
   expect(confirmDialog(app).heading).toBe('Overzicht terug naar automatisch?');
   press(confirmDialog(app), 'Terugzetten');
   await settle(app);
-  expect(menuLabels(app)[1]).toEqual(['', 'Terug naar automatisch… (uit)']);
+  expect(menuLabels(app)[2]).toEqual(['', 'Terug naar automatisch… (uit)']);
   expect(dashboardOf(app)).toMatchObject({ editing: true, firstTime: true });
 });
 
@@ -1265,6 +1282,7 @@ test('without a hub, saving and loading the layout say what is the matter', asyn
   const hub = fakeHub();
   hub.failWith = new Error('away');
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore: memoryConfig({ localAddress: '192.168.1.20', apiKey: 'k' }), createRealClient: () => hub, createDemoClient: () => hub,
     schedule: (flush) => { setTimeout(flush, 0); }, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), browserLanguages: ['nl-NL'],
@@ -1323,6 +1341,7 @@ async function startServed(role: 'use' | 'edit' | null, layout?: HubLayout, code
   let scan: (code: string) => void = () => {};
   const pair = vi.fn(async (): Promise<'ok' | 'code'> => 'ok');
   const app = document.createElement('mh-app') as MhApp & { panel: string };
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore, createRealClient: () => hub, createDemoClient: () => hub,
     schedule: (flush) => { setTimeout(flush, 0); }, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), browserLanguages: ['nl-NL'],
@@ -1425,6 +1444,7 @@ test('a hub that does not answer offers only to try again', async () => {
   const hub = fakeHub();
   hub.failWith = new Error('away');
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore: memoryConfig({ homeyId: HOMEY_ID, apiKey: 'paired' }), createRealClient: () => hub, createDemoClient: () => hub, schedule: (flush) => { setTimeout(flush, 0); },
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), browserLanguages: ['nl-NL'],
@@ -1462,8 +1482,7 @@ test('a device that cannot take itself away now is still paired, and that is sai
 
 test('in a window as narrow as a phone the edit mode is put aside, and it is there again in a wide one', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   await toggleEdit(app);
   expect(deepAll(app, 'mh-edit-bar')).toHaveLength(1);
   await setPhone(app, true);
@@ -1494,24 +1513,27 @@ test('the panels and dialogs to arrange with are put aside too', async () => {
 
 test('what was typed is still there when the window was narrow for a moment', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   await toggleEdit(app);
-  for (const [type, detail, selector] of [['new-board', undefined, 'mh-name-icon-dialog.board'], ['open-section-dialog', { sectionId: null, column: 'left' }, 'mh-name-icon-dialog:not(.board)']] as const) {
+  // the name of a section can have values in it, so its field is another one with its text under another name
+  for (const [type, detail, selector, tag, key] of [
+    ['new-board', undefined, 'mh-name-icon-dialog.board', 'mh-text-field', 'value'],
+    ['open-section-dialog', { sectionId: null, column: 'left' }, 'mh-name-icon-dialog:not(.board)', 'mh-value-text-field', 'text'],
+  ] as const) {
     await dispatch(app, type, detail);
     const dialog = app.shadowRoot!.querySelector(selector) as HTMLElement & { open: boolean; updateComplete: Promise<unknown> };
-    const field = () => dialog.shadowRoot!.querySelector('mh-text-field') as HTMLElement & { value: string };
-    field().dispatchEvent(new CustomEvent('input', { detail: { value: 'Slapen' }, bubbles: true, composed: true }));
+    const field = () => dialog.shadowRoot!.querySelector(tag) as unknown as HTMLElement & Record<typeof key, string>;
+    field().dispatchEvent(new CustomEvent('input', { detail: { [key]: 'Slapen' }, bubbles: true, composed: true }));
     await dialog.updateComplete;
     await setPhone(app, true);
     expect([dialog.open && !dialog.hidden]).toEqual([false]);
     await setPhone(app, false);
-    expect([dialog.open, dialog.hidden, field().value]).toEqual([true, false, 'Slapen']);
+    expect([dialog.open, dialog.hidden, field()[key]]).toEqual([true, false, 'Slapen']);
     dialog.dispatchEvent(new CustomEvent('cancel'));
     await settle(app);
     // another time it begins empty
     await dispatch(app, type, detail);
-    expect(field().value).toBe('');
+    expect(field()[key]).toBe('');
     dialog.dispatchEvent(new CustomEvent('cancel'));
     await settle(app);
   }
@@ -1592,6 +1614,18 @@ test('a theme that is made and is hard to read is asked about once before the wh
   expect(sendLooks.mock.calls.at(-1)).toEqual([[{ house: { theme: 't-hhhhhhhhhhhhhhhh' } }]]);
 });
 
+test('at home a yes to the CSS of a theme sends it once more as the house’s, and nothing else', async () => {
+  const gloed: ThemeFile = { ...grijs, id: 't-00000000000000c1', name: 'Gloed', format: 2, css: { version: 1, text: '::part(tile) { box-shadow: 0 0 4px #33ff33 }' } };
+  const sendLooks = vi.fn();
+  const { app } = await startServed('edit', undefined, null, { sendLooks, onLooks: (listener) => { listener({ ...emptyLooksDoc(), revision: 1, themes: [gloed], cssFrom: { [gloed.id]: 'other' } }); } });
+  await dispatch(app, 'navigate', { to: 'theme' });
+  expect((themePanel(app) as unknown as { away: boolean }).away).toBe(false);
+  themePanel(app).dispatchEvent(new CustomEvent('look-house-css', { detail: { id: gloed.id } }));
+  await settle(app);
+  expect(sendLooks.mock.calls).toEqual([[[{ css: { id: gloed.id, text: gloed.css!.text, from: 'house', version: 1 } }]]]);
+  expect(window.localStorage.getItem('dashboard.looks.cssAllowed')).toBeNull();
+});
+
 test('a theme with a colour of its own is measured in that colour before the whole house gets it', async () => {
   const { app, sendLooks, choose } = await houseWithGrijs();
   await choose({ target: 'house', theme: paars.id });
@@ -1644,8 +1678,7 @@ test('the theme panel knows when the dashboard that is open shows a theme of its
 
 test('the weather and the energy of one hub are forgotten when another is opened, so they are never shown as of the next', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   const { weather, energy } = (app as unknown as { ctx: { widgets: { weather: { listen(l: () => void): () => void; get(): { value: unknown } }; energy(p: string): { listen(l: () => void): () => void; get(): { value: unknown } } } } }).ctx.widgets;
   const stops = [weather.listen(() => {}), energy('day').listen(() => {})];
   await vi.waitFor(() => expect([weather.get().value, energy('day').get().value].every((value) => value !== null)).toBe(true));
@@ -1659,8 +1692,7 @@ test('moods, Logic, who is home and the timeline are read of the open hub only w
   const { READ_EVERY_MS } = await import('../../../src/ui/app/app');
   expect([READ_EVERY_MS.moods, READ_EVERY_MS.variables, READ_EVERY_MS.people, READ_EVERY_MS.timeline]).toEqual([300_000, 30_000, 60_000, 60_000]);
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   type Source = { listen(l: () => void): () => void; get(): { value: unknown; at: number | null } };
   const widgets = (app as unknown as { ctx: { widgets: Record<'moods' | 'variables' | 'people' | 'timeline', Source> } }).ctx.widgets;
   const sources = [widgets.moods, widgets.variables, widgets.people, widgets.timeline];
@@ -1678,8 +1710,7 @@ test('moods, Logic, who is home and the timeline are read of the open hub only w
 
 test('a maintenance widget opens its window with the whole list; a device there opens its own window', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   const panel = app.shadowRoot!.querySelector('mh-care-panel') as HTMLElement & { spec: unknown };
   expect(panel.spec).toBeNull();
   const spec = { kind: 'widget' as const, id: 'care-1', size: 'single' as const, widget: 'care', settings: {} };
@@ -1697,8 +1728,7 @@ test('a maintenance widget opens its window with the whole list; a device there 
 
 test('a chart widget opens its window with its values large; its settings offer the values with history and know their units', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   type Def = { id: string; values?: { id: string; title: string; disabled?: boolean }[]; help?: string };
   const inner = app as unknown as {
     ctx: { widgets: { openChart(s: unknown): void } };
@@ -1736,8 +1766,7 @@ test('with the sun: dark at night and light by day at the place of the hub, as i
   vi.setSystemTime(new Date(2026, 10, 26, 23, 0));
   try {
     const app = await startApp();
-    app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-    await settle(app);
+    await demo(app);
     app.shadowRoot!.querySelector('mh-dashboard')!.dispatchEvent(new CustomEvent('navigate', { detail: { to: 'theme' } }));
     await settle(app);
     const panel = app.shadowRoot!.querySelector('mh-theme-panel') as HTMLElement & { sunDark: boolean | null };
@@ -1755,16 +1784,14 @@ test('with the sun: dark at night and light by day at the place of the hub, as i
 
 test('with light and dark as they were, the weather of the hub is not asked for it', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo'));
-  await settle(app);
+  await demo(app);
   const { weather } = (app as unknown as { ctx: { widgets: { weather: { get(): { at: number | null; error: unknown } } } } }).ctx.widgets;
   expect(weather.get()).toMatchObject({ at: null, error: null });
 });
 
 test('the settings of a moods widget: the rooms of the house that have moods, its moods to tick, redrawn once they are read; and its window', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   type Def = { id: string; values?: { id: string; title: string }[] };
   const inner = app as unknown as {
     ctx: { widgets: { openMoods(s: unknown): void; moods: { get(): { value: unknown } } } };
@@ -1794,8 +1821,7 @@ test('the settings of a moods widget: the rooms of the house that have moods, it
 
 test('a Logic widget: its settings, a number asked in a small window, a change sent and read back, and its window', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   type Def = { id: string; values?: { id: string; title: string }[] };
   type Variable = { id: string; name: string; type: string; value: unknown };
   const inner = app as unknown as {
@@ -1846,8 +1872,7 @@ test('a Logic widget: its settings, a number asked in a small window, a change s
 
 test('a Who’s home widget: its settings, and its window with everyone', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   type Def = { id: string; default?: unknown; values?: { id: string; title: string }[] };
   const inner = app as unknown as {
     ctx: { widgets: { openPeople(s: unknown): void; people: { get(): { value: unknown[] | null } } } };
@@ -1873,11 +1898,7 @@ test('a Who’s home widget: its settings, and its window with everyone', async 
 
 test('the windows of widgets and the question for a number do not outlive the dashboard they were opened on', async () => {
   const app = await startApp();
-  const demo = async () => {
-    app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-    await settle(app);
-  };
-  await demo();
+  await demo(app, 'house');
   type Open = (spec: unknown) => void;
   const inner = app as unknown as { ctx: { widgets: Record<string, Open> & { askNumber(variable: unknown): Promise<number | null> } }; historyPicks: unknown[] };
   const kinds = [['openCare', 'mh-care-panel'], ['openChart', 'mh-chart-panel'], ['openMoods', 'mh-mood-panel'], ['openLogic', 'mh-logic-panel'], ['openPeople', 'mh-people-panel'], ['openTimeline', 'mh-timeline-panel']] as const;
@@ -1892,7 +1913,7 @@ test('the windows of widgets and the question for a number do not outlive the da
   app.shadowRoot!.querySelector('mh-settings-panel')!.dispatchEvent(new CustomEvent('leave-demo'));
   await settle(app);
   expect(answered).toBeNull();
-  await demo();
+  await demo(app, 'house');
   expect(specs()).toEqual(kinds.map(() => null));
   expect((app.shadowRoot!.querySelector('mh-number-dialog') as HTMLElement & { open: boolean }).open).toBe(false);
   expect(inner.historyPicks).toBeNull();
@@ -1900,8 +1921,7 @@ test('the windows of widgets and the question for a number do not outlive the da
 
 test('a timeline widget: from whom it may show, and its window with the last fifty', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   type Def = { id: string; default?: unknown; values?: { id: string; title: string }[] };
   const inner = app as unknown as {
     ctx: { widgets: { openTimeline(s: unknown): void } };
@@ -1928,8 +1948,7 @@ test('a timeline widget: from whom it may show, and its window with the last fif
 
 test('the settings of a widget that reads the hub say the list is read until it is; a chart says so for its values too', async () => {
   const app = await startApp();
-  app.shadowRoot!.querySelector('mh-connect-screen')!.dispatchEvent(new CustomEvent('demo', { detail: { which: 'house' } }));
-  await settle(app);
+  await demo(app, 'house');
   type Def = { id: string; waiting?: string };
   const inner = app as unknown as {
     ctx: { widgets: { variables: { get(): { value: unknown } } } };
@@ -1944,4 +1963,23 @@ test('the settings of a widget that reads the hub say the list is read until it 
   expect(inner.widgetSettings('logic', spec).find((def) => def.id === 'variables')!.waiting).toBeUndefined();
   expect(inner.widgetPicks('chart').history).toBe('Reading the list…');
   await vi.waitFor(() => expect(Array.isArray(inner.widgetPicks('chart').history)).toBe(true));
+});
+
+test('a greeting of the owner stands above its dashboard, and that of the Overzicht above everything without one', async () => {
+  const { roomBoardId } = await import('../../../src/layout/types');
+  const { app } = await startWithHub(['nl-NL'], hubLayout([
+    { ...overview(null), greeting: { text: 'Welkom aan boord' } },
+    board('d-1', [], { name: 'Buiten' }),
+    board('d-2', [], { name: 'Eigen', greeting: { text: 'Hallo {name1}', slots: { name1: { deviceId: 'device-13', capabilityId: 'measure_temperature' } } } }),
+  ]));
+  const heading = () => deep(app, 'mh-header').shadowRoot!.querySelector('h1')!.textContent;
+  const seen: Record<string, string | null> = {};
+  for (const id of ['overview', 'd-1', 'view:rooms', roomBoardId('zone-4'), 'd-2']) {
+    await openBoard(app, id);
+    seen[dashboardOf(app).board.id] = heading();
+  }
+  expect(seen).toEqual({
+    overview: 'Welkom aan boord', 'd-1': 'Welkom aan boord', 'view:rooms': 'Welkom aan boord', [roomBoardId('zone-4')]: 'Welkom aan boord',
+    'd-2': expect.stringMatching(/^Hallo \d+(,\d)?\s?°C?$/),
+  });
 });

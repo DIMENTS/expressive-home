@@ -70,7 +70,7 @@ class ExpressiveHomeApp extends Homey.App {
       // the server is one bundled file (npm run homey-app)
       const { startHomeServer } = await import('./lib/server.mjs');
       this.server = await startHomeServer({
-        homey: this.homey, HomeyAPIV3Local, folder: path.join(__dirname, 'public'), port: PORT, log: (message) => this.log(message),
+        homey: this.homey, HomeyAPIV3Local, folder: path.join(__dirname, 'public'), userdata: '/userdata', port: PORT, log: (message) => this.log(message),
       });
       this.log(`Serving the dashboard on port ${PORT}`);
     } catch (error) {

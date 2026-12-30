@@ -7,7 +7,7 @@ import type { MessageKey } from '../../i18n/index';
 import type { ConnectIssue } from '../app/controller';
 import { richText } from '../parts/rich-text';
 import { sharedStyles } from '../parts/shared-styles';
-import { resultListStyles } from '../panels/panel-styles';
+import { resultListStyles } from '../parts/result-list';
 import { PHONE_MAX_PX } from '../breakpoints';
 import { connectCardStyles } from './connect-card';
 import '../parts/button';

@@ -17,9 +17,15 @@ export interface Token {
   line: number;
 }
 
-const isNameStart = (c: string): boolean => /[a-zA-Z_]/.test(c) || c.charCodeAt(0) >= 0x80;
-const isName = (c: string): boolean => isNameStart(c) || /[0-9-]/.test(c);
+/** This is asked of every character, so by its number, which is far quicker than a pattern. */
+const isNameStart = (c: string): boolean => {
+  const code = c.charCodeAt(0);
+  // a small letter is its capital with one bit more
+  const small = code | 0x20;
+  return (small >= 0x61 && small <= 0x7a) || code === 0x5f || code >= 0x80;
+};
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+const isName = (c: string): boolean => isNameStart(c) || isDigit(c) || c === '-';
 const isHex = (c: string | undefined): boolean => c !== undefined && /[0-9a-fA-F]/.test(c);
 const isSpace = (c: string | undefined): boolean => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
 const MAX_CODE_POINT = 0x10ffff;
@@ -59,10 +65,13 @@ export function tokenize(input: string): Token[] {
   const name = (): string => {
     let out = '';
     while (at < text.length) {
-      const c = peek()!;
-      if (isName(c)) out += next();
-      else if (validEscape(c, peek(1))) { next(); out += escape(); }
-      else break;
+      const from = at;
+      // no end of a line is in a name
+      while (at < text.length && isName(text[at]!)) at += 1;
+      out += text.slice(from, at);
+      if (!validEscape(peek(), peek(1))) break;
+      next();
+      out += escape();
     }
     return out;
   };

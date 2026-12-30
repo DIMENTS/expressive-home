@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest';
+import { springCurve } from '../../../src/theme/spring';
+import { entryOf } from '../../../src/theme/values/catalogue';
 import { checkColour, checkValue, SETTABLE_ROLES, type Kind } from '../../../src/theme/values/kinds';
 
 const colour: Kind = { kind: 'colour', also: [] };
@@ -72,11 +74,62 @@ test('a choice takes only the texts it lists, and fixed takes nothing', () => {
   expect(checkValue({ kind: 'fixed' }, '1px')).toBeNull();
 });
 
+test('a letter is one of the texts it lists or a file of the house, and nothing else', () => {
+  const letter: Kind = { kind: 'letter', also: ['system-ui, sans-serif'] };
+  expect(checkValue(letter, 'system-ui,   sans-serif')).toBe('system-ui, sans-serif');
+  expect(checkValue(letter, ' asset:retro-letter ')).toBe('asset:retro-letter');
+  for (const bad of ['Comic Sans', '"asset:retro"', 'asset:retro, serif', 'asset:../x', 'asset:Retro', 'asset:', 'asset:a/b', 'own-retro', '"own-retro", serif', 'url(asset:retro)', 'initial']) {
+    expect([bad, checkValue(letter, bad)]).toEqual([bad, null]);
+  }
+  const [text, display] = [entryOf('font-family')!.kind, entryOf('font-display')!.kind];
+  for (const kind of [text, display]) expect([kind.kind, checkValue(kind, 'asset:retro-letter')]).toEqual(['letter', 'asset:retro-letter']);
+  expect([checkValue(text, 'initial'), checkValue(display, 'initial')]).toEqual([null, 'initial']);
+});
+
+test('the curve of what moves can be one of points, two to forty numbers that stay near where it goes, written anew', () => {
+  const [easing, motion] = [entryOf('easing-spatial')!.kind, entryOf('motion-spatial')!.kind];
+  const good: [string, string][] = [
+    ['linear(0, 1)', 'linear(0,1)'], ['linear( 0 , 0.3930 6% ,1.2 40.50% , 1.0 )', 'linear(0,.393 6%,1.2 40.5%,1)'], ['linear(-0.5, 1.5 0%, 1.5 0%, 0 100%)', 'linear(-.5,1.5 0%,1.5 0%,0 100%)'],
+    ['LINEAR(0, 1)', 'linear(0,1)'], ['linear(-0, 1)', 'linear(0,1)'],
+    [`linear(${Array.from({ length: 40 }, () => '1').join(',')})`, `linear(${Array.from({ length: 40 }, () => '1').join(',')})`],
+    [`linear(${Array.from({ length: 20 }, (_, i) => `1 ${i}%`).join(',')})`, `linear(${Array.from({ length: 20 }, (_, i) => `1 ${i}%`).join(',')})`],
+  ];
+  for (const [text, own] of good) {
+    expect([text, checkValue(easing, text)]).toEqual([text, own]);
+    expect([text, checkValue(motion, `350ms ${text}`)]).toEqual([text, `350ms ${own}`]);
+    expect(checkValue(easing, own)).toBe(own);
+  }
+  for (const bad of [
+    'linear()', 'linear(1)', 'linear(0 50%)', 'linear(0, 1.51)', 'linear(-0.6, 1)', 'linear(0, 1 101%)', 'linear(0, 1 -1%)', 'linear(0, .5 60%, .7 40%, 1)', 'linear(0, 1 5% 6%)', 'linear(0, 50% 1)', 'linear(0, 50%)',
+    'linear(0,, 1)', 'linear(0, 1,)', 'linear(0, 1', 'linear(0, 1))', 'linear(0, 1) steps(2)', 'linear(0, 1e0)', 'linear(0, calc(1))', 'linear(0, var(--x))', 'linear(0, 1px)', 'linear (0, 1)', 'linear(0; 1)', 'steps(4)',
+    `linear(${Array.from({ length: 41 }, () => '1').join(',')})`, `linear(0,${Array.from({ length: 20 }, (_, i) => `1 ${i}%`).join(',')})`,
+  ]) {
+    expect([bad, checkValue(easing, bad)]).toEqual([bad, null]);
+    expect([bad, checkValue(motion, `350ms ${bad}`)]).toEqual([bad, null]);
+  }
+  // only where a spring can be; and what is written is never longer than a value can be
+  for (const name of ['easing-pulse', 'motion-effects', 'motion-loader']) expect([name, checkValue(entryOf(name)!.kind, 'linear(0,1)'), checkValue(entryOf(name)!.kind, '350ms linear(0,1)')]).toEqual([name, null, null]);
+  const long = `linear(${Array.from({ length: 20 }, () => '-.1234 50.1234%').join(',')})`;
+  expect([long.length > 200, checkValue(easing, long)]).toEqual([true, null]);
+});
+
+test('whatever the two sliders of a spring make of it can be kept, as it is', () => {
+  const [easing, motion] = [entryOf('easing-spatial')!.kind, entryOf('motion-spatial')!.kind];
+  const refused: string[] = [];
+  for (let bounce = 0; bounce <= 100; bounce += 1) {
+    for (let damping = 0; damping <= 100; damping += 1) {
+      const { ms, curve } = springCurve(bounce, damping);
+      if (checkValue(easing, curve) !== curve || checkValue(motion, `${ms}ms ${curve}`) !== `${ms}ms ${curve}`) refused.push(`${bounce} ${damping}: ${curve}`);
+    }
+  }
+  expect(refused).toEqual([]);
+});
+
 test('a thousand random texts never give anything outside what a value may hold', () => {
   let state = 3;
   const random = (): number => { state = (state * 1103515245 + 12345) % 2147483648; return state / 2147483648; };
-  const bits = ['#', 'f', '0', '9', 'px', 'em', '%', ' ', ',', '(', ')', 'var', '--c-', 'primary', 'url', ';', '{', '}', '!', 'important', 'color-mix(in srgb,', '-', '.', 'e', 'ms', 's', '"', "'", '\\', '/*'];
-  const kinds: Kind[] = [colour, px, { kind: 'sizes', unit: 'px', min: 0, max: 64, also: [] }, { kind: 'corner', min: 0, max: 999, also: [] }, { kind: 'number', min: 0, max: 4, also: [] }, { kind: 'time', max: 10_000, also: [] }, { kind: 'weight', also: [] }];
+  const bits = ['#', 'f', '0', '9', 'px', 'em', '%', ' ', ',', '(', ')', 'var', '--c-', 'primary', 'url', ';', '{', '}', '!', 'important', 'color-mix(in srgb,', '-', '.', 'e', 'ms', 's', 'linear(', '1', '"', "'", '\\', '/*'];
+  const kinds: Kind[] = [colour, px, { kind: 'sizes', unit: 'px', min: 0, max: 64, also: [] }, { kind: 'corner', min: 0, max: 999, also: [] }, { kind: 'number', min: 0, max: 4, also: [] }, { kind: 'time', max: 10_000, also: [] }, { kind: 'time', points: true, max: 10_000, also: [] }, { kind: 'choice', points: true, also: [] }, { kind: 'weight', also: [] }];
   for (let i = 0; i < 1000; i += 1) {
     const text = Array.from({ length: 1 + Math.floor(random() * 12) }, () => bits[Math.floor(random() * bits.length)]).join('');
     for (const kind of kinds) {

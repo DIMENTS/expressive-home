@@ -23,11 +23,6 @@ export class MhCoverTile extends ControlTileElement<Extract<DeviceTileSpec, { ki
     this.stopWaiting();
   }
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    if (this.hasUpdated) this.requestUpdate();
-  }
-
   private stopWaiting(): void {
     if (this.arrives !== null) clearTimeout(this.arrives);
     this.arrives = null;

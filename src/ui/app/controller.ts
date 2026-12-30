@@ -9,9 +9,10 @@ import { number as numberOf } from '../../controls/find';
 import { isButton } from '../../homey/buttons';
 import { missingFeatures, missingWidgetRights, type Feature, type WidgetRight } from '../../homey/permissions';
 import type { CapabilityValue, Route } from '../../homey/types';
-import { resolveLanguage, type Language, type Translate } from '../../i18n/index';
+import { fetchLanguage, hasLanguage, resolveLanguage, type Language, type Translate } from '../../i18n/index';
+import type { BoardView } from '../../layout/board';
 import { newLayoutId, type LayoutEdit } from '../../layout/edit';
-import type { SectionLayout } from '../../layout/types';
+import type { HubLayout, SectionLayout } from '../../layout/types';
 import type { Store } from '../../state/store';
 import type { Demo } from './demo';
 import { lampsCommands } from './lamps';
@@ -23,12 +24,16 @@ import type { SnackbarMessage } from '../parts/snackbar';
 import type { DashboardStatus, UiActions } from './context';
 import { createLayouts, type ImportResult, type LayoutState } from './layouts';
 import { createLooks, type LookState } from './looks';
+import { createFollowStore, type FollowStore } from '../../storage/follow-store';
 import { createLooksStore, type LooksStore } from '../../storage/looks-store';
 import type { ChosenLook, DeviceLook, HouseLook } from '../../theme/choose';
+import type { FollowPlace } from '../../theme/live-doc';
+import type { LiveTheme, LiveValue } from '../../theme/live-file';
 import type { LookOp } from '../../theme/look-ops';
 import type { LooksDoc } from '../../theme/looks-doc';
 import type { ThemeFile } from '../../theme/look';
 import type { CssFrom } from '../../theme/looks-doc';
+import type { SlotBinding } from '../../value-text/types';
 import type { EnergyPeriod } from '../../widgets/energy';
 import { moodsFrom, type Mood } from '../../widgets/moods';
 
@@ -61,6 +66,8 @@ export interface AppState extends LayoutState {
   wall: WallSettings;
   /** The hub that is open, also before it answers; 'demo' for the example hub. */
   hubId: string | null;
+  /** The dashboards are those that the hub has, as it said itself: no copy of before, and not those of a page with only a key. */
+  fromHub: boolean;
   /** What this device chose of looks, the house's choice and the themes there are. */
   look: LookState;
 }
@@ -80,16 +87,24 @@ export interface ControllerDeps {
   browserLanguages: readonly string[];
   /** Whether this device may arrange the dashboards; without it, it may. */
   mayArrange?(): boolean;
+  /** Whether what was read last from the settings are the dashboards that the hub has; without it, they never are. */
+  givenByHub?(): boolean;
   /** Whether this device may view camera snapshots; without it, readDevices decides. */
   canViewCameras?(): boolean;
   /** The app on the hub served this page. */
   served?: boolean;
   /** Where this device keeps its looks; without it, nothing is kept. */
   looksStore?: LooksStore;
+  /** Where this device keeps what its colours follow; without it, nothing is kept. */
+  followStore?: FollowStore;
   /** What the hub says this device may (null: not yet); without it the device is its own. */
   lookRole?(): 'edit' | 'use' | null;
   /** Changes of the house's looks to the hub. */
-  sendLooks?(ops: LookOp[]): void;
+  sendLooks?(ops: LookOp[]): void | Promise<boolean>;
+  /** This page is away from home: its hub decides itself where new CSS of a theme comes from. */
+  away?: boolean;
+  /** The themes this page itself saw go since it had the themes: the places chosen for them go with the next step. */
+  lostThemes?(): readonly string[];
 }
 
 /** A storage that keeps what it is given for as long as the page is open. */
@@ -134,13 +149,19 @@ export function createController(deps: ControllerDeps) {
   let fresh = false;
   const layouts = createLayouts({
     snapshot: () => (fresh ? store.getSnapshot() : null),
+    givePlaces: (places) => store.setPlaces(places),
     locale: () => t.locale,
-    appearance: () => ({ theme: config.theme, sectionSeeds: { ...config.sectionSeeds } }),
-    setAppearance({ theme, sectionSeeds }) {
+    appearance() {
+      const seed = looks.state().follow?.seed;
+      return { theme: config.theme, sectionSeeds: { ...config.sectionSeeds }, ...(seed ? { follow: seed } : {}) };
+    },
+    setAppearance({ theme, sectionSeeds, follow }) {
       // the example hub keeps nothing (5.12): the look of a file lasts until it is left
       if (isDemo) ownLook ??= { theme: config.theme, sectionSeeds: config.sectionSeeds };
       // colour and light or dark are this device's look: where it follows the house, the file's are left out on purpose
       const took = looks.fromFile(theme);
+      // a colour that is taken is a fixed one; when that is undone, what it followed before comes back with the colour of before
+      if (took.seed && (follow || looks.state().follow?.seed)) looks.setFollow('device', follow ?? null);
       const next: ThemeSettings = { ...theme, seed: took.seed ? theme.seed.toLowerCase() : config.theme.seed, mode: took.mode ? theme.mode : config.theme.mode };
       config.theme = next;
       config.sectionSeeds = { ...sectionSeeds };
@@ -155,11 +176,13 @@ export function createController(deps: ControllerDeps) {
       void save();
     },
     startBoard: () => config.startBoard,
+    lostThemes: () => deps.lostThemes?.() ?? [],
     publish: () => set(layouts.state()),
   });
   let isDemo = false;
   const looks = createLooks({
     store: deps.looksStore ?? createLooksStore(memoryStorage()),
+    follow: deps.followStore ?? createFollowStore(memoryStorage()),
     role: () => (deps.lookRole ? deps.lookRole() : 'own'),
     theme: () => config.theme,
     setTheme(theme) {
@@ -172,6 +195,7 @@ export function createController(deps: ControllerDeps) {
     publish: () => set({ look: looks.state() }),
     demo: () => isDemo,
     ...(deps.sendLooks ? { send: deps.sendLooks } : {}),
+    away: deps.away === true,
   });
   let state: AppState = {
     ...layouts.state(),
@@ -180,7 +204,7 @@ export function createController(deps: ControllerDeps) {
     route: null, missing: [], missingWidgets: [], startUnreachable: false, restored: false,
     theme: config.theme, softwareVersion: null, openDeviceId: null, openTileId: null,
     language: { choice: config.language, active: resolveLanguage(config.language, deps.browserLanguages) },
-    sectionSeeds: {}, startBoard: config.startBoard, wall: config.wall, hubId: null,
+    sectionSeeds: {}, startBoard: config.startBoard, wall: config.wall, hubId: null, fromHub: false,
   };
   t.setLanguage(state.language.active);
   let client: HomeyClient | null = null;
@@ -424,9 +448,11 @@ export function createController(deps: ControllerDeps) {
   async function start(): Promise<void> {
     early = {};
     fresh = false;
+    let fromHub = false;
     try {
       // in turn: what is chosen meanwhile is saved after it
       config = await inTurn(() => configStore.load());
+      fromHub = deps.givenByHub?.() ?? false;
     } catch {
       config = createDefaultConfig();
     }
@@ -434,15 +460,17 @@ export function createController(deps: ControllerDeps) {
     early = null;
     const { homeyId, localAddress, apiKey } = config.connection;
     const active = resolveLanguage(config.language, deps.browserLanguages);
+    // texts that cannot be had now are no reason to stay away: it is in Dutch then
+    if (!hasLanguage(active)) await fetchLanguage(active).catch(() => {});
     t.setLanguage(active);
     set({ theme: config.theme, savedAddress: homeyId ?? localAddress ?? '', language: { choice: config.language, active }, sectionSeeds: { ...config.sectionSeeds }, startBoard: config.startBoard, wall: config.wall });
     looks.roleChanged();
     // what was open before (a device that is paired again) is not what is stored now
     layouts.use(null);
-    if (!apiKey) { set({ ...layouts.state(), phase: 'connect', connectIssue: 'none' }); return; }
+    if (!apiKey) { set({ ...layouts.state(), fromHub: false, phase: 'connect', connectIssue: 'none' }); return; }
     // the layout of this hub is there before the hub is: it can be saved while the hub cannot be reached
     if (homeyId) layouts.use(homeyId);
-    set({ ...layouts.state(), phase: 'connecting', startUnreachable: false });
+    set({ ...layouts.state(), fromHub, phase: 'connecting', startUnreachable: false });
     await attemptStart();
   }
 
@@ -573,8 +601,28 @@ export function createController(deps: ControllerDeps) {
     await clearSavedConnection();
   }
 
-  /** A new language (null: follow the browser): every text and the order of names follow; the connection stays. */
-  function setLanguage(choice: Language | null): void {
+  /**
+   * A new language (null: follow the browser): every text and the order of names follow; the connection stays. False when its
+   * texts cannot be had: then all stays as it was.
+   */
+  async function setLanguage(choice: Language | null): Promise<boolean> {
+    const wanted = resolveLanguage(choice, deps.browserLanguages);
+    const turn = (languageTurn += 1);
+    if (!hasLanguage(wanted)) {
+      const there = await fetchLanguage(wanted).then(() => true, () => false);
+      if (turn !== languageTurn) return true;
+      if (!there) {
+        deps.notify({ text: t('notify.languageFailed'), icon: 'error', tone: 'error' });
+        return false;
+      }
+    }
+    useLanguage(choice);
+    return true;
+  }
+
+  /** What was asked last counts, also when its texts come later than those of another. */
+  let languageTurn = 0;
+  function useLanguage(choice: Language | null): void {
     config.language = choice;
     if (early) early.language = choice;
     const active = resolveLanguage(choice, deps.browserLanguages);
@@ -595,6 +643,7 @@ export function createController(deps: ControllerDeps) {
     } catch {
       return;
     }
+    const fromHub = deps.givenByHub?.() ?? false;
     const cleared = config.connection.apiKey !== null && stored.connection.apiKey === null;
     config = { ...stored, language: config.language };
     ownLook = null;
@@ -604,7 +653,7 @@ export function createController(deps: ControllerDeps) {
     set({ wall: demoWall ?? config.wall });
     // the right to arrange can be gone, or kiosk mode came
     if (!mayArrange()) layouts.setEditing(false);
-    set({ theme: config.theme, sectionSeeds: { ...config.sectionSeeds }, startBoard: config.startBoard, ...layouts.state() });
+    set({ theme: config.theme, sectionSeeds: { ...config.sectionSeeds }, startBoard: config.startBoard, ...layouts.state(), fromHub });
     if (!cleared || isDemo || (state.phase !== 'dashboard' && state.phase !== 'connecting')) return;
     generation += 1;
     retryTimer = clearTimer(retryTimer);
@@ -671,6 +720,7 @@ export function createController(deps: ControllerDeps) {
       cameras: deps.canViewCameras ? deps.canViewCameras() : !state.missing.includes('readDevices'),
       missingWidgets: state.missingWidgets,
       kiosk: state.wall.kiosk,
+      wall: state.wall.on,
     };
   }
 
@@ -969,9 +1019,12 @@ export function createController(deps: ControllerDeps) {
     closeDevice: () => set({ openDeviceId: null, openTileId: null }),
     openBoard: (id: string) => layouts.openBoard(id),
     canOpen: (id: string): boolean => layouts.canOpen(id),
-    /** The automatic Overzicht per kind of device or per room, and whether the screen with the rooms is there: for every device on this hub. */
+    /** A dashboard that is not open, as it would be drawn; nothing is kept or opened. */
+    peekBoard: (id: string): BoardView | null => layouts.peekBoard(id),
+    /** The automatic Overzicht per kind of device or per room, whether the screen with the rooms is there, and how a room opens from it: for every device on this hub. */
     setGrouping: (grouping: Grouping) => { if (mayArrange()) layouts.setGrouping(grouping); },
     setRooms: (shown: boolean) => { if (mayArrange()) layouts.setRooms(shown); },
+    setRoomsOpen: (as: 'page' | 'popup') => { if (mayArrange()) layouts.setRoomsOpen(as); },
     /** The dashboard this device starts with. */
     openStart: () => layouts.openStart(),
     setEditing: (on: boolean) => { if (!on || mayArrange()) layouts.setEditing(on); },
@@ -979,7 +1032,8 @@ export function createController(deps: ControllerDeps) {
      * Freezes the automatic Overzicht first when the edit is on it, applies, saves, keeps the step for undo.
      * The index of move-tile counts the tiles that are shown. Edits of one group in a row are one step to undo.
      */
-    edit: (change: LayoutEdit, group?: string) => { if (mayArrange()) layouts.edit(change, group); },
+    /** Whether it changed anything. */
+    edit: (change: LayoutEdit, group?: string): boolean => mayArrange() && layouts.edit(change, group),
     undo: () => layouts.undo(),
     /** Null: the suggested section, made again in its usual column when it is gone. */
     placeNew: (ref: string, sectionId: string | null, group?: string) => layouts.placeNew(ref, sectionId, group),
@@ -988,7 +1042,14 @@ export function createController(deps: ControllerDeps) {
     resetOverview: () => layouts.resetOverview(),
     /** The Overzicht that a first start made; false when it was not automatic any more or this device may not arrange. */
     arrangeOverview: (arranged: { sections: SectionLayout[]; known: string[]; names: Record<string, string> }): boolean => mayArrange() && layouts.arrangeOverview(arranged),
-    exportLayout: (now: Date) => layouts.exportLayout(now),
+    /** Whether this device may change the tiles. */
+    freshStores: (widget: string, idFor: (was: string) => string): boolean => {
+      if (mayArrange()) layouts.freshStores(widget, idFor);
+      return mayArrange();
+    },
+    /** What this browser keeps of the hubs that are not open: only a page with a key of its own can have those. */
+    otherLayouts: (): HubLayout[] => Object.entries(config.layouts).flatMap(([id, layout]) => (id.toLowerCase() === openHub() ? [] : [layout])),
+    exportLayout: (now: Date, how?: { plans?: boolean }) => layouts.exportLayout(now, how),
     importLayout: (text: string): ImportResult => layouts.importLayout(text),
     newId: (prefix: 't' | 's' | 'd') => newLayoutId(prefix),
     reloadStored,
@@ -998,9 +1059,19 @@ export function createController(deps: ControllerDeps) {
     chosenLook: (boardId: string | null): ChosenLook => looks.chosen(boardId),
     setDeviceLook: (change: Partial<DeviceLook>): boolean => looks.setDevice(change),
     followHouse: (): boolean => looks.followHouse(),
-    saveTheme: (file: ThemeFile, cssFrom?: CssFrom, takenIn = false): boolean => looks.saveTheme(file, cssFrom, takenIn),
+    /** `live`: what follows something in the theme; without it that stays as it was, null takes it away. */
+    saveTheme: (file: ThemeFile, cssFrom?: CssFrom, takenIn = false, live?: LiveTheme | null): boolean => looks.saveTheme(file, cssFrom, takenIn, live),
+    /** What the base colour of a theme, this device or the house follows; false when it cannot be, and then nothing has changed. */
+    setFollow: (place: FollowPlace, seed: LiveValue | null, themeId?: string): boolean => looks.setFollow(place, seed, themeId),
+    setFollowLamp: (lamp: SlotBinding | null): boolean => looks.setFollowLamp(lamp),
+    /** Whether the seasons are those of the southern half of the world. */
+    setSouth: (on: boolean): boolean => looks.setSouth(on),
+    /** The CSS of a theme that counts as someone else's becomes the house's, for every screen; only at home. */
+    houseCss: (id: string): boolean => looks.houseCss(id),
     removeTheme: (id: string): boolean => looks.removeTheme(id),
     setBoardTheme: (boardId: string, themeId: string | null): boolean => looks.setBoardTheme(boardId, themeId),
+    /** Makes a change of the looks and waits for the word of the hub, however long that takes; false when it was not made or not kept. */
+    looksKept: (change: () => boolean): Promise<boolean> => looks.kept(change),
     setHouse: (house: Partial<HouseLook>): boolean => looks.setHouse(house),
     /** What the hub has of looks now; with a rescue that this device did not see yet, it follows the house again. */
     adoptHubLooks: (doc: LooksDoc): void => looks.adoptHub(doc),

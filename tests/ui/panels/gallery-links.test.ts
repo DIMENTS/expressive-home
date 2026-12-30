@@ -2,13 +2,13 @@
 import { afterEach, expect, test } from 'vitest';
 import '../../../src/ui/panels/theme-panel';
 import type { MhThemePanel, PanelLook } from '../../../src/ui/panels/theme-panel';
-import { GALLERY_REPO_URL, GALLERY_URL, galleryForm } from '../../../src/app/links';
+import { FORM_CODE_LIMIT, GALLERY_REPO_URL, GALLERY_URL, GALLERY_WIDGETS_URL, galleryForm, WIDGET_FORM_READY, WIDGET_GALLERY_CODE_LIMIT, widgetForm } from '../../../src/app/links';
 import type { DeviceLook } from '../../../src/theme/choose';
 import { BUILT_IN, type ThemeFile } from '../../../src/theme/look';
 import { rustigExpressive } from '../../../src/theme/rustig-expressive';
 import { toShareCode } from '../../../src/theme/share-code';
 import { GALLERY_CODE_LIMIT } from '../../../src/theme/theme-file';
-import { mount, record, settle } from '../../helpers/mount';
+import { mount, record, settle as settled } from '../../helpers/mount';
 
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -20,7 +20,14 @@ const look = (role: PanelLook['role'] = 'own'): PanelLook => ({
   role, device, house: role === 'own' ? null : { theme: 'rustig', seed: null, mode: 'auto' }, themes: [...BUILT_IN, mine, theirs, theirCss], cssFrom: { [theirCss.id]: 'other' },
 });
 const open = (panelLook = look()) => mount<MhThemePanel>('mh-theme-panel', { open: true, look: panelLook, density: 'comfortable', presets: rustigExpressive.color.presets });
-const links = (panel: MhThemePanel) => [...panel.shadowRoot!.querySelectorAll('a')];
+/** What is shown now: the page of one theme has a root of its own. */
+const sharing = (panel: HTMLElement) => panel.shadowRoot!.querySelector('mh-share-panel');
+const shown = (panel: MhThemePanel): ShadowRoot => sharing(panel)?.shadowRoot ?? panel.shadowRoot!;
+const settle = async (panel: HTMLElement & { updateComplete: Promise<unknown> }): Promise<void> => {
+  await settled(panel);
+  await sharing(panel)?.updateComplete;
+};
+const links = (panel: MhThemePanel) => [...shown(panel).querySelectorAll('a')];
 const show = async (panel: MhThemePanel, view: object) => { (panel as unknown as { view: object }).view = view; await settle(panel); };
 
 // ----- the address of the form -----
@@ -47,6 +54,30 @@ test('a code of more than 6000 characters leaves the form with only the name, to
   expect(new URL(form.url).searchParams.get('name')).toBe('Lang');
   expect(galleryForm('Te groot', `EH2.${'a'.repeat(GALLERY_CODE_LIMIT)}.0`)).toEqual({ kind: 'too-big' });
   expect(galleryForm('Precies', `EH2.${'a'.repeat(5994)}.0`).kind).toBe('filled');
+});
+
+test('the address of the form for a theme is always written the same way', () => {
+  expect(galleryForm('Avond & licht #1', 'EH2.ab-_.1')).toEqual({
+    kind: 'filled', url: 'https://github.com/DIMENTS/expressive-home-themes/issues/new?template=theme.yml&name=Avond%20%26%20licht%20%231&code=EH2.ab-_.1',
+  });
+});
+
+test('a widget has a form of its own, with the name and the code; a long code stays out of the address, and one that is too large opens nothing', () => {
+  const code = (length: number): string => `EW2.${'a'.repeat(length - 6)}.0`;
+  expect(widgetForm('Kamer & kaart', 'EW2.ab-_.1')).toEqual({
+    kind: 'filled', url: 'https://github.com/DIMENTS/expressive-home-themes/issues/new?template=widget.yml&name=Kamer%20%26%20kaart&code=EW2.ab-_.1',
+  });
+  expect(widgetForm('Kaart', code(FORM_CODE_LIMIT)).kind).toBe('filled');
+  for (const length of [FORM_CODE_LIMIT + 1, WIDGET_GALLERY_CODE_LIMIT]) {
+    expect(widgetForm('Kaart', code(length))).toEqual({ kind: 'name-only', url: 'https://github.com/DIMENTS/expressive-home-themes/issues/new?template=widget.yml&name=Kaart' });
+  }
+  expect(WIDGET_GALLERY_CODE_LIMIT).toBe(60_000);
+  expect(widgetForm('Kaart', code(WIDGET_GALLERY_CODE_LIMIT + 1))).toEqual({ kind: 'too-big' });
+});
+
+test('the gallery has a form for widgets, so what leads there is shown', () => {
+  expect(WIDGET_FORM_READY).toBe(true);
+  expect(GALLERY_WIDGETS_URL).toBe(`${GALLERY_URL}?type=widgets`);
 });
 
 // ----- Thema van een ander -----
@@ -79,7 +110,7 @@ test('sharing a theme made in this house offers to send it in, with the form fil
   expect(link.getAttribute('target')).toBe('_blank');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   expect(new URL(link.getAttribute('href')!).searchParams.get('code')).toBe(toShareCode(mine));
-  expect(panel.shadowRoot!.textContent).toContain('eigen GitHub-account');
+  expect(shown(panel).textContent).toContain('eigen GitHub-account');
 });
 
 test.each([
@@ -90,14 +121,14 @@ test.each([
 ])('there is nothing to send in for %s', async (_what, id, role) => {
   const panel = await open(look(role as PanelLook['role']));
   await show(panel, { kind: 'share', id });
-  expect(panel.shadowRoot!.textContent).not.toContain('Insturen bij de galerij');
+  expect(shown(panel).textContent).not.toContain('Insturen bij de galerij');
 });
 
 test('a theme too large for the gallery says so and opens nothing', async () => {
   const big: ThemeFile = { ...mine, id: 't-dddddddddddddddd', format: 2, css: { version: 1, text: `::part(tile) { color: #111111 }\n/* ${'x'.repeat(50_000)} */` } };
   const panel = await open({ ...look(), themes: [...BUILT_IN, big] });
   await show(panel, { kind: 'share', id: big.id });
-  expect(panel.shadowRoot!.textContent).toContain('te groot voor de galerij');
+  expect(shown(panel).textContent).toContain('te groot voor de galerij');
   expect(links(panel)).toEqual([]);
 });
 
@@ -115,7 +146,7 @@ test('with a long code the link opens the form with the name, and copies the cod
   await new Promise((done) => { setTimeout(done, 0); });
   await settle(panel);
   expect(copied).toEqual([toShareCode(long)]);
-  expect(panel.shadowRoot!.textContent).toContain('De code is gekopieerd; plak hem in het formulier.');
+  expect(shown(panel).textContent).toContain('De code is gekopieerd; plak hem in het formulier.');
 });
 
 test('without a clipboard (an address without https, as on the hub) a long code is not said to be copied: copy it above first', async () => {
@@ -123,14 +154,14 @@ test('without a clipboard (an address without https, as on the hub) a long code 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
   const panel = await open({ ...look(), themes: [...BUILT_IN, long] });
   await show(panel, { kind: 'share', id: long.id });
-  const text = panel.shadowRoot!.textContent!;
+  const text = shown(panel).textContent!;
   expect(text).toContain('Kopieer eerst de code hierboven');
   expect(text).not.toContain('kopieert de code');
   const link = links(panel).find((item) => item.textContent!.includes('Insturen bij de galerij'))!;
   link.addEventListener('click', (event) => event.preventDefault());
   link.click();
   await settle(panel);
-  expect(panel.shadowRoot!.textContent).not.toContain('De code is gekopieerd');
+  expect(shown(panel).textContent).not.toContain('De code is gekopieerd');
 });
 
 // ----- someone else's theme, remembered -----
@@ -142,9 +173,9 @@ const button = (panel: MhThemePanel, text: string) => [...panel.shadowRoot!.quer
 test('a theme taken in without CSS is remembered as someone else\'s: nothing to send in', async () => {
   const panel = await open(withMarks());
   await show(panel, { kind: 'share', id: pasted.id });
-  expect(panel.shadowRoot!.textContent).not.toContain('Insturen bij de galerij');
+  expect(shown(panel).textContent).not.toContain('Insturen bij de galerij');
   await show(panel, { kind: 'share', id: mine.id });
-  expect(panel.shadowRoot!.textContent).toContain('Insturen bij de galerij');
+  expect(shown(panel).textContent).toContain('Insturen bij de galerij');
 });
 
 test('taking a theme in says it is someone else\'s', async () => {

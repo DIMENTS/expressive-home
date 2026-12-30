@@ -1,5 +1,5 @@
 import { LitElement, css, html } from 'lit';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './icon';
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -30,7 +30,7 @@ export class MhDigitPad extends LitElement {
 
   static override styles = [sharedStyles, css`
     :host { display: block; }
-    .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-8); }
+    .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-8); ${keptLetters} }
     button {
       all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; min-height: var(--field-height); border-radius: var(--button-radius);
       background: var(--section-bg); color: var(--section-fg); font-size: var(--type-title-size); line-height: var(--type-title-line); font-weight: var(--weight-strong);

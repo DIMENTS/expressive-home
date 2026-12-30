@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"><set attributeName="onclick" to="alert(1)"/><set attributeName="d" to="M0 0" begin="2s"/></path></svg>

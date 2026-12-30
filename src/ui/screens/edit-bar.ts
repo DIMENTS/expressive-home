@@ -20,6 +20,8 @@ export class MhEditBar extends LitElement {
     canUndo: { type: Boolean },
     firstTime: { type: Boolean },
     menu: { attribute: false },
+    heading: { type: String },
+    hint: { type: String },
   };
 
   /** The texts, in the language of the app; Dutch until the app sets it. */
@@ -29,6 +31,9 @@ export class MhEditBar extends LitElement {
   declare firstTime: boolean;
   /** The menu of the dashboard (5.9). */
   declare menu: MenuGroup[];
+  /** What is being edited and how, for whatever is no dashboard; '' says it of the dashboard. */
+  declare heading: string;
+  declare hint: string;
 
   constructor() {
     super();
@@ -37,6 +42,8 @@ export class MhEditBar extends LitElement {
     this.canUndo = false;
     this.firstTime = false;
     this.menu = [];
+    this.heading = '';
+    this.hint = '';
   }
 
   static override styles = [sharedStyles, css`
@@ -84,7 +91,7 @@ export class MhEditBar extends LitElement {
     const t = this.t;
     return html`<div class="bar" role="toolbar" aria-label=${t('edit.toolbar')} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
         <mh-icon name="edit" filled></mh-icon>
-        <div class="title"><b>${t('edit.title', { name: this.boardName })}</b><span>${t('edit.hint')}</span></div>
+        <div class="title"><b>${this.heading || t('edit.title', { name: this.boardName })}</b><span>${this.hint || t('edit.hint')}</span></div>
         <mh-button variant="text" ?disabled=${!this.canUndo} @click=${() => this.emit('undo')} @focusin=${() => { this.undoFocused = true; }} @focusout=${() => { this.undoFocused = false; }}><mh-icon name="undo"></mh-icon>${t('edit.undo')}</mh-button>
         ${this.menu.length > 0 ? html`<mh-section-menu label=${this.boardName} .t=${t} .groups=${this.menu}
           @toggle=${(e: Event) => e.stopPropagation()}

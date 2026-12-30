@@ -3,6 +3,7 @@ import { sanitizeCss } from '../../../src/theme/css/sanitize';
 import { tokenize } from '../../../src/theme/css/tokens';
 import { PART_NAMES, STATE_NAMES } from '../../../src/theme/css/parts';
 import { DASHBOARD_PARTS, SECTION_PARTS } from '../../../src/ui/part-names';
+import { busyFor } from '../../helpers/busy-for';
 
 const wide = (text: string) => sanitizeCss(text, { list: 'wide', keyframes: 't1' });
 const narrow = (text: string) => sanitizeCss(text, { list: 'narrow', keyframes: 't1' });
@@ -72,6 +73,13 @@ test('own values only for names that can be set, checked by their kind; protecte
   expect(wide('::part(tile) { color: var(--c-primary) }').dashboard).toBe('mh-app::part(tile){color:var(--c-primary)}');
 });
 
+test('own CSS cannot set the room a tile keeps for its button, how long a living colour takes or a colour that follows the house', () => {
+  const said = (css: string) => { const { dashboard, messages } = wide(css); return { dashboard, messages: messages.map(({ kind, detail }) => [kind, detail]) }; };
+  for (const [name, value] of [['--live-lamp-x', '#ff8800'], ['--live-', '#ff8800'], ['--motion-live', '0s'], ['--tile-more-room', '0px'], ['--target-min', '0px']]) {
+    expect(said(`::part(tile) { ${name}: ${value}; color: #fff }`)).toEqual({ dashboard: 'mh-app::part(tile){color:#fff}', messages: [['never', name]] });
+  }
+});
+
 test('url() only with data:, and only on the page, a section, the hero and the rest screen', () => {
   expect(wide('::part(page) { background-image: url(data:image/png;base64,AAAA) }').dashboard).toBe('mh-app::part(page){background-image:url("data:image/png;base64,AAAA")}');
   expect(wide('::part(page) { background-image: url(https://x.example/a.png) }').dashboard).toBe('');
@@ -124,13 +132,24 @@ test('the list of parts is version 1 and has the states', () => {
   expect(PART_NAMES).not.toContain('theme');
 });
 
+test('own CSS of version 1 does not know the parts and kinds of version 2: the message is that of any other name', () => {
+  const unknown = sanitizeCss('::part(nope) { color: #fff }', { list: 'wide', keyframes: 't1', version: 1 });
+  expect(unknown.messages).toEqual([{ line: 1, kind: 'selector', detail: '::partnope)' }]);
+  for (const names of ['tile kind-light', 'tile-head', 'tile-inside', 'page-backdrop', 'tile-icon free']) {
+    for (const read of [wide, narrow]) {
+      const out = read(`::part(${names}) { color: #fff }`);
+      expect([names, out.dashboard, out.rest, out.messages]).toEqual([names, '', '', [{ line: 1, kind: 'selector', detail: `::part${names})` }]]);
+    }
+  }
+  expect(sanitizeCss('::part(tile kind-light) { color: #fff }', { list: 'wide', keyframes: 't1', version: 2 }).dashboard).toBe('mh-app::part(tile kind-light){color:#fff}');
+});
+
 test('deep nesting is refused quickly instead of running out of stack', () => {
   let colour = '#fff';
   for (let i = 0; i < 2600; i += 1) colour = `color-mix(in srgb,${colour},#000)`;
-  const started = Date.now();
-  const out = narrow(`::part(tile){color:${colour}}`);
-  expect(out.dashboard).toBe('');
-  expect(Date.now() - started).toBeLessThan(500);
+  const text = `::part(tile){color:${colour}}`;
+  expect(narrow(text).dashboard).toBe('');
+  expect(busyFor(() => narrow(text), 500)).toBeLessThan(500);
   expect(wide('::part(tile){color:color-mix(in srgb,color-mix(in srgb,#fff,#000),#000)}').dashboard).not.toBe('');
 });
 
@@ -159,6 +178,15 @@ test('names of the language itself are no units', () => {
     expect([bad, wide(`::part(tile-name) { ${bad} }`).dashboard]).toEqual([bad, '']);
   }
   expect(wide('@media (min-width: 1__proto__) { ::part(tile) { color: #fff } }').dashboard).toBe('');
+});
+
+test('names of the language itself are no properties: they are left out as any other unknown one', () => {
+  for (const name of ['constructor', '__proto__', 'prototype', 'tostring', 'hasownproperty']) {
+    for (const read of [wide, narrow]) {
+      const out = read(`::part(tile) { ${name}: red; color: #fff }`);
+      expect([name, out.dashboard, out.messages]).toEqual([name, 'mh-app::part(tile){color:#fff}', [{ line: 1, kind: 'never', detail: name }]]);
+    }
+  }
 });
 
 test('what holds tiles gets no space or border that would make the tiles in it smaller; a tile itself may', () => {
@@ -196,4 +224,84 @@ test('camera is a container part and not a picture part, blocking pseudo-element
   expect(PICTURE_PARTS).not.toContain('camera');
   expect(wide('::part(camera)::before { content: "Alarm" }').dashboard).toBe('');
   expect(wide('::part(camera) { background-image: url(data:image/png;base64,AAAA) }').dashboard).toBe('');
+});
+
+// ----- own CSS that belongs to one drawing: its names are those in there, and it reaches nothing else -----
+
+/** A name for a text, one for a text and a row, and the fixed names of what there is. */
+const PARTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['tpl', ['tpl']], ['block', ['block-row', 'block-text', 'block-dial']], ['block-row', ['block-row']], ['block-text', ['block-text']], ['block-dial', ['block-dial']],
+  ['kop', ['block-text']], ['deel', ['block-text', 'block-row']],
+]);
+const inside = (text: string, list: 'wide' | 'narrow' = 'wide') => sanitizeCss(text, { list, keyframes: 'k', version: 2, scope: PARTS });
+const saidOf = (text: string, list: 'wide' | 'narrow' = 'wide') => inside(text, list).messages.map(({ line, kind, detail }) => [line, kind, detail]);
+
+test('a name of a drawing is written for what is in that drawing, with what is before it, behind it and pointed at', () => {
+  expect(inside('::part(kop) { color: red }')).toMatchObject({ dashboard: '[part~="kop"]{color:red}', rest: '', messages: [], free: { tile: [] } });
+  expect(inside('::part(tpl) { background: #123 }').dashboard).toBe('[part~="tpl"]{background:#123}');
+  expect(inside('::part(block-dial)::after { content: ""; border: 1px solid #fff }').dashboard).toBe('[part~="block-dial"]::after{content:"";border:1px solid #fff}');
+  expect(inside('::part(kop):hover, ::part( block-text ) { color: #fff }').dashboard).toBe('[part~="kop"]:hover,[part~="block-text"]{color:#fff}');
+  expect(inside('@media (min-width: 600px) { ::part(kop) { color: #fff } }').dashboard).toBe('@media (min-width:600px){[part~="kop"]{color:#fff}}');
+  expect(inside('@container (width > 200px) { ::part(kop) { color: #fff } }').dashboard).toBe('@container (width>200px){[part~="kop"]{color:#fff}}');
+});
+
+test('what was written last wins there: what only the inside may set waits for nothing, and weighs no more', () => {
+  expect(inside('::part(kop) { display: none; color: red } ::part(kop) { display: block }').dashboard).toBe('[part~="kop"]{color:red}\n[part~="kop"]{display:none}\n[part~="kop"]{display:block}');
+  expect(inside('::part(kop) { filter: blur(4px) }')).toMatchObject({ dashboard: '', effects: { dashboard: '[part~="kop"]{filter:blur(4px)}' } });
+});
+
+test('a name that is not in the drawing, and everything of the page around it, is left out with its line', () => {
+  for (const name of ['nope', 'tile', 'slider', 'tile-state', 'page', 'block-chip', 'on', 'kop on', 'kop block-text', 'kind-light', 'constructor']) {
+    expect([name, inside(`\n::part(${name}) { color: red }`).dashboard, saidOf(`\n::part(${name}) { color: red }`)]).toEqual([name, '', [[2, 'selector', `::part(${name})`]]]);
+  }
+  for (const [selector, kind] of [
+    [':host', 'selector'], [':host(.tile)', 'selector'], [':host-context(body)', 'selector'], ['::slotted(*)', 'selector'], ['*', 'selector'], ['div', 'selector'], ['.block', 'selector'], ['#hit', 'selector'],
+    ['[part~="kop"]', 'never-inside'], ['::part(kop)[hidden]', 'never-inside'], ['::part(kop) ::part(tpl)', 'selector'], ['::part(kop)::part(tpl)', 'selector'], ['::part(kop) > div', 'selector'], ['::part(kop):not(.a)', 'selector'],
+    ['::part(kop free)', 'reserved'], ['::part(free)', 'reserved'],
+  ] as const) {
+    expect([selector, inside(`::part(kop) {}\n${selector} { color: red }`).dashboard, saidOf(`::part(kop) {}\n${selector} { color: red }`).map(([line, own]) => [line, own])]).toEqual([selector, '', [[2, kind]]]);
+  }
+});
+
+test('a name that could end the selector it stands in is no name there', () => {
+  const odd = 'a"]{}*{color:red}';
+  const written = `::part(${[...odd].map((sign) => (/[a-z]/.test(sign) ? sign : `\\${sign}`)).join('')}) { color: red }`;
+  expect(sanitizeCss(written, { list: 'wide', keyframes: 'k', version: 2, scope: new Map([[odd, ['block-text']]]) }).dashboard).toBe('');
+});
+
+test('hiding everything and painting it green comes to nothing there', () => {
+  const out = inside('* { display: none !important; background: green !important }');
+  expect([out.dashboard, out.effects.dashboard, out.plain.dashboard, out.rest]).toEqual(['', '', '', '']);
+});
+
+test('what stands fast to the window, another sheet and another address never work there', () => {
+  expect(saidOf('::part(kop) { position: fixed }')).toEqual([[1, 'never-inside', 'position: fixed']]);
+  expect(saidOf('::part(kop) { position: absolute; inset: 0 }')).toEqual([]);
+  expect(saidOf('@import "x.css";')).toEqual([[1, 'never-inside', '@import "x.css"']]);
+  expect(inside('@import "x.css";').dashboard).toBe('');
+  for (const part of ['kop', 'tpl', 'kop)::before']) expect([part, inside(`::part(${part}${part.includes(')') ? '' : ')'} { background: url(https://x.example/a.png) }`).dashboard]).toEqual([part, '']);
+});
+
+test('of somebody else nothing but the narrow list works there; allowed, or of the house, all that the inside may', () => {
+  const css = '::part(kop) { color: #fff; display: none; box-shadow: 0 0 4px #fff; opacity: .5 } @keyframes draai { to { rotate: 1turn } } ::part(kop) { animation: draai 2s infinite linear }';
+  expect(inside(css, 'narrow')).toMatchObject({ dashboard: '[part~="kop"]{color:#fff}', effects: { dashboard: '' } });
+  expect(inside(css).messages).toEqual([]);
+  const wideList = inside(css);
+  expect(wideList.dashboard).toContain('[part~="kop"]{display:none;opacity:.5}');
+  expect(wideList.effects.dashboard).toContain('@keyframes k_draai{to{rotate:1turn}}');
+});
+
+test('letters get a size where a name is only on what has letters, not on what holds others', () => {
+  expect(inside('::part(kop) { font-size: 2em }').dashboard).toBe('[part~="kop"]{font-size:2em}');
+  for (const name of ['deel', 'tpl', 'block', 'block-row', 'block-dial']) expect([name, saidOf(`::part(${name}) { font-size: 1.2em }`)]).toEqual([name, [[1, 'never', 'font-size']]]);
+});
+
+test('two names that are on one block are about one thing: together they may not flash either', () => {
+  const steps = '@keyframes a { 0% { opacity: 0 } 50% { opacity: 1 } 100% { opacity: 0 } }';
+  const [one, other] = ['animation: a 4s steps(4) 5', 'animation-duration: .4s'];
+  expect(saidOf(`${steps} ::part(kop) { ${one} }`)).toEqual([]);
+  const together = saidOf(`${steps} ::part(block-text) { ${one} } ::part(block-text) { ${other} }`).map(([, kind]) => kind);
+  expect(together).toContain('flash');
+  expect(saidOf(`${steps} ::part(block-text) { ${one} } ::part(kop) { ${other} }`).map(([, kind]) => kind)).toEqual(together);
+  expect(saidOf(`${steps} ::part(kop) { ${one} } ::part(block) { ${other} }`).map(([, kind]) => kind)).toEqual(together);
 });

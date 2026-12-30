@@ -1,9 +1,10 @@
 import { css } from 'lit';
 import { CONNECT_STACK_MAX_PX, PHONE_MAX_PX } from '../breakpoints';
+import { keptLetters } from '../parts/shared-styles';
 
 /** The card of the connect screen and the pair screen: the explanation on the left, the form on the right. */
 export const connectCardStyles = css`
-    :host { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 100vh; padding: var(--space-32) max(var(--space-24), env(safe-area-inset-right)) var(--space-32) max(var(--space-24), env(safe-area-inset-left)); }
+    :host { ${keptLetters} display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 100vh; padding: var(--space-32) max(var(--space-24), env(safe-area-inset-right)) var(--space-32) max(var(--space-24), env(safe-area-inset-left)); }
     .card {
       width: 100%; max-width: var(--connect-max-width); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: var(--space-8); padding: var(--space-8); background: var(--section-bg); border-radius: var(--section-radius);

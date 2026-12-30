@@ -6,7 +6,8 @@ import { homeCount, initials, peopleLabel, personName, personState, shownPeople,
 import type { UiContext } from '../app/context';
 import { pulseStyles, sharedStyles } from '../parts/shared-styles';
 import '../parts/icon';
-import { readSay, sameSaid, sayFace, type Said } from './read-say';
+import { drawnPart } from '../parts/drawn-head';
+import { readSay, sameSaid, sayFace, tellFault, wentWrong, type Said } from './read-say';
 
 /** How many fit on a tile as a name with a word: narrow one under the other, wide in two columns. */
 export const PEOPLE_NARROW = 2;
@@ -51,7 +52,7 @@ export const personStyles = css`
  */
 export class MhPeopleFace extends LitElement {
   static override properties = {
-    ctx: { attribute: false }, spec: { attribute: false },
+    ctx: { attribute: false }, spec: { attribute: false }, ownStates: { attribute: false },
     wide: { type: Boolean, reflect: true }, compact: { type: Boolean, reflect: true },
     read: { state: true },
   };
@@ -59,6 +60,8 @@ export class MhPeopleFace extends LitElement {
   declare spec: WidgetTileSpec;
   declare wide: boolean;
   declare compact: boolean;
+  /** With which states own CSS draws its inside, after the name of each part; empty when it does not. */
+  declare ownStates: string;
   declare read: ReadState<Person[]> | null;
 
   private stops: (() => void)[] = [];
@@ -96,6 +99,7 @@ export class MhPeopleFace extends LitElement {
     this.spec = undefined as unknown as WidgetTileSpec;
     this.wide = false;
     this.compact = false;
+    this.ownStates = '';
     this.read = null;
   }
 
@@ -120,6 +124,11 @@ export class MhPeopleFace extends LitElement {
     if (changed.has('ctx') && this.isConnected) this.listen();
   }
 
+  protected override updated(): void {
+    // a read that has not come yet says neither
+    if (this.read && (this.read.value !== null || this.read.error !== null)) tellFault(this, wentWrong(this.read));
+  }
+
   /** What the widget says instead of the people, or null when it shows them (or reads). */
   private message(shown: readonly Person[]): Said | null {
     const { t } = this.ctx;
@@ -132,12 +141,13 @@ export class MhPeopleFace extends LitElement {
 
   override render() {
     if (!this.ctx || !this.spec) return nothing;
+    const { ownStates: drawn } = this;
     const { t } = this.ctx;
     const name = this.spec.label ?? widgetName(this.spec, t);
     const shown = this.read?.value ? shownPeople(this.read.value, this.spec.settings) : [];
     const message = this.message(shown);
     const quiet = message === null && shown.length > 0;
-    const head = this.compact ? nothing : html`<div class="head" aria-hidden=${quiet ? 'true' : nothing}><mh-icon name="group"></mh-icon><span class="name">${name}</span></div>`;
+    const head = this.compact ? nothing : html`<div class="head" part=${drawnPart('tile-head', drawn)} aria-hidden=${quiet ? 'true' : nothing}><mh-icon part=${drawnPart('tile-icon', drawn)} name="group"></mh-icon><span class="name" part=${drawnPart('tile-name', drawn)}>${name}</span></div>`;
     if (message !== null) return html`${head}${sayFace(message)}`;
     if (shown.length === 0) return html`${head}<div class="loading" aria-hidden="true"></div>`;
     const showSleep = this.spec.settings['sleep'] !== false;
@@ -152,7 +162,7 @@ export class MhPeopleFace extends LitElement {
       const home = homeCount(rows.map(({ state }) => state));
       const count = home === 0 ? t('peopleWidget.nobody') : t('peopleWidget.count', { home, all: rows.length });
       // compact and narrow there is room for the circles alone
-      const said = this.compact && !this.wide ? nothing : html`<span class="count">${count}</span>`;
+      const said = this.compact && !this.wide ? nothing : html`<span class="count" part=${drawnPart('tile-state', drawn)}>${count}</span>`;
       // without the count, those that do not fit are counted in the last circle
       const others = this.compact && !this.wide && rows.length > CIRCLES_NARROW;
       const circles = rows.slice(0, others ? CIRCLES_NARROW - 1 : this.wide ? CIRCLES_WIDE : CIRCLES_NARROW);

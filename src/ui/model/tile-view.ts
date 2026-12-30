@@ -11,10 +11,11 @@ import { fanOf, fanState } from '../../controls/fan';
 import { fridgeOf, fridgeState } from '../../controls/fridge';
 import { humidityOf, humidityState } from '../../controls/humidity';
 import { mowerOf, mowerState } from '../../controls/mower';
+import { statusOf } from '../../controls/real-state';
 import { vacuumOf, vacuumState } from '../../controls/vacuum';
 import { HOUSE_KINDS, type DeviceTileSpec, type FlowTileSpec } from '../../dashboard/types';
 import type { Capability, CapabilityValue, Device, Flow } from '../../homey/types';
-import { formatValue, joinValue, type Formatted } from '../../i18n/format';
+import { atMost, formatValue, joinValue, type Formatted } from '../../i18n/format';
 import type { MessageKey, Translate } from '../../i18n/index';
 import type { Level } from '../../smart/limits';
 import { alarmKind, dangerAlarms, hasLowBattery, isDangerAlarm, mainValues, tankPercent } from '../../recognition/recognize';
@@ -41,6 +42,13 @@ export interface TileView {
    * what it is past ("boven 1.000 ppm") for a line too narrow for the whole.
    */
   limit?: { level: Level; text: string; past: string };
+  /**
+   * Of what is guarded, a car with a lock and the door of a fridge: the state by itself, empty when it is not known or
+   * not one the dashboard has a word for, and what the state line says besides it. For where the dashboard says that state itself.
+   */
+  real?: { text: string; besides: string };
+  /** What is the matter with the device, in a few words, and what the state line says besides it. No danger, but nothing may hide it. */
+  problem?: { text: string; besides: string };
   /** 0–100: slider position or tank level. */
   level: number | null;
   tap: 'toggle' | 'press' | 'open';
@@ -97,14 +105,20 @@ function tank(spec: Extract<DeviceTileSpec, { kind: 'tank' }>, device: Device, v
 }
 
 function multi(spec: Extract<DeviceTileSpec, { kind: 'multi' }>, device: Device, view: TileView, t: Translate): void {
-  // the status: the first readable capability of the device that is a choice list or text
-  const status = device.capabilityOrder.map((id) => device.capabilities[id]).find((c) => c !== undefined && c.getable && (c.type === 'enum' || c.type === 'string'));
+  const status = statusOf(device);
   const statusText = formatValue(status, 'tile', t);
   view.stateText = status && !isNone(statusText, t) ? joinValue(statusText) : '';
   view.cells = spec.capabilityIds.map((id) => {
     const cap = capOf(device, id);
     return { value: formatValue(cap, 'tile', t), label: cap?.title ?? '' };
   });
+  for (const id of spec.capabilityIds) if (!view.problem) troubled(capOf(device, id), view);
+  if (view.problem) view.problem.besides = view.stateText;
+}
+
+/** An alarm of its own that is no danger, such as a filter that is blocked: the title says what it is. */
+function troubled(cap: Capability | undefined, view: TileView): void {
+  if (cap?.value === true && cap.baseId.startsWith('alarm_') && alarmKind(cap.baseId) === 'status') view.problem = { text: cap.title, besides: '' };
 }
 
 function generic(spec: Extract<DeviceTileSpec, { kind: 'generic' }>, device: Device, view: TileView, t: Translate): void {
@@ -116,10 +130,11 @@ function generic(spec: Extract<DeviceTileSpec, { kind: 'generic' }>, device: Dev
     const kind = alarmKind(cap.baseId) === 'danger' && !isDangerAlarm(device, cap) ? 'status' : alarmKind(cap.baseId);
     view.state = kind === 'danger' ? 'danger' : kind === 'activity' ? 'on' : 'neutral';
   }
+  troubled(cap, view);
 }
 
 /** "20,5°": degrees as they are said, with one decimal at most. */
-export const degrees = (value: number, t: Translate): string => `${new Intl.NumberFormat(t.locale, { maximumFractionDigits: 1 }).format(value)}°`;
+export const degrees = (value: number, t: Translate): string => `${atMost(value, 1, t)}°`;
 
 function climate(device: Device, view: TileView, t: Translate): void {
   const found = climateOf(device);
@@ -160,11 +175,12 @@ function media(device: Device, view: TileView, t: Translate): void {
     view.state = on ? 'on' : 'off';
     view.stateText = !on ? t('tile.off') : loud ? t('tile.join', { a: t('tile.on'), b: loud }) : t('tile.on');
   } else if (loud) {
-    view.stateText = loud.charAt(0).toLocaleUpperCase(t.locale) + loud.slice(1);
+    view.stateText = capital(loud, t);
   }
 }
 
 const join = (t: Translate, ...parts: string[]): string => parts.filter(Boolean).reduce((a, b) => (a ? t('tile.join', { a, b }) : b), '');
+const capital = (text: string, t: Translate): string => text.charAt(0).toLocaleUpperCase(t.locale) + text.slice(1);
 const percent = (n: number | null): string => (n === null ? '' : `${n}%`);
 
 function fan(device: Device, view: TileView, t: Translate): void {
@@ -175,8 +191,9 @@ function fan(device: Device, view: TileView, t: Translate): void {
   view.level = speed === null ? null : Math.round(speed * 100);
   const how = mode === 'auto' ? t('fan.auto') : percent(view.level);
   // the light of a hood and its filter come after what it does
-  const besides = [light === true ? t('fan.lightOn') : '', filterDue ? t('fan.filterDue') : ''];
-  view.stateText = on === false ? join(t, t('tile.off'), ...besides) : on === true ? join(t, t('tile.on'), how, ...besides) : join(t, how, ...besides);
+  const does = [on === null ? '' : t(on ? 'tile.on' : 'tile.off'), on === false ? '' : how, light === true ? t('fan.lightOn') : ''];
+  view.stateText = join(t, ...does, filterDue ? t('fan.filterDue') : '');
+  if (filterDue) view.problem = { text: capital(t('fan.filterDue'), t), besides: join(t, ...does) };
 }
 
 function mower(device: Device, view: TileView, t: Translate): void {
@@ -187,6 +204,8 @@ function mower(device: Device, view: TileView, t: Translate): void {
   view.level = battery;
   // what is wrong goes first; it is no danger
   const first = problem ? t(`mower.${problem.baseId}` as MessageKey) : stand ? t(`mower.${stand}` as MessageKey) : '';
+  view.real = { text: first, besides: percent(battery) };
+  if (problem) view.problem = view.real;
   view.stateText = join(t, first, percent(battery));
 }
 
@@ -197,16 +216,21 @@ function cooking(device: Device, view: TileView, t: Translate): void {
   view.state = on === null ? 'neutral' : on ? 'on' : 'off';
   if (on !== true) {
     view.stateText = on === false ? t('tile.off') : '';
+    view.real = { text: view.stateText, besides: '' };
     return;
   }
   const left = minutesLeft !== null ? t('appliance.left', { time: minutesText(minutesLeft, t) }) : '';
   if (found.kind === 'cooktop') {
     const uses = found.power && power !== null && power > 0 ? joinValue(formatValue(found.power, 'tile', t)) : '';
-    view.stateText = join(t, zonesOn > 1 ? t('cooking.zones', { n: zonesOn }) : t('tile.on'), uses, left);
+    const zones = zonesOn > 1 ? t('cooking.zones', { n: zonesOn }) : t('tile.on');
+    view.real = { text: zones, besides: join(t, uses, left) };
+    view.stateText = join(t, zones, uses, left);
     return;
   }
-  const first = heating ? t('cooking.heating', { now: degrees(measure!, t), target: degrees(target!, t) }) : join(t, t('tile.on'), target === null ? '' : degrees(target, t));
-  view.stateText = join(t, first, left);
+  // heating up says that it is on
+  const warms = heating ? t('cooking.heating', { now: degrees(measure!, t), target: degrees(target!, t) }) : target === null ? '' : degrees(target, t);
+  view.real = { text: t('tile.on'), besides: join(t, warms, left) };
+  view.stateText = join(t, heating ? '' : t('tile.on'), warms, left);
 }
 
 function fridge(device: Device, view: TileView, t: Translate): void {
@@ -221,10 +245,11 @@ function fridge(device: Device, view: TileView, t: Translate): void {
     const name = index === 0 ? '' : part.kind ? t(`fridge.${part.kind}`) : part.title;
     return name ? `${name} ${degrees(value, t)}` : degrees(value, t);
   });
+  view.real = { text: doorOpen === null ? '' : t(doorOpen ? 'fridge.doorOpen' : 'real.fridgeShut'), besides: join(t, ...temperatures) };
   view.stateText = join(t, doorOpen === true ? t('fridge.doorOpen') : '', ...temperatures);
 }
 
-const humidityPercent = (value: number, t: Translate): string => `${new Intl.NumberFormat(t.locale, { maximumFractionDigits: 0 }).format(value)}%`;
+const humidityPercent = (value: number, t: Translate): string => `${atMost(value, 0, t)}%`;
 
 function humidity(device: Device, view: TileView, t: Translate): void {
   const found = humidityOf(device);
@@ -234,7 +259,9 @@ function humidity(device: Device, view: TileView, t: Translate): void {
   view.level = target === null ? null : Math.round(target);
   const first = problem ? t(`humidity.${problem.baseId}` as MessageKey) : on === false ? t('tile.off') : working ? t(`humidity.${working}`) : on === true ? t('tile.on') : '';
   const toward = working && target !== null ? t('humidity.toward', { target: humidityPercent(target, t) }) : '';
-  view.stateText = join(t, first, measure === null ? '' : humidityPercent(measure, t), toward);
+  const besides = join(t, measure === null ? '' : humidityPercent(measure, t), toward);
+  view.stateText = join(t, first, besides);
+  if (problem) view.problem = { text: first, besides };
 }
 
 function vacuum(device: Device, view: TileView, t: Translate): void {
@@ -245,6 +272,7 @@ function vacuum(device: Device, view: TileView, t: Translate): void {
   view.level = battery;
   // what is wrong goes first; it is no danger
   const first = problem ? t(`vacuum.${problem.baseId}` as MessageKey) : stand ? t(`vacuum.${stand}` as MessageKey) : '';
+  if (problem) view.problem = { text: first, besides: percent(battery) };
   view.stateText = join(t, first, percent(battery));
 }
 
@@ -262,16 +290,18 @@ function appliance(device: Device, view: TileView, t: Translate): void {
   if (stand !== null) {
     view.state = stand === 'running' ? 'on' : 'off';
     const how = minutesLeft !== null ? t('appliance.left', { time: minutesText(minutesLeft, t) }) : percent(progress);
-    view.stateText = join(t, t(`appliance.${stand}` as MessageKey), stand === 'running' || stand === 'paused' ? how : '');
+    view.real = { text: t(`appliance.${stand}` as MessageKey), besides: stand === 'running' || stand === 'paused' ? how : '' };
   } else if (on !== null && !found.operational && !found.running) {
     // a plug does not say whether it runs, only that it is on and what it uses
     view.state = on ? 'on' : 'off';
     const power = formatValue(found.power ?? undefined, 'tile', t);
-    view.stateText = !on ? t('tile.off') : isNone(power, t) ? t('tile.on') : join(t, t('tile.on'), joinValue(power));
+    view.real = { text: t(on ? 'tile.on' : 'tile.off'), besides: !on || isNone(power, t) ? '' : joinValue(power) };
   } else {
     const first = mainValues(device)[0];
-    view.stateText = first ? joinValue(formatValue(first, 'tile', t)) : '';
+    view.real = { text: '', besides: first ? joinValue(formatValue(first, 'tile', t)) : '' };
   }
+  if (stand === 'error') view.problem = view.real;
+  view.stateText = join(t, view.real.text, view.real.besides);
 }
 
 function charger(device: Device, view: TileView, t: Translate): void {
@@ -281,7 +311,9 @@ function charger(device: Device, view: TileView, t: Translate): void {
   const gives = stand === 'plugged_in_discharging';
   view.state = stand === null && charging === null ? 'neutral' : charging || gives ? 'on' : 'off';
   const said = stand !== null ? t(`charger.${stand}` as MessageKey) : charging === null ? '' : t(charging ? 'charger.plugged_in_charging' : 'charger.idle');
-  view.stateText = join(t, said, (charging || gives) && found.power && power !== null && power !== 0 ? joinValue(formatValue({ ...found.power, value: Math.abs(power) }, 'tile', t)) : '');
+  const flows = (charging || gives) && found.power && power !== null && power !== 0 ? joinValue(formatValue({ ...found.power, value: Math.abs(power) }, 'tile', t)) : '';
+  view.real = { text: said, besides: flows };
+  view.stateText = join(t, said, flows);
 }
 
 function car(device: Device, view: TileView, t: Translate, busy: Busy): void {
@@ -290,23 +322,26 @@ function car(device: Device, view: TileView, t: Translate, busy: Busy): void {
   const { battery, range, charging, locked } = carState(found);
   view.state = charging === true || locked === false ? 'on' : battery === null && charging === null && locked === null ? 'neutral' : 'off';
   view.level = battery;
-  const far = range === null ? '' : `${new Intl.NumberFormat(t.locale, { maximumFractionDigits: 0 }).format(range.value)} ${range.units}`;
+  const far = range === null ? '' : `${atMost(range.value, 0, t)} ${range.units}`;
   const told = busy && found.lock && busy.capabilityId === found.lock.id ? t(busy.value === true ? 'guard.locking' : 'guard.unlocking') : '';
-  const first = told || (locked === false ? t('guard.unlocked') : charging === true ? t('car.charging') : '');
+  const charges = charging === true ? t('car.charging') : '';
+  const first = told || (locked === false ? t('guard.unlocked') : charges);
+  if (found.lock) view.real = { text: told || (locked === null ? '' : t(locked ? 'guard.locked' : 'guard.unlocked')), besides: join(t, charges, percent(battery), far) };
   view.stateText = join(t, first, percent(battery), far);
 }
 
 /** What a lock, a door or an alarm was told and did not answer yet. */
 export type Busy = { capabilityId: string; value: CapabilityValue } | null;
 
-const GUARD_TEXT: Record<GuardState, MessageKey> = {
+/** A lock, a door and an alarm in the words of the dashboard. */
+export const GUARD_TEXT: Record<GuardState, MessageKey> = {
   locked: 'guard.locked', unlocked: 'guard.unlocked', closed: 'cover.closed', open: 'cover.open',
   armed: 'guard.armed', partially_armed: 'guard.partly', disarmed: 'guard.disarmed',
 };
 const SAFE: readonly (GuardState | null)[] = ['locked', 'closed', 'disarmed'];
 
 /** "Ontgrendelt…" */
-function busyText(kind: 'lock' | 'door' | 'alarm', capabilityId: string, busy: NonNullable<Busy>, t: Translate): string {
+export function busyText(kind: 'lock' | 'door' | 'alarm', capabilityId: string, busy: NonNullable<Busy>, t: Translate): string {
   if (busy.capabilityId !== capabilityId || kind === 'alarm' || typeof busy.value !== 'boolean') return t('guard.busy');
   if (kind === 'lock') return t(busy.value ? 'guard.locking' : 'guard.unlocking');
   return t(busy.value ? 'cover.closing' : 'cover.opening');
@@ -373,6 +408,7 @@ export function tileView(spec: DeviceTileSpec, device: Device | undefined, t: Tr
       const cap = capOf(device, spec.capabilityId);
       view.value = formatValue(cap, 'tile', t);
       view.subText = spec.showCapabilityTitle && cap ? cap.title : '';
+      troubled(cap, view);
       break;
     }
     case 'tank': tank(spec, device, view, t); break;

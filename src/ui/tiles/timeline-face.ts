@@ -4,9 +4,10 @@ import { widgetName } from '../../widgets/catalog';
 import type { ReadState } from '../../widgets/live-reads';
 import { noticeMeta, noticeWhen, timelineItems, timelineLabel, type Notice } from '../../widgets/timeline';
 import type { UiContext } from '../app/context';
-import { pulseStyles, sharedStyles } from '../parts/shared-styles';
+import { keptLetters, pulseStyles, sharedStyles } from '../parts/shared-styles';
 import '../parts/icon';
-import { readSay, sameSaid, sayFace, type Said } from './read-say';
+import { drawnPart } from '../parts/drawn-head';
+import { readSay, sameSaid, sayFace, tellFault, wentWrong, type Said } from './read-say';
 
 /** How many notifications a tile shows: narrow the newest, wide two, wide with more lines five. */
 export const TIMELINE_NARROW = 1;
@@ -17,7 +18,7 @@ export const TIMELINE_MORE = 5;
 export const timelineItemStyles = css`
   .item { display: grid; min-width: 0; }
   .item .text { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
-    font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); }
+    font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); ${keptLetters} }
   .item .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--widget-timeline-time-fg); font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); }
 `;
 
@@ -32,7 +33,7 @@ export const timelineItem = (notice: Notice, meta: string): TemplateResult =>
  */
 export class MhTimelineFace extends LitElement {
   static override properties = {
-    ctx: { attribute: false }, spec: { attribute: false },
+    ctx: { attribute: false }, spec: { attribute: false }, ownStates: { attribute: false },
     wide: { type: Boolean, reflect: true }, compact: { type: Boolean, reflect: true }, more: { type: Boolean, reflect: true },
     now: { type: Number }, read: { state: true },
   };
@@ -40,6 +41,8 @@ export class MhTimelineFace extends LitElement {
   declare spec: WidgetTileSpec;
   declare wide: boolean;
   declare compact: boolean;
+  /** With which states own CSS draws its inside, after the name of each part; empty when it does not. */
+  declare ownStates: string;
   /** The second row, when wide and asked for. */
   declare more: boolean;
   /** The minute the tile gives, in ms. */
@@ -73,6 +76,7 @@ export class MhTimelineFace extends LitElement {
     this.spec = undefined as unknown as WidgetTileSpec;
     this.wide = false;
     this.compact = false;
+    this.ownStates = '';
     this.more = false;
     this.now = Date.now();
     this.read = null;
@@ -99,6 +103,11 @@ export class MhTimelineFace extends LitElement {
     if (changed.has('ctx') && this.isConnected) this.listen();
   }
 
+  protected override updated(): void {
+    // a read that has not come yet says neither
+    if (this.read && (this.read.value !== null || this.read.error !== null)) tellFault(this, wentWrong(this.read));
+  }
+
   /** What the widget says instead of notifications, or null when it shows them (or reads). */
   private message(items: readonly Notice[]): Said | null {
     const { t } = this.ctx;
@@ -110,13 +119,14 @@ export class MhTimelineFace extends LitElement {
 
   override render() {
     if (!this.ctx || !this.spec) return nothing;
+    const { ownStates: drawn } = this;
     const { t } = this.ctx;
     const name = this.spec.label ?? widgetName(this.spec, t);
     const items = this.read?.value ? timelineItems(this.read.value, this.spec.settings) : [];
     const message = this.message(items);
     const quiet = message === null && items.length > 0;
-    const head = this.compact ? html`<mh-icon class="lead" name="notifications" aria-hidden="true"></mh-icon>`
-      : html`<div class="head" aria-hidden=${quiet ? 'true' : nothing}><mh-icon name="notifications"></mh-icon><span class="name">${name}</span></div>`;
+    const head = this.compact ? html`<mh-icon class="lead" part=${drawnPart('tile-icon', drawn)} name="notifications" aria-hidden="true"></mh-icon>`
+      : html`<div class="head" part=${drawnPart('tile-head', drawn)} aria-hidden=${quiet ? 'true' : nothing}><mh-icon part=${drawnPart('tile-icon', drawn)} name="notifications"></mh-icon><span class="name" part=${drawnPart('tile-name', drawn)}>${name}</span></div>`;
     if (message !== null) return html`${head}${sayFace(message)}`;
     if (items.length === 0) return html`${head}<div class="loading" aria-hidden="true"></div>`;
     const most = this.compact ? 1 : this.more ? TIMELINE_MORE : this.wide ? TIMELINE_WIDE : TIMELINE_NARROW;

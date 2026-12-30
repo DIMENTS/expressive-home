@@ -1,7 +1,10 @@
 import type { CalendarsRead } from '../../src/home-server/calendars';
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createButtons } from '../../src/home-server/buttons';
 import { createFlowKey } from '../../src/home-server/flow-key';
@@ -11,19 +14,24 @@ import { createPairing } from '../../src/home-server/pairing';
 import { catchUp, createHomeServer, filePath, isLocalAddress, isLocalHost, NEWS_LAG, writeNews } from '../../src/home-server/server';
 import { createSharedLayouts } from '../../src/home-server/shared-layouts';
 import { createSharedLooks } from '../../src/home-server/shared-looks';
+import { filesOf } from '../../src/home-server';
+import { createSharedTemplates } from '../../src/home-server/shared-templates';
 import { createSharedWidgets } from '../../src/home-server/shared-widgets';
+import { parseWidgetFile } from '../../src/widgets/widget-file';
 import { createAppWidgets } from '../../src/home-server/app-widgets';
 import type { HomeServerDeps } from '../../src/home-server/server';
 import { board, hubLayout, overview, ownSection, tileLayout } from '../helpers/layout';
+import { templateShelves } from '../helpers/template-shelves';
 import { OVERVIEW_ID, roomBoardId, ROOMS_ID } from '../../src/layout/types';
 import { placedAppWidgets } from '../../src/home-server/app-live';
 import { camperSnapshot, fakeHub, HOMEY_ID } from '../helpers/fake-hub';
 import { missingFeatures, missingWidgetRights, WIDGET_SCOPES } from '../../src/homey/permissions';
+import { liveStream, received, socketsOf } from '../helpers/live-stream';
+import { turn } from '../helpers/turn';
+import { until } from '../helpers/until';
 
 const open: { close(): Promise<void> }[] = [];
 afterEach(async () => { for (const server of open.splice(0)) await server.close(); });
-
-const settle = () => new Promise((done) => { setTimeout(done, 5); });
 
 async function setup(scopes?: string[] | Partial<HomeServerDeps>, more: Partial<HomeServerDeps> = {}) {
   if (scopes !== undefined && !Array.isArray(scopes)) return setup(undefined, scopes);
@@ -55,14 +63,17 @@ async function setup(scopes?: string[] | Partial<HomeServerDeps>, more: Partial<
   const server = createHomeServer({
     ...more,
     log: (line) => said.push(line), pairing, layouts, looks, widgets, night, flowKey, buttons, build: () => 'abc', hub: link, homeyId: () => HOMEY_ID, setInterval: (fn) => { ping = fn; return 0; }, clearInterval: () => {},
-    file: async (path) => (path === '/index.html' || path === '/widget-frame.html' ? { body: new TextEncoder().encode('<mh-app></mh-app>'), type: 'text/html; charset=utf-8' } : null),
+    file: more.file ?? (async (path) => (path === '/index.html' || path === '/widget-frame.html' ? { body: new TextEncoder().encode('<mh-app></mh-app>'), type: 'text/html; charset=utf-8' } : null)),
   });
   open.push(server);
+  const sockets = socketsOf(server.server);
   await new Promise<void>((done) => { server.server.listen(0, '127.0.0.1', () => done()); });
   const { port } = server.server.address() as AddressInfo;
   const host = `127.0.0.1:${port}`;
   link.start();
-  await settle();
+  // nothing in that goes over a connection: it was read by the next turn, or it never will be, and then no test waits for it
+  await turn();
+  expect(link.snapshot(), 'the hub was read').not.toBeNull();
 
   /** A request as a browser sends it from a page of the server; `headers` over that. */
   async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
@@ -85,24 +96,17 @@ async function setup(scopes?: string[] | Partial<HomeServerDeps>, more: Partial<
     return { cookie, as: (method: string, path: string, body?: unknown) => call(method, path, body, { cookie }) };
   }
   /** Opens the live stream and collects what comes. */
-  async function listen(cookie: string) {
-    const events: [string, unknown][] = [];
-    let ended = false;
-    const response = await new Promise<IncomingMessage>((done) => { httpRequest({ host: '127.0.0.1', port, path: '/api/events', headers: { host, cookie } }, done).end(); });
-    let rest = '';
-    response.on('data', (part: Buffer) => {
-      rest += part.toString('utf8');
-      for (let at = rest.indexOf('\n\n'); at !== -1; at = rest.indexOf('\n\n')) {
-        const [event = '', data = ''] = rest.slice(0, at).split('\n');
-        rest = rest.slice(at + 2);
-        events.push([event.replace('event: ', ''), JSON.parse(data.replace('data: ', ''))]);
-      }
-    });
-    response.on('end', () => { ended = true; });
-    await settle();
-    return { events, ended: () => ended, response };
+  const listen = (cookie: string) => liveStream(server.server, cookie);
+  /** Sends the first part of a question, and gives what sends the rest once the server has read that. */
+  async function half(method: string, path: string, body: unknown, cookie: string): Promise<() => Promise<number>> {
+    const text = JSON.stringify(body);
+    const sending = httpRequest({ host: '127.0.0.1', port, method, path, headers: { host, origin: `http://${host}`, cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } });
+    const status = new Promise<number>((done, fail) => { sending.on('error', fail).on('response', (response) => { response.resume(); done(response.statusCode!); }); });
+    sending.write(text.slice(0, 5));
+    await received(sockets, sending);
+    return () => { sending.end(text.slice(5)); return status; };
   }
-  return { card, said, flowKey, asked, hubSays, night, nightClock, hub, link, pairing, layouts, looks, widgets, server, port, clock, call, paired, listen, ping: () => ping(), host };
+  return { card, said, flowKey, asked, hubSays, night, nightClock, hub, link, pairing, layouts, looks, widgets, server, port, clock, call, paired, listen, half, ping: () => ping(), host };
 }
 
 test('the dashboard itself is for everyone, the rest only for paired devices', async () => {
@@ -126,7 +130,7 @@ test('pairing with a code gives a cookie that a script cannot read and no other 
   expect(result.body).toMatchObject({ device: { name: 'Tablet', role: 'use' } });
   expect(result.headers['set-cookie']![0]).toMatch(/^mh_device=[\w-]{40,}; Path=\/; HttpOnly; SameSite=Strict; Max-Age=\d+$/);
   const cookie = result.headers['set-cookie']![0]!.split(';')[0]!;
-  expect((await s.call('GET', '/api/session', undefined, { cookie })).body).toEqual({ paired: true, device: { name: 'Tablet', role: 'use', cameras: true }, homeyId: HOMEY_ID });
+  expect((await s.call('GET', '/api/session', undefined, { cookie })).body).toEqual({ paired: true, device: { name: 'Tablet', role: 'use', cameras: true }, homeyId: HOMEY_ID, can: ['widgets-2', 'panel-full', 'faces', 'pages'] });
 });
 
 test('the first device that may arrange, on a hub nobody arranged or gave a look, hears it is the first; no device after it does', async () => {
@@ -171,6 +175,31 @@ test('a file outside the folder cannot be asked for', () => {
   for (const path of ['/../secret', '/a/../../b', '/%2e%2e/secret', '/..%2fsecret', '/a\\..\\b', '/%00', '/%zz']) expect([path, filePath(path)]).toEqual([path, null]);
 });
 
+test('the licences of what the dashboard uses are a text, sent as every other file', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mh-'));
+  for (const name of ['licences.txt', 'main.js', 'notes.md']) writeFileSync(join(folder, name), 'Apache 2.0 — ©');
+  const s = await setup({ file: filesOf(folder) });
+  const [text, script] = [await s.call('GET', '/licences.txt'), await s.call('GET', '/main.js')];
+  expect([text.status, text.headers['content-type'], text.body]).toEqual([200, 'text/plain; charset=utf-8', 'Apache 2.0 — ©']);
+  const plain = ({ date: _date, 'content-type': _type, ...headers }: IncomingMessage['headers']) => headers;
+  expect(plain(text.headers)).toEqual(plain(script.headers));
+  expect((await s.call('GET', '/notes.md')).status).toBe(404);
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test('the script of a window is kept by the browser for good, as its name changes with it; one that is not there is not remembered', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mh-'));
+  mkdirSync(join(folder, 'assets'));
+  writeFileSync(join(folder, 'index.html'), '<mh-app></mh-app>');
+  writeFileSync(join(folder, 'assets', 'settings-panel-1.js'), 'export {}');
+  const s = await setup({ file: filesOf(folder) });
+  const [page, there, gone] = [await s.call('GET', '/'), await s.call('GET', '/assets/settings-panel-1.js'), await s.call('GET', '/assets/settings-panel-0.js')];
+  expect([there.status, there.headers['content-type'], there.headers['cache-control']]).toEqual([200, 'text/javascript; charset=utf-8', 'public, max-age=31536000, immutable']);
+  expect([page.status, page.headers['cache-control']]).toEqual([200, 'no-cache']);
+  expect([gone.status, gone.headers['cache-control'] ?? '']).toEqual([404, expect.not.stringContaining('max-age')]);
+  rmSync(folder, { recursive: true, force: true });
+});
+
 test('a paired device gets what the hub has now, and controls it', async () => {
   const s = await setup();
   const { as } = await s.paired('use');
@@ -203,10 +232,10 @@ test('live reports go to every paired device that listens, and a ping now and th
   s.hub.emit({ type: 'capability', deviceId: 'device-1', capabilityId: 'onoff', value: true, at: null });
   s.hub.emit({ type: 'localAddress', address: '192.168.1.2' });
   s.ping();
-  await settle();
+  await Promise.all([one.arrived(), two.arrived()]);
   for (const stream of [one, two]) expect(stream.events.slice(1)).toEqual([['hub', { type: 'capability', deviceId: 'device-1', capabilityId: 'onoff', value: true, at: null }], ['ping', {}]]);
   one.response.destroy();
-  await settle();
+  await until('the server hears that it went', () => s.server.streams() < 2);
   expect(s.server.streams()).toBe(1);
 });
 
@@ -217,7 +246,7 @@ test('the layouts are shared: one saves, the other hears it; an older one is ref
   const stream = await s.listen(phone.cookie);
   const layouts = { [HOMEY_ID]: hubLayout([overview([ownSection('own:a')])]) };
   expect((await laptop.as('PUT', '/api/layouts', { base: 0, layouts, sectionSeeds: { 'type:lights': '#a6422a' } })).body).toMatchObject({ revision: 1 });
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['layouts', { revision: 1 }]);
   expect((await phone.as('GET', '/api/layouts')).body).toMatchObject({ revision: 1, layouts, sectionSeeds: { 'type:lights': '#a6422a' } });
   const late = await phone.as('PUT', '/api/layouts', { base: 0, layouts: {}, sectionSeeds: {} });
@@ -236,7 +265,7 @@ test('a device that is taken away hears it and has no access any more', async ()
   const { cookie, as } = await s.paired();
   const stream = await s.listen(cookie);
   s.pairing.remove(s.pairing.list()[0]!.id);
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['unpaired', {}]);
   expect(stream.ended()).toBe(true);
   expect((await as('GET', '/api/snapshot')).status).toBe(401);
@@ -248,7 +277,7 @@ test('a device hears at once that it may do something else, and only that device
   const b = await s.paired('edit', 'B');
   const [one, two] = [await s.listen(a.cookie), await s.listen(b.cookie)];
   s.pairing.setRole(s.pairing.list().find((d) => d.name === 'A')!.id, 'use');
-  await settle();
+  await Promise.all([one.arrived(), two.arrived()]);
   expect([one.events.slice(1), two.events.slice(1), one.ended()]).toEqual([[['role', { role: 'use' }]], [], false]);
   expect((await a.as('PUT', '/api/layouts', { base: 0, layouts: {}, sectionSeeds: {} })).status).toBe(403);
   expect((await b.as('PUT', '/api/layouts', { base: 0, layouts: {}, sectionSeeds: {} })).status).toBe(200);
@@ -257,17 +286,9 @@ test('a device hears at once that it may do something else, and only that device
 test('a right that is taken while a layout is on its way counts for that layout too', async () => {
   const s = await setup();
   const { cookie } = await s.paired('edit');
-  const body = JSON.stringify({ base: 0, layouts: {}, sectionSeeds: { 'type:lights': '#a6422a' } });
-  const answer = new Promise<IncomingMessage>((done, fail) => {
-    const sent = httpRequest({ host: '127.0.0.1', port: s.port, method: 'PUT', path: '/api/layouts', headers: { host: s.host, origin: `http://${s.host}`, 'content-type': 'application/json', 'content-length': String(body.length), cookie } }, done);
-    sent.on('error', fail);
-    sent.write(body.slice(0, 10));
-    setTimeout(() => {
-      s.pairing.setRole(s.pairing.list()[0]!.id, 'use');
-      sent.end(body.slice(10));
-    }, 30);
-  });
-  expect((await answer).statusCode).toBe(403);
+  const rest = await s.half('PUT', '/api/layouts', { base: 0, layouts: {}, sectionSeeds: { 'type:lights': '#a6422a' } }, cookie);
+  s.pairing.setRole(s.pairing.list()[0]!.id, 'use');
+  expect(await rest()).toBe(403);
   expect(s.layouts.get()).toMatchObject({ revision: 0 });
 });
 
@@ -275,7 +296,7 @@ test('a button that the hub does not start in time is told, and does not keep th
   const s = await setup();
   s.card.values = ['Film'];
   s.card.update();
-  await settle();
+  await turn();
   const { as } = await s.paired();
   s.card.trigger.mockImplementationOnce(() => new Promise(() => {}));
   expect((await as('POST', '/api/flow', { id: 'button:film' })).status).toBe(502);
@@ -306,7 +327,7 @@ test('until the hub was read there is nothing to show', async () => {
   const log = vi.fn();
   const link = createHubLink({ createClient: async () => hub, setTimeout: (fn) => { timers.push(fn); return 0; }, clearTimeout: () => {}, now: () => 0, log });
   link.start();
-  await settle();
+  await turn();
   expect([link.snapshot(), link.route(), timers.length]).toEqual([null, null, 1]);
   await expect(link.setCapability('device-1', 'onoff', true)).rejects.toThrow();
   // it keeps trying, and tells who listens to read everything
@@ -314,14 +335,14 @@ test('until the hub was read there is nothing to show', async () => {
   link.subscribe((event) => heard.push(event));
   hub.failWith = null;
   timers[0]!();
-  await settle();
+  await turn();
   expect(heard).toEqual([{ type: 'route', route: 'local' }, { type: 'reset' }]);
   expect(link.snapshot()).not.toBeNull();
   // a refused token: the link is dropped and made again with a fresh client
   hub.emit({ type: 'authError' });
   expect([link.route(), timers.length]).toEqual([null, 2]);
   timers[1]!();
-  await settle();
+  await turn();
   expect(link.route()).toBe('local');
   link.stop();
   expect(link.route()).toBeNull();
@@ -341,7 +362,7 @@ test('a device that is taken away gets nothing any more from that moment, also o
   s.hub.emit({ type: 'capability', deviceId: 'device-1', capabilityId: 'onoff', value: true, at: null });
   s.layouts.put(0, { layouts: {}, sectionSeeds: { 'type:lights': '#a6422a' } });
   s.ping();
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['unpaired', {}]);
 });
 
@@ -353,14 +374,9 @@ test('a request that was on its way when the device was taken away does nothing 
     ['POST', '/api/flow', { id: camperSnapshot().flows.find((f) => f.startable)!.id }],
   ] as const) {
     const { cookie } = await s.paired();
-    const text = JSON.stringify(body);
-    const status = await new Promise<number>((done, fail) => {
-      const sent = httpRequest({ host: '127.0.0.1', port: s.port, method, path, headers: { host: s.host, origin: `http://${s.host}`, cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } }, (response) => { response.resume(); done(response.statusCode!); });
-      sent.on('error', fail);
-      sent.write(text.slice(0, 5));
-      setTimeout(() => { s.pairing.remove(s.pairing.list()[0]!.id); sent.end(text.slice(5)); }, 30);
-    });
-    expect([path, status]).toEqual([path, 401]);
+    const rest = await s.half(method, path, body, cookie);
+    s.pairing.remove(s.pairing.list()[0]!.id);
+    expect([path, await rest()]).toEqual([path, 401]);
   }
   expect([s.layouts.get().revision, s.hub.setCapability.mock.calls.length, s.hub.startFlow.mock.calls.length]).toEqual([0, 0, 0]);
 });
@@ -383,7 +399,7 @@ test('the rooms and flows of the hub are read again for who opens a page, and no
   // nobody looks: the hub is left alone
   s.clock.now += 3_600_000;
   s.ping();
-  await settle();
+  await turn();
   expect(s.hub.readStructure).not.toHaveBeenCalled();
   const read = (await as('GET', '/api/snapshot')).body as { snapshot: { flows: { id: string }[] } };
   expect(read.snapshot.flows.map((f) => f.id)).toContain('new');
@@ -393,18 +409,18 @@ test('the rooms and flows of the hub are read again for who opens a page, and no
 
   const stream = await s.listen(cookie);
   s.ping();
-  await settle();
+  await turn();
   expect(s.hub.readStructure).toHaveBeenCalledTimes(1);
   s.hub.structure = { zones, flows };
   s.clock.now += 61_000;
   s.ping();
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['hub', { type: 'structure', zones, flows }]);
   // the same again is no news
   s.clock.now += 61_000;
   const before = stream.events.length;
   s.ping();
-  await settle();
+  await stream.arrived();
   expect([s.hub.readStructure.mock.calls.length, stream.events.slice(before)]).toEqual([3, [['ping', {}]]]);
 });
 
@@ -446,13 +462,13 @@ test('what a flow says of the night goes to every paired device, and to those th
   const a = await s.paired('use', 'A');
   const one = await s.listen(a.cookie);
   s.night.set(true);
-  await settle();
+  await one.arrived();
   expect(one.events.slice(1)).toEqual([['night', { night: true, age: 0 }]]);
   s.nightClock.now += 5000;
   const two = await s.listen(a.cookie);
   expect((two.events[0]![1] as { night: unknown }).night).toEqual({ night: true, age: 5000 });
   s.night.set(false);
-  await settle();
+  await Promise.all([one.arrived(), two.arrived()]);
   expect([one.events.at(-1), two.events.at(-1)]).toEqual([['night', { night: false, age: 0 }], ['night', { night: false, age: 0 }]]);
   // who is not paired hears nothing
   expect((await s.call('GET', '/api/events')).status).toBe(401);
@@ -473,7 +489,7 @@ test('with a key flows start, and the pages hear at once that they can', async (
   expect((await as('GET', '/api/snapshot')).body['snapshot']).toMatchObject({ flowAccess: 'none' });
   const stream = await s.listen(cookie);
   await s.flowKey.set(FLOW_KEY);
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['hub', { type: 'scopes', scopes: [...APP_SCOPES, 'homey.flow.start', ...GIVEN], flowAccess: 'works' }]);
   expect(await scopes()).toEqual([...APP_SCOPES, 'homey.flow.start', ...GIVEN]);
   const flow = camperSnapshot().flows.find((f) => f.startable)!;
@@ -487,7 +503,7 @@ test('with a key flows start, and the pages hear at once that they can', async (
   expect([(await s.call('POST', '/api/flow', { id: flow.id })).status, s.asked.length]).toEqual([401, asked]);
 
   s.flowKey.remove();
-  await settle();
+  await stream.arrived();
   expect([stream.events.at(-1), await scopes()]).toEqual([['hub', { type: 'scopes', scopes: [...APP_SCOPES, ...GIVEN], flowAccess: 'none' }], [...APP_SCOPES, ...GIVEN]]);
 });
 
@@ -499,7 +515,7 @@ test('a key the hub no longer takes: the flow does not start, and the pages hear
   s.hubSays.status = 401;
   const flow = camperSnapshot().flows.find((f) => f.startable)!;
   const answer = await as('POST', '/api/flow', { id: flow.id });
-  await settle();
+  await stream.arrived();
   expect([answer.status, answer.body, stream.events.at(-1)]).toEqual([502, { error: 'hub-refused' }, ['hub', { type: 'scopes', scopes: [...APP_SCOPES, ...GIVEN], flowAccess: 'refused' }]]);
   expect(((await as('GET', '/api/snapshot')).body['snapshot'] as { flowAccess: string }).flowAccess).toBe('refused');
   // the log of the app says why, without the key
@@ -523,7 +539,7 @@ test('the page of the app hears the rights of the widgets the app gives itself, 
   expect([missingWidgetRights(scopes), missingFeatures(scopes)]).toEqual([[], missingFeatures(APP_SCOPES)]);
   const stream = await s.listen(cookie);
   await s.flowKey.set(FLOW_KEY);
-  await settle();
+  await stream.arrived();
   const heard = (stream.events.at(-1)![1] as { scopes: string[] }).scopes;
   expect([missingWidgetRights(heard), missingFeatures(heard)]).toEqual([[], missingFeatures([...APP_SCOPES, 'homey.flow.start'])]);
   // a right the app has already is not said twice
@@ -537,7 +553,7 @@ test('the key itself is in nothing that a browser gets', async () => {
   const { cookie, as } = await s.paired('edit');
   const stream = await s.listen(cookie);
   await s.flowKey.set(FLOW_KEY);
-  await settle();
+  await stream.arrived();
   const all = [stream.events, ...(await Promise.all(['/api/session', '/api/snapshot', '/api/layouts', '/api/flow-key'].map((path) => as('GET', path))))];
   expect(JSON.stringify(all)).not.toContain(FLOW_KEY.slice(0, 20));
 });
@@ -548,7 +564,7 @@ test('what a key says before the hub was read waits for that', async () => {
   const stream = await s.listen(cookie);
   vi.spyOn(s.link, 'snapshot').mockReturnValue(null);
   await s.flowKey.set(FLOW_KEY);
-  await settle();
+  await stream.arrived();
   expect(stream.events.map(([type]) => type)).toEqual(['hello']);
 });
 
@@ -575,17 +591,17 @@ test('a button that comes or goes is told at once, with everything else as it is
   const stream = await s.listen(a.cookie);
   s.card.values = ['Film'];
   s.card.update();
-  await settle();
+  await stream.arrived();
   const last = () => stream.events.at(-1) as [string, { type: string; zones: unknown; flows: { id: string }[] }];
   expect(last()).toMatchObject(['hub', { type: 'structure', zones: camperSnapshot().zones }]);
   expect(last()[1].flows.map((f) => f.id)).toEqual(['button:film', ...camperSnapshot().flows.map((f) => f.id)]);
   // and the flows of the hub come with the buttons in front
   s.hub.emit({ type: 'structure', zones: {}, flows: [{ id: 'f9', name: 'Nieuw', kind: 'flow', startable: false, buttons: ['Nacht'], off: true }] });
-  await settle();
+  await stream.arrived();
   expect(last()[1].flows).toEqual([{ id: 'button:film', name: 'Film', kind: 'flow', startable: true }, { id: 'button:nacht', name: 'Nacht', kind: 'flow', startable: false }, { id: 'f9', name: 'Nieuw', kind: 'flow', startable: false }]);
   s.card.values = [];
   s.card.update();
-  await settle();
+  await stream.arrived();
   expect(last()[1].flows.map((f) => f.id)).toEqual(['button:nacht', 'f9']);
 });
 
@@ -612,7 +628,7 @@ test('the looks of the house: every paired device reads them, a device that may 
   expect((await phone.as('GET', '/api/looks')).body).toEqual({ revision: 0, house: { theme: 'rustig', seed: null, mode: 'auto' }, themes: [], boards: {}, rescue: 0 });
   const done = await laptop.as('POST', '/api/looks', { ops: [{ save: avond }, { house: { theme: A, seed: null, mode: 'dark' } }] });
   expect([done.status, done.body]).toMatchObject([200, { revision: 1, house: { theme: A, mode: 'dark' }, themes: [avond] }]);
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['looks', { revision: 1, reset: false }]);
 });
 
@@ -663,7 +679,7 @@ test('the rescue is heard by every device, and a device that opens its stream la
   const { cookie } = await s.paired('use');
   const stream = await s.listen(cookie);
   s.looks.reset();
-  await settle();
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['looks', { revision: 1, reset: true }]);
   const later = await s.listen(cookie);
   expect(later.events[0]![1]).toMatchObject({ looks: 1, rescue: 1 });
@@ -708,12 +724,66 @@ test('the own widgets of the house: every paired device reads them, a device tha
   expect(stream.events[0]![1]).toMatchObject({ widgets: 0 });
   expect((await phone.as('GET', '/api/widgets')).body).toEqual({ revision: 0, widgets: [] });
   const done = await laptop.as('POST', '/api/widgets', { ops: [{ add: gauge }] });
-  expect([done.status, done.body]).toEqual([200, { revision: 1, widgets: [gauge] }]);
-  await settle();
+  expect([done.status, done.body]).toEqual([200, { revision: 1, widgets: [gauge], from: { gauge: 'other' } }]);
+  await stream.arrived();
   expect(stream.events.at(-1)).toEqual(['widgets', { revision: 1 }]);
   expect((await phone.as('POST', '/api/widgets', { ops: [{ remove: 'gauge' }] })).body).toEqual({ error: 'use-only' });
   expect((await laptop.as('POST', '/api/widgets', { ops: [{ add: { ...gauge, id: 'Bad Id' } }] })).status).toBe(400);
   expect(s.widgets.get().revision).toBe(1);
+});
+
+test('which widget draws a kind of tile: every paired device reads it, a device that may edit chooses it, the others hear it', async () => {
+  const s = await setup();
+  const parsed = parseWidgetFile({ ...gauge, id: 'ring', version: 2, sizes: undefined, settings: undefined, permissions: [], draws: { kinds: ['climate'] } }, { draws: true });
+  if (!parsed.ok) throw new Error(parsed.reason);
+  s.widgets.apply([{ add: parsed.widget }]);
+  const laptop = await s.paired('edit', 'Laptop');
+  const phone = await s.paired('use', 'Telefoon');
+  const stream = await s.listen(phone.cookie);
+  const choose = (kind: string, widget: string | null = 'ring') => ({ ops: [{ face: { kind, widget } }] });
+  expect((await phone.as('POST', '/api/widgets', choose('climate'))).body).toEqual({ error: 'use-only' });
+  expect((await laptop.as('POST', '/api/widgets', choose('climate'))).body).toMatchObject({ revision: 2, faces: { climate: 'ring' } });
+  await stream.arrived();
+  expect(stream.events.at(-1)).toEqual(['widgets', { revision: 2 }]);
+  expect((await phone.as('GET', '/api/widgets')).body).toMatchObject({ faces: { climate: 'ring' } });
+  expect((await laptop.as('POST', '/api/widgets', choose('camera'))).status).toBe(400);
+  expect((await laptop.as('POST', '/api/widgets', choose('climate', null))).body).not.toHaveProperty('faces');
+});
+
+test('the templates of the house: every paired device reads them, a device that may edit changes them, every page hears it', async () => {
+  const templates = createSharedTemplates({ ...templateShelves(), themes: () => [] });
+  const s = await setup({ templates });
+  const TEXT = '<template name="Strak" for="any"><face size="small"><name/></face></template>';
+  const ID = 'tpl-aaaaaaaaaaaaaaaa';
+  for (const method of ['GET', 'POST']) expect((await s.call(method, '/api/templates', method === 'GET' ? undefined : { ops: [{ remove: ID }] })).status).toBe(401);
+  const laptop = await s.paired('edit', 'Laptop');
+  const tablet = await s.paired('use', 'Tablet');
+  expect((await laptop.as('GET', '/api/session')).body).toMatchObject({ can: ['widgets-2', 'templates', 'panel-full', 'faces', 'pages'] });
+  const [near, far] = [await s.listen(laptop.cookie), await s.listen(tablet.cookie)];
+  expect(far.events[0]).toEqual(['hello', expect.objectContaining({ templates: 0 })]);
+  expect((await tablet.as('GET', '/api/templates')).body).toEqual({ revision: 0, items: [], themes: {} });
+  const made = { revision: 1, items: [{ id: ID, text: TEXT, from: 'house', rev: 1 }], themes: {} };
+  const saved = await laptop.as('POST', '/api/templates', { ops: [{ save: { id: ID, text: TEXT } }] });
+  expect([saved.status, saved.body]).toEqual([200, made]);
+  // the same again is no news
+  await laptop.as('POST', '/api/templates', { ops: [{ save: { id: ID, text: TEXT } }] });
+  await Promise.all([near.arrived(), far.arrived()]);
+  for (const page of [near, far]) expect(page.events.filter(([event]) => event === 'templates')).toEqual([['templates', { revision: 1 }]]);
+  expect((await tablet.as('GET', '/api/templates')).body).toEqual(made);
+  const post = async (page: typeof laptop, ops: unknown) => { const { status, body } = await page.as('POST', '/api/templates', { ops }); return [status, body['error']]; };
+  expect(await post(tablet, [{ remove: ID }])).toEqual([403, 'use-only']);
+  expect(await post(laptop, [{ nonsense: ID }])).toEqual([400, 'bad-templates']);
+  expect(await post(laptop, [{ save: { id: ID, text: TEXT.padEnd(17 * 1024) } }])).toEqual([413, 'too-big']);
+  expect(await post(laptop, [{ save: { id: ID, text: TEXT.padEnd(641 * 1024) } }])).toEqual([413, 'too-big']);
+  expect(await post(laptop, Array.from({ length: 50 }, (_, at) => ({ save: { id: `tpl-${String(at).padStart(16, '0')}`, text: TEXT } })))).toEqual([403, 'full']);
+  expect((await tablet.as('GET', '/api/templates')).body).toEqual(made);
+});
+
+test('an app that keeps no templates does not know them, and says nothing of them', async () => {
+  const s = await setup();
+  const { as, cookie } = await s.paired();
+  expect([(await as('GET', '/api/templates')).status, (await as('POST', '/api/templates', { ops: [{ remove: 'tpl-aaaaaaaaaaaaaaaa' }] })).status]).toEqual([404, 404]);
+  expect(Object.keys((await s.listen(cookie)).events[0]![1] as object)).not.toContain('templates');
 });
 
 test('the page of the frame of a widget may only be framed by the dashboard, and is always sandboxed', async () => {
@@ -796,7 +866,7 @@ test('a page says per stream which widgets of apps listen to what, only for its 
   expect((await one.as('POST', '/api/app-live', { stream: hello.stream, wants: 'all' })).status).toBe(400);
   expect((await one.as('POST', '/api/app-live', { stream: 'nonsense', wants })).status).toBe(404);
   stream.response.destroy();
-  await settle();
+  await until('the server hears that it went', () => s.server.streams() === 0);
   expect(f.calls.at(-1)).toEqual(['drop', hello.stream]);
 });
 
@@ -809,7 +879,7 @@ async function wallTablet(s: Awaited<ReturnType<typeof setup>>, name: string) {
   const deviceId = s.pairing.list().find((one) => one.name === name)!.id;
   /** What came over the stream with `wall`, said to have come. */
   const took = async () => {
-    await settle();
+    await stream.arrived();
     const [event, data] = stream.events.at(-1)!;
     expect(event).toBe('wall');
     expect((await device.as('POST', '/api/wall', { ack: (data as { id: string }).id })).status).toBe(200);
@@ -838,7 +908,7 @@ test('a page says of its own stream whether it is a wall tablet, and says that w
   // remembered for the list in the flow cards
   expect(s.pairing.list().find((one) => one.id === halId)!.wallSeen).toEqual(expect.any(String));
   const done = s.server.wall.send(halId, { do: 'wake' });
-  await settle();
+  await stream.arrived();
   const [event, sent] = stream.events.at(-1)!;
   expect(event).toBe('wall');
   expect(sent).toEqual({ id: expect.stringMatching(/^[0-9a-f]{18}$/), do: 'wake' });
@@ -851,7 +921,7 @@ test('a page says of its own stream whether it is a wall tablet, and says that w
   expect((await hal.as('POST', '/api/wall', { ack: id })).status).toBe(404);
   // a stream that goes takes the wall tablet along
   stream.response.destroy();
-  await settle();
+  await until('the server hears that it went', () => s.server.streams() === 0);
   expect(s.server.wall.walls()).toEqual([]);
 });
 
@@ -879,7 +949,7 @@ test('a device that gets another name hears it on its streams; another device do
   const other = await s.paired('use', 'Keuken');
   const elsewhere = await s.listen(other.cookie);
   expect(s.pairing.rename(hal.deviceId, 'Hal')).toBe(true);
-  await settle();
+  await Promise.all([hal.stream.arrived(), elsewhere.arrived()]);
   expect(hal.stream.events.at(-1)).toEqual(['name', { name: 'Hal' }]);
   expect(elsewhere.events.map(([event]) => event)).toEqual(['hello']);
 });
@@ -903,6 +973,7 @@ test('to a wall tablet: only a device at home that is still paired', async () =>
   const sentBefore = hal.stream.events.length;
   await expect(s.server.wall.send(hal.deviceId, { do: 'message', text: ' \u2066\n', for: 10 })).resolves.toEqual({ ok: false, why: 'empty' });
   await expect(s.server.wall.send('all', { do: 'message', text: '', for: 'ok' })).resolves.toEqual({ ok: false, why: 'empty' });
+  await hal.stream.arrived();
   expect(hal.stream.events).toHaveLength(sentBefore);
   expect(s.pairing.remove(hal.deviceId)).toBe(true);
   await expect(s.server.wall.send(hal.deviceId, { do: 'wake' })).resolves.toEqual({ ok: false, why: 'unpaired' });
@@ -920,6 +991,7 @@ test('a dashboard only when the house has it; the rooms screen and its rooms onl
   };
   const sentBefore = hal.stream.events.length;
   for (const board of ['nonsense', 'room:nowhere', 'kitchen', '']) await expect(show(board)).resolves.toEqual({ ok: false, why: 'unknown-board' });
+  await hal.stream.arrived();
   expect(hal.stream.events).toHaveLength(sentBefore);
   // nobody arranged anything yet: the Overzicht, the rooms and a room are there
   for (const board of [OVERVIEW_ID, ROOMS_ID, roomBoardId(room)]) await shown(board);
@@ -937,7 +1009,7 @@ test('news of apps goes only to the streams it is for, as it came', async () => 
   const idA = (a.events[0]![1] as { stream: string }).stream;
   f.tell([idA], 'app-event', JSON.stringify({ app: 'com.example', event: 'state', data: { on: true } }), 'com.example');
   f.tell([idA, 'gone'], 'app-gap', JSON.stringify({ app: 'com.example' }), 'com.example');
-  await settle();
+  await Promise.all([a.arrived(), b.arrived()]);
   expect(a.events.slice(1)).toEqual([['app-event', { app: 'com.example', event: 'state', data: { on: true } }], ['app-gap', { app: 'com.example' }]]);
   expect(b.events.slice(1)).toEqual([]);
 });
@@ -1138,7 +1210,7 @@ test('a read of the variables that began before a change is not kept after it: t
   let come: () => void = () => {};
   s.hub.readVariables.mockImplementationOnce(async () => { await new Promise<void>((done) => { come = done; }); return old; });
   const slow = two.as('GET', '/api/logic');
-  await new Promise((done) => { setTimeout(done, 10); });
+  await until('the hub is asked', () => s.hub.readVariables.mock.calls.length > 0);
   expect((await one.as('POST', '/api/logic', { id: 'var-holiday', value: true })).status).toBe(200);
   come();
   await slow;

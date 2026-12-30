@@ -9,7 +9,7 @@ import { cap, device } from '../helpers/build';
 const co2Limits: Limits = { measure_co2: { warn: { above: 1000 }, alarm: { above: 2000 } } };
 const air = (value: number, extra = {}) => device({ id: 'air', name: 'Lucht', caps: [cap('measure_co2', { title: 'CO₂', units: 'ppm', value })], ...extra });
 const sensor: DeviceTileSpec = { kind: 'sensor', id: 't-1', deviceId: 'air', size: 'single', capabilityId: 'measure_co2', showCapabilityTitle: false, limits: co2Limits };
-const smart = (level: TileSmart['level'], levels: TileSmart['levels']): TileSmart => ({ hidden: false, level, levels });
+const smart = (level: TileSmart['level'], levels: TileSmart['levels']): TileSmart => ({ hidden: false, elsewhere: false, level, levels });
 const view = (spec: DeviceTileSpec, dev: ReturnType<typeof device>, s: TileSmart | undefined) => limitView(tileView(spec, dev, t), spec, dev, s, t);
 
 test('a sensor past its attention limit is amber and says why, with the reason also for a screen reader', () => {

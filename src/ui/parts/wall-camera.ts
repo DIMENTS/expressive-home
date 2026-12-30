@@ -4,8 +4,8 @@ import type { Device } from '../../homey/types';
 import type { Translate } from '../../i18n';
 import { CAMERA_LONGER_S, cameraLeft, type ShownCamera } from '../../wall/camera';
 import type { UiContext } from '../app/context';
-import '../panels/camera-view';
-import { sharedStyles } from './shared-styles';
+import './camera-view';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './button';
 import './icon';
 
@@ -60,7 +60,7 @@ export class MhWallCamera extends LitElement {
       box-sizing: border-box; display: grid; gap: var(--space-12); padding: var(--space-16) var(--space-20) var(--space-20);
       width: min(var(--wall-camera-width), calc(100vw - var(--space-32))); max-height: calc(100dvh - var(--space-32)); overflow: auto;
       border-radius: var(--wall-message-radius); background: var(--wall-message-bg); color: var(--wall-message-fg); box-shadow: var(--shadow-overlay);
-      pointer-events: auto; cursor: default; --camera-view-max-height: var(--wall-camera-picture-max-height);
+      pointer-events: auto; cursor: default; --camera-view-max-height: var(--wall-camera-picture-max-height); ${keptLetters}
     }
     :host([look='over']) .card {
       position: fixed; z-index: var(--layer-wall-camera); top: 50%; left: 50%; transform: translate(-50%, -50%); animation: come var(--motion-spatial);

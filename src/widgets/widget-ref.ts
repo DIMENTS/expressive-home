@@ -1,7 +1,8 @@
 import type { TileSize, WidgetSettingValue, WidgetTileSpec } from '../dashboard/types';
+import { valueTextOf } from '../value-text/types';
 
 /** What a widget tile can name: one of the app, an own one by its id, or a widget of an app on the hub. */
-const REF = /^(?:clock|note|board|gauge|countdown|group|weather|energy|calendar|mood|logic|care|people|timeline|chart|own:[a-z0-9][a-z0-9-]{0,39}|app:[a-z0-9][a-z0-9._-]{0,79}\/[a-z0-9][a-z0-9._-]{0,79})$/;
+const REF = /^(?:clock|note|board|gauge|countdown|group|weather|energy|calendar|mood|logic|care|people|timeline|chart|list|own:[a-z0-9][a-z0-9-]{0,39}|app:[a-z0-9][a-z0-9._-]{0,79}\/[a-z0-9][a-z0-9._-]{0,79})$/;
 const SETTING_KEY = /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/;
 
 export const WIDGET_LIMITS = { settings: 12, text: 500 } as const;
@@ -33,7 +34,9 @@ export function normalizeWidgetSettings(raw: unknown): Record<string, WidgetSett
   return settings;
 }
 
-/** A stored widget tile, or null when it names nothing a widget can be. */
+/** A stored widget tile, or null when it names nothing a widget can be. Only a note has a text with values. */
 export function widgetSpecOf(raw: Record<string, unknown>, id: string, size: TileSize): WidgetTileSpec | null {
-  return isWidgetRef(raw['widget']) ? { kind: 'widget', id, size, widget: raw['widget'], settings: normalizeWidgetSettings(raw['settings']) } : null;
+  if (!isWidgetRef(raw['widget'])) return null;
+  const values = raw['widget'] === 'note' ? valueTextOf(raw['values'], 'note') : undefined;
+  return { kind: 'widget', id, size, widget: raw['widget'], settings: normalizeWidgetSettings(raw['settings']), ...(values ? { values } : {}) };
 }

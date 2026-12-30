@@ -1,13 +1,22 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { boardFromDashboard } from '../../../src/layout/board';
 import { createTranslate } from '../../../src/i18n';
-import type { TileLayout } from '../../../src/layout/types';
+import type { MhButton } from '../../../src/ui/parts/button';
+import type { WidgetTileSpec } from '../../../src/dashboard/types';
+import type { SectionLayout, TileLayout } from '../../../src/layout/types';
+import { PLAN_LIMITS } from '../../../src/plan/types';
 import '../../../src/ui/panels/add-panel';
 import type { MhAddPanel } from '../../../src/ui/panels/add-panel';
+import { BUILT_IN_WIDGETS } from '../../../src/widgets/catalog';
+import { STORE_ID } from '../../../src/widgets/stores';
+import { parseWidgetFile, type WidgetFile } from '../../../src/widgets/widget-file';
 import { deep, deepAll, deepText } from '../../helpers/deep';
 import { camper } from '../../helpers/camper';
+import { fakeInfos } from '../../helpers/fake-stores';
+import { board, hubLayout, overview, ownSection } from '../../helpers/layout';
 import { mount, record, settle } from '../../helpers/mount';
+import { aFloor } from '../../helpers/plans';
 
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -163,6 +172,91 @@ test('widgets have their own list; the plus adds one with its defaults, nothing 
   expect(p.adds).toEqual([{ name: 'Klok', tiles: [{ id: 't-1', spec: { kind: 'widget', id: 't-1', size: 'wide', widget: 'clock', settings: {} }, size: 'wide', label: null, icon: null, source: 'device' }] }]);
 });
 
+describe('a list', () => {
+  const listed = async (offered: 'yes' | 'no' | 'wait' | null, single = false) => {
+    const now = { offered };
+    const infos = fakeInfos([]);
+    const stores = { ...infos.client, offered: () => now.offered };
+    const fake = camper();
+    (fake.ctx as { widgets?: unknown }).widgets = { boards: () => [], openBoard: () => {}, ...(offered === null ? {} : { stores }) };
+    const p = await panel({ ctx: fake.ctx, single });
+    deep(p.element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
+    await wait(p.element);
+    return { ...p, now, infos, row: () => deepAll(p.element, '[data-widget="list"]')[0] };
+  };
+
+  test('is there with the others, in a section and for a panel, and every one gets a store of its own', async () => {
+    for (const single of [false, true]) {
+      const p = await listed('yes', single);
+      expect(deepAll(p.element, '[data-widget]').map((row) => row.getAttribute('data-widget'))).toEqual(BUILT_IN_WIDGETS.map(({ id }) => id));
+      p.plus(p.row()!).click();
+      p.plus(p.row()!).click();
+      const settings = p.adds.map(({ tiles }) => (tiles[0]!.spec as WidgetTileSpec).settings);
+      expect(settings).toEqual([{ store: expect.stringMatching(STORE_ID) }, { store: expect.stringMatching(STORE_ID) }]);
+      expect(settings[0]).not.toEqual(settings[1]);
+      expect(p.adds[0]).toMatchObject({ name: 'Lijstje', tiles: [{ size: 'wide', spec: { widget: 'list' } }] });
+      document.body.replaceChildren();
+    }
+  });
+
+  test('is not there when the app on the hub is of before, or where nothing can be kept', async () => {
+    for (const offered of ['no', null] as const) {
+      const p = await listed(offered);
+      expect([p.row(), deepText(p.element).includes('Lijstje')]).toEqual([undefined, false]);
+      document.body.replaceChildren();
+    }
+  });
+
+  test('where nothing can be kept an own widget that keeps something does not come in either; until that is known it waits', async () => {
+    for (const [offered, noStores] of [['no', true], [null, true], ['yes', false], ['wait', false]] as const) {
+      const p = await listed(offered);
+      expect([offered, (deep(p.element, 'mh-own-widgets') as HTMLElement & { noStores: boolean }).noStores]).toEqual([offered, noStores]);
+      document.body.replaceChildren();
+    }
+  });
+
+  test('waits until the hub said what it can do', async () => {
+    const p = await listed('wait');
+    expect([p.row()!.querySelector('.needs')!.textContent!.trim(), p.row()!.querySelector('mh-button')]).toEqual(['Even geduld…', null]);
+    p.now.offered = 'yes';
+    p.infos.say([]);
+    await wait(p.element);
+    expect([p.row()!.querySelector('.needs'), p.row()!.querySelectorAll('mh-button').length]).toEqual([null, 1]);
+    // closed, it follows nothing
+    p.element.open = false;
+    await wait(p.element);
+    expect(p.infos.listeners.size).toBe(0);
+  });
+});
+
+test('the plus of an own widget places it in the first size its file has', async () => {
+  const file = { format: 'expressive-home-widget', id: 'card', name: 'Card', html: '', css: '', js: '' };
+  const placed = async (raw: Record<string, unknown>): Promise<TileLayout[]> => {
+    const parsed = parseWidgetFile({ ...file, ...raw });
+    if (!parsed.ok) throw new Error(parsed.reason);
+    const fake = camper();
+    (fake.ctx as { widgets?: unknown }).widgets = { boards: () => [], openBoard: () => {}, own: () => [parsed.widget] };
+    const element = await mount<MhAddPanel>('mh-add-panel', { open: true, ctx: fake.ctx, sectionName: 'Klimaat', boardName: 'Overzicht', board: boardFromDashboard(fake.dashboard, 'overview'), newId: () => 't-1' });
+    deep(element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
+    await wait(element);
+    const adds = record<{ tiles: TileLayout[]; name: string }>(element, 'add-tiles');
+    deep(element, '[data-own="card"] mh-button.add').click();
+    expect(adds.map(({ name }) => name)).toEqual(['Card']);
+    document.body.replaceChildren();
+    return adds[0]!.tiles;
+  };
+  const tile = (size: 'single' | 'wide', more: Partial<TileLayout> = {}): TileLayout =>
+    ({ id: 't-1', spec: { kind: 'widget', id: 't-1', size, widget: 'own:card', settings: {} }, size, ...more, label: null, icon: null, source: 'device' });
+  expect(await placed({ version: 1, sizes: ['wide', 'single'] })).toEqual([tile('wide')]);
+  expect(await placed({ version: 1 })).toEqual([tile('single')]);
+  expect(await placed({ version: 2, permissions: [], sizes: { cols: [3, 4], rows: [2, 3] } })).toEqual([tile('wide', { cols: 3, rows: 2 })]);
+  // what keeps something gets a store of its own at once, a new one for each tile
+  const keeps = { version: 2, permissions: ['storage'], settings: [{ id: 'store', type: 'store', title: 'Kept in' }] };
+  const stores = [await placed(keeps), await placed(keeps)].map(([one]) => (one!.spec as WidgetTileSpec).settings);
+  expect(stores).toEqual([{ store: expect.stringMatching(STORE_ID) }, { store: expect.stringMatching(STORE_ID) }]);
+  expect(stores[0]).not.toEqual(stores[1]);
+});
+
 test('a widget that needs a right this key lacks is offered all the same, with a grey line that says which', async () => {
   const fake = camper({ missingWidgets: ['readMoods', 'setMood', 'readNotifications'] });
   const element = await mount<MhAddPanel>('mh-add-panel', { open: true, ctx: fake.ctx, sectionName: 'Klimaat', boardName: 'Overzicht', board: boardFromDashboard(fake.dashboard, 'overview'), newId: () => 't-1' });
@@ -233,3 +327,101 @@ test('in single mode adding a value, flow or widget emits one tile and closes', 
   expect(closes).toHaveLength(3);
 });
 
+test('for a panel an own widget that cannot fill one has no plus and says so; one that can is placed in its first size', async () => {
+  const read = (raw: Record<string, unknown>): WidgetFile => {
+    const parsed = parseWidgetFile({ format: 'expressive-home-widget', html: '', css: '', js: '', permissions: [], ...raw });
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return parsed.widget;
+  };
+  const files = [
+    read({ version: 2, id: 'tile', name: 'Tile', sizes: { cols: [1, 2] } }),
+    read({ version: 2, id: 'panel', name: 'Panel', sizes: { cols: [3, 4], rows: [2, 3], panel: true } }),
+    read({ version: 1, id: 'old', name: 'Old', sizes: ['wide'] }),
+  ];
+  const shown = async (single: boolean) => {
+    const fake = camper();
+    fake.ctx.widgets = { boards: () => [], openBoard: () => {}, own: () => files };
+    const element = await mount<MhAddPanel>('mh-add-panel', { open: true, ctx: fake.ctx, single, sectionName: 'Paneel', boardName: 'Overzicht', board: boardFromDashboard(fake.dashboard, 'overview'), newId: () => 't-1' });
+    deep(element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value: 'widgets' }, bubbles: true, composed: true }));
+    await wait(element);
+    const plus = (id: string) => deepAll(element, `[data-own="${id}"] mh-button.add`);
+    return { element, plus, needs: (id: string) => deepAll(element, `[data-own="${id}"] .needs`).map((line) => line.textContent!.trim()) };
+  };
+
+  const panel = await shown(true);
+  expect(files.map(({ id }) => [id, panel.plus(id).length, panel.needs(id)])).toEqual([['tile', 0, ['Niet als paneel']], ['panel', 1, []], ['old', 1, []]]);
+  // the rest of its row stays: it can still be shared
+  expect(deepAll(panel.element, '[data-own="tile"] mh-button').map((button) => (button as MhButton).label)).toEqual(['Tile delen of weghalen', 'Tile openen in de werkbank']);
+  const adds = record<{ tiles: TileLayout[]; name: string }>(panel.element, 'add-tiles');
+  panel.plus('panel')[0]!.click();
+  expect(adds).toEqual([{ name: 'Panel', tiles: [
+    { id: 't-1', spec: { kind: 'widget', id: 't-1', size: 'wide', widget: 'own:panel', settings: {} }, size: 'wide', cols: 3, rows: 2, label: null, icon: null, source: 'device' },
+  ] }]);
+  document.body.replaceChildren();
+
+  // in a section every one of them has its plus
+  const section = await shown(false);
+  expect(files.map(({ id }) => [id, section.plus(id).length, section.needs(id)])).toEqual([['tile', 1, []], ['panel', 1, []], ['old', 1, []]]);
+});
+
+describe('a floor plan', () => {
+  const PLAN = { floors: [aFloor('f-in')] };
+  const van = ownSection('own:van', [], { name: 'Camper', plan: PLAN });
+  const layout = (...sections: SectionLayout[]) => hubLayout([overview(null), board('d-2', sections)]);
+  const rows = (element: MhAddPanel) => [...element.shadowRoot!.querySelectorAll<HTMLElement>('[data-plan]')];
+  const names = (element: MhAddPanel) => rows(element).map((row) => row.querySelector('.text')!.firstChild!.nextSibling!.textContent);
+  const reports = (element: MhAddPanel) => { const closed = record(element, 'close'); return { added: record<{ from: SectionLayout | null }>(element, 'add-plan'), closed }; };
+
+  test('is not in the window before the app can make one', async () => {
+    const { element } = await panel({ layout: layout(van), single: true });
+    const { element: alike } = await panel({ single: true });
+    expect(rows(element)).toEqual([]);
+    expect(deepText(element)).toBe(deepText(alike));
+    // nor without the layout to tell whether there is room
+    expect(rows((await panel({ canPlan: true })).element)).toEqual([]);
+  });
+
+  test('is one row above everything else, that asks for a new one and closes the window', async () => {
+    const { element } = await panel({ canPlan: true, layout: layout(van) });
+    expect(names(element)).toEqual(['Plattegrond']);
+    const [row] = rows(element);
+    expect(row!.compareDocumentPosition(deep(element, 'mh-choice-group')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const { added, closed } = reports(element);
+    expect(row!.querySelector('mh-button')!.getAttribute('label')).toBe('Plattegrond toevoegen');
+    row!.querySelector<HTMLElement>('mh-button')!.click();
+    expect([added, closed]).toEqual([[{ from: null }], [null]]);
+  });
+
+  test('for a panel is also one of those in the house', async () => {
+    const { element } = await panel({ canPlan: true, layout: layout(van), single: true });
+    expect(names(element)).toEqual(['Plattegrond Camper', 'Plattegrond']);
+    const { added } = reports(element);
+    rows(element)[0]!.querySelector<HTMLElement>('mh-button')!.click();
+    expect(added).toEqual([{ from: van }]);
+    expect(names((await panel({ canPlan: true, layout: layout(), single: true })).element)).toEqual(['Plattegrond']);
+  });
+
+  test('says why there cannot be one more, and has nothing to press then', async () => {
+    const { element } = await panel({ canPlan: true, layout: layout(...Array.from({ length: PLAN_LIMITS.plans }, (_, i) => ({ ...van, id: `own:${i}` }))) });
+    expect(rows(element)[0]!.querySelector('mh-button')).toBeNull();
+    expect(rows(element)[0]!.querySelector('.needs')!.textContent).toBe('Er kunnen hooguit 8 plattegronden in huis zijn.');
+    element.layout = layout();
+    await settle(element);
+    expect(rows(element)[0]!.querySelector('.needs')).toBeNull();
+  });
+
+  test('stands beside every list, and not where own widgets are read, shared or taken in', async () => {
+    const { element } = await panel({ canPlan: true, layout: layout() });
+    for (const value of ['flows', 'widgets']) {
+      deep(element, 'mh-choice-group').dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
+      await settle(element);
+      expect(rows(element)).toHaveLength(1);
+    }
+    element.at = { kind: 'import' };
+    await settle(element);
+    expect(rows(element)).toEqual([]);
+    Object.assign(element, { at: null, own: { kind: 'list' }, workbench: 'read' });
+    await settle(element);
+    expect(rows(element)).toEqual([]);
+  });
+});

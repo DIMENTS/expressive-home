@@ -3,7 +3,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { t as dutch, type Translate } from '../../i18n';
 import type { IconName } from '../icons/icons';
 import type { MenuGroup } from '../parts/menu';
-import { sharedStyles } from '../parts/shared-styles';
+import { keptLetters, sharedStyles } from '../parts/shared-styles';
 import { pixels } from '../pixels';
 import { ROOMS_ID } from '../../layout/types';
 import type { RailBoard, RailTarget } from './rail';
@@ -19,7 +19,8 @@ let roomFor: MhNavBar | null = null;
  * "Tegels breder of smaller" where it can be (`start-sizing`), the theme and the settings. More dashboards than fit
  * scroll beside "Meer"; the open one is brought into view. Reports `navigate` as the rail does. While it is there the
  * page keeps room at its foot for it, so that what gets the focus is scrolled clear of it: only
- * `scroll-padding-bottom`, so the room at the top of the page stays as it is.
+ * `scroll-padding-bottom`, so the room at the top of the page stays as it is. What lies above the bar gets room there
+ * too (`above`), and makes way while the menu is open (the attribute `menu-open`).
  */
 export class MhNavBar extends LitElement {
   static override properties = {
@@ -27,11 +28,12 @@ export class MhNavBar extends LitElement {
     boards: { attribute: false },
     activeBoard: { type: String },
     panel: { type: String },
-    open: { state: true },
+    open: { type: Boolean, reflect: true, attribute: 'menu-open' },
     tight: { state: true },
     ownCss: { type: Boolean, attribute: 'own-css', reflect: true },
     canSize: { type: Boolean },
     kiosk: { type: Boolean },
+    above: { type: Number },
   };
   /** The texts, in the language of the app; Dutch until the app sets it. */
   declare t: Translate;
@@ -42,12 +44,14 @@ export class MhNavBar extends LitElement {
   declare open: boolean;
   /** Not everything fits: the rooms stand in the menu. */
   declare tight: boolean;
-  /** Own CSS is on: the button with Thema and Instellingen keeps a ground and colour of its own. */
+  /** Own CSS changes something where the bar is: the button with Thema and Instellingen keeps a ground and colour of its own. */
   declare ownCss: boolean;
   /** "Tegels breder of smaller" is first in the menu: this phone may arrange, and a dashboard of its own is open. */
   declare canSize: boolean;
   /** Kiosk mode: no theme and no settings; the lock out of it at the end of the bar, as a hold does not fit in a menu. */
   declare kiosk: boolean;
+  /** How high what lies above the bar is, in pixels. */
+  declare above: number;
   private resized: ResizeObserver | null = null;
   /** Follows the height of the bar, with the edge of the phone and own CSS. */
   private measured: ResizeObserver | null = null;
@@ -60,6 +64,7 @@ export class MhNavBar extends LitElement {
     this.panel = 'none';
     this.canSize = false;
     this.kiosk = false;
+    this.above = 0;
     this.open = false;
     this.tight = false;
     this.ownCss = false;
@@ -79,7 +84,8 @@ export class MhNavBar extends LitElement {
       font-size: var(--type-label-s-size); line-height: var(--type-label-s-line); font-weight: var(--weight-strong); color: var(--rail-item-fg);
       -webkit-tap-highlight-color: transparent; --icon-size: var(--icon-l);
     }
-    :host([own-css]) button.kept { background: var(--sheet-bg); color: var(--sheet-fg); }
+    button.kept { ${keptLetters} }
+    :host([own-css]) button.kept { align-self: center; height: calc(var(--nav-bar-height) - var(--space-8)); background: var(--sheet-bg); color: var(--sheet-fg); border-radius: var(--shape-lg); }
     button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: calc(-1 * var(--focus-width)); border-radius: var(--shape-lg); }
     .indicator {
       width: var(--rail-indicator-width); height: var(--rail-indicator-height); border-radius: var(--rail-indicator-radius);
@@ -88,6 +94,7 @@ export class MhNavBar extends LitElement {
     button:hover .indicator { background: color-mix(in srgb, currentColor var(--state-hover), transparent); }
     button.active { color: var(--rail-item-active-fg); }
     button.active .indicator { background: var(--rail-indicator-bg); color: var(--rail-indicator-fg); }
+    button.unlisted > * { opacity: var(--state-stale); }
     .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .more { position: relative; flex: none; display: flex; }
     .anchor { position: absolute; right: 0; bottom: 100%; z-index: var(--layer-menu); margin: 0 var(--space-4) var(--space-4) 0; color: var(--section-menu-fg); }
@@ -122,19 +129,20 @@ export class MhNavBar extends LitElement {
     const nav = this.shadowRoot?.querySelector('nav');
     if (!nav || !this.isConnected) return;
     roomFor = this;
-    const place = () => {
-      if (roomFor !== this) return;
-      const { height } = nav.getBoundingClientRect();
-      const { style } = this.ownerDocument.documentElement;
-      // not drawn: no room
-      if (height > 0) style.setProperty('scroll-padding-bottom', `calc(${pixels(height)} + var(--space-24))`);
-      else style.removeProperty('scroll-padding-bottom');
-    };
-    place();
+    this.placeRoom();
     this.measured?.disconnect();
     if (typeof ResizeObserver === 'undefined') return;
-    this.measured = new ResizeObserver(place);
+    this.measured = new ResizeObserver(() => this.placeRoom());
     this.measured.observe(nav, { box: 'border-box' });
+  }
+
+  private placeRoom(): void {
+    if (roomFor !== this) return;
+    const height = this.shadowRoot?.querySelector('nav')?.getBoundingClientRect().height ?? 0;
+    const { style } = this.ownerDocument.documentElement;
+    // not drawn: no room
+    if (height > 0) style.setProperty('scroll-padding-bottom', `calc(${pixels(height + this.above)} + var(--space-24))`);
+    else style.removeProperty('scroll-padding-bottom');
   }
 
   protected override willUpdate(changed: PropertyValues<this>): void {
@@ -149,6 +157,7 @@ export class MhNavBar extends LitElement {
 
   protected override updated(changed: PropertyValues<this>): void {
     this.measure();
+    if (changed.has('above')) this.placeRoom();
     if (!changed.has('activeBoard') && !changed.has('boards')) return;
     const active = this.shadowRoot?.querySelector<HTMLElement>('.boards .open');
     if (changed.has('activeBoard')) active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -165,7 +174,9 @@ export class MhNavBar extends LitElement {
   private board(board: RailBoard) {
     const open = board.id === this.activeBoard;
     const active = open && this.panel === 'none';
-    return html`<button part=${active ? 'nav-item active' : 'nav-item'} class="${open ? 'open' : ''} ${active ? 'active' : ''}" aria-current=${active ? 'page' : 'false'} title=${board.name}
+    const outside = board.hidden ? this.t('nav.notInBar', { name: board.name }) : null;
+    return html`<button part=${active ? 'nav-item active' : 'nav-item'} class="${open ? 'open' : ''} ${active ? 'active' : ''} ${board.hidden ? 'unlisted' : ''}" aria-current=${active ? 'page' : 'false'} title=${outside ?? board.name}
+      aria-label=${outside ?? nothing}
       @click=${() => this.emit(`board:${board.id}`)}>${this.face(board.icon, board.name, active)}</button>`;
   }
 
@@ -190,7 +201,11 @@ export class MhNavBar extends LitElement {
     event.stopPropagation();
     this.open = false;
     if (event.detail.id === 'rooms') this.emit(`board:${ROOMS_ID}`);
-    if (event.detail.id === 'theme' || event.detail.id === 'settings') this.emit(event.detail.id);
+    if (event.detail.id === 'theme' || event.detail.id === 'settings') {
+      // the window gives the focus back to what has it now, and what was chosen is going away
+      this.trigger?.focus({ preventScroll: true });
+      this.emit(event.detail.id);
+    }
     if (event.detail.id === 'sizing') this.dispatchEvent(new CustomEvent('start-sizing', { bubbles: true, composed: true }));
   }
 

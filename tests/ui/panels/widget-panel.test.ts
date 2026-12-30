@@ -285,3 +285,52 @@ test('in panel mode the widget panel uses Panel as subheading and hides width an
   expect(panel.shadowRoot!.querySelectorAll('mh-choice-group')).toHaveLength(0);
 });
 
+
+const one = (type: string, value: string | number | boolean | null | undefined, more: Record<string, unknown> = {}) => mount<HTMLElement>('mh-widget-panel', {
+  open: true, t, tile: tile('own:example', value === undefined ? {} : { x: value }), sectionName: 'Woonkamer', widgetTitle: 'Voorbeeld', settings: [{ id: 'x', type, title: 'Een instelling', ...more }],
+  picks: {
+    boards: [{ id: 'd-1', name: 'Slaapkamer', icon: 'bed' }], devices: [{ id: 'a', title: 'Lamp' }, { id: 'b', title: 'Stekker' }], switchable: [{ id: 'b', title: 'Stekker' }],
+    capabilities: () => [], flows: [{ id: 'f', title: 'Film' }], history: [{ id: 'a/dim', title: 'Lamp · Dimmen' }],
+  },
+});
+/** What stands in the window for the one setting, before the part with conditions: the names of its elements, and its words. */
+const drawn = (panel: HTMLElement): { elements: string; words: string[] } => {
+  const parts = [...panel.shadowRoot!.querySelector('.fields')!.children];
+  const own = parts.slice(0, parts.findIndex((part) => part.localName === 'mh-show-rules')).flatMap((part) => [part, ...part.querySelectorAll('*')]);
+  return {
+    elements: own.map((element) => element.localName).filter((name) => name !== 'span').join(' '),
+    words: own.filter((element) => element.children.length === 0).map((element) => element.textContent!.trim()).filter((text) => text !== ''),
+  };
+};
+
+test.each(['someDevices', 'zone', 'class', 'asset', 'store'])('a setting of the kind %s says that nothing is chosen yet, whatever is in it, and reports nothing', async (type) => {
+  for (const value of [undefined, 'a,b']) {
+    const panel = await one(type, value);
+    const seen = record(panel, 'set-tile');
+    expect(drawn(panel)).toEqual({ elements: 'section h3 p', words: ['Een instelling', 'Nog niets gekozen'] });
+    inside(panel, 'section h3').click();
+    inside(panel, 'section p').click();
+    expect(seen).toEqual([]);
+    document.body.replaceChildren();
+  }
+});
+
+test.each([
+  ['text', 'Hallo', {}, 'mh-text-field', []],
+  ['textarea', 'Hallo', {}, 'mh-text-field', []],
+  ['number', 5, {}, 'mh-text-field', []],
+  ['checkbox', true, {}, 'div mh-switch', ['Een instelling']],
+  ['dropdown', 'a', { values: [{ id: 'a', title: 'A' }] }, 'section h3 div mh-radio-list', ['Een instelling']],
+  ['device', 'a', {}, 'section h3 div mh-radio-list', ['Een instelling']],
+  ['capability', 'dim', { device: 'y' }, 'section h3 p', ['Een instelling', 'Nog niets gekozen']],
+  ['flow', 'f', {}, 'section h3 div mh-radio-list', ['Een instelling']],
+  ['board', 'd-1', {}, 'section h3 div mh-radio-list', ['Een instelling']],
+  ['devices', 'b', {}, 'section h3 div div button mh-icon', ['Een instelling', 'Stekker']],
+  ['anyDevices', 'b', {}, 'section h3 div div button mh-icon button mh-icon', ['Een instelling', 'Lamp', 'Stekker']],
+  ['date', '2026-12-24', {}, 'section h3 input', ['Een instelling']],
+  ['autocomplete', null, {}, 'section h3 p mh-text-field', ['Een instelling', 'Nog niets gekozen']],
+  ['pick', 'a', { values: [{ id: 'a', title: 'A' }] }, 'section h3 p div div button mh-icon', ['Een instelling', 'Hooguit 8', 'A']],
+  ['values', 'a/dim', {}, 'section h3 p div div button mh-icon', ['Een instelling', 'Hooguit 4', 'Lamp · Dimmen']],
+])('a setting of the kind %s is drawn with its own choice', async (type, value, more, elements, words) => {
+  expect(drawn(await one(type, value, more))).toEqual({ elements, words });
+});

@@ -41,6 +41,8 @@ export class MhSwitch extends LitElement {
       left: calc(var(--switch-width) - var(--switch-height) / 2);
       width: var(--switch-thumb-on); height: var(--switch-thumb-on); background: var(--switch-on-thumb);
     }
+    [role="switch"]:focus-visible { box-shadow: inset 0 0 0 var(--switch-outline-width) var(--switch-off-outline), 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
+    [aria-checked="true"]:focus-visible { box-shadow: inset 0 0 0 var(--switch-outline-width) var(--switch-on-bg), 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
     [role="switch"]:active::before { width: var(--switch-thumb-pressed); height: var(--switch-thumb-pressed); }
     [aria-disabled="true"] { cursor: default; opacity: var(--state-disabled-content); }
   `];

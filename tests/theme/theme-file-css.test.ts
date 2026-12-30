@@ -33,6 +33,14 @@ test('a later version of the parts is kept as it is', () => {
   expect(result.ok && result.file.css).toEqual({ version: 2, text: '::part(new) {}' });
 });
 
+test('a number the hub would not keep is no version: the CSS falls away and is named, instead of the whole theme being refused', () => {
+  for (const version of [100, 1e9]) {
+    const result = parseThemeFile({ ...withCss(), css: { version, text: 'x' } });
+    expect([version, result.ok && result.file.css, result.ok && result.dropped]).toEqual([version, undefined, ['css']]);
+  }
+  expect(parseThemeFile({ ...withCss(), css: { version: 99, text: 'x' } })).toMatchObject({ ok: true, dropped: [] });
+});
+
 test('the CSS counts in the limit of a theme, and as one value', () => {
   expect(valueCount(withCss())).toBe(1);
   expect(parseThemeFile({ ...withCss(), css: { version: 1, text: 'x'.repeat(LIMITS_LOOKS.fileBytes) } })).toEqual({ ok: false, reason: 'too-big' });
@@ -42,6 +50,10 @@ test('a theme with CSS goes as EH2 and as a file, and comes back the same', () =
   expect(toShareCode(withCss())).toMatch(/^EH2\./);
   expect(fromShareCode(toShareCode(withCss()))).toEqual({ ok: true, file: withCss(), dropped: [] });
   expect(fromFileText(toFileText(withCss()))).toEqual({ ok: true, file: withCss(), dropped: [] });
+  // the number of a later version too
+  const later = withCss({ css: { version: 2, text: '::part(tile-state) { opacity: 0.5 }' } });
+  expect(fromShareCode(toShareCode(later))).toEqual({ ok: true, file: later, dropped: [] });
+  expect(fromFileText(toFileText(later))).toEqual({ ok: true, file: later, dropped: [] });
 });
 
 test('a page of 1.2 takes such a theme in without its CSS and names one value', () => {

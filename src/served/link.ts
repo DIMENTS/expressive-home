@@ -25,9 +25,11 @@ export type LinkEvents = {
    * The stream is there: again, or for the first time. `looks`: the number of the looks of the house, null from a hub
    * that has none; `rescue`: how often the owner put every device back in Rustig, absent where that is not counted;
    * `stream`: the number the hub gave this stream; `name`: what this device is called in the flow cards; `gap`: how long
-   * in ms nothing came from the hub before it, absent the first time.
+   * in ms nothing came from the hub before it, absent the first time; `files`, `stores` and `templates`: the number of the
+   * files of the house, of what widgets keep and of the templates, absent from a hub without them; `boot`: which start of the
+   * app it is, another after every start, only from a hub with files.
    */
-  open: { revision: number; role: Role | null; looks: number | null; rescue?: number; widgets?: number; stream?: string; name?: string; gap?: number; cameras?: boolean };
+  open: { revision: number; role: Role | null; looks: number | null; rescue?: number; widgets?: number; stream?: string; name?: string; gap?: number; cameras?: boolean; files?: number; stores?: number; templates?: number; boot?: string };
   /** The stream went, or did not come; it is tried again by itself. */
   lost: null;
   hub: unknown;
@@ -36,6 +38,12 @@ export type LinkEvents = {
   looks: { revision: number };
   /** The own widgets of the house changed. */
   widgets: { revision: number };
+  /** The files of the house changed. */
+  files: { revision: number };
+  /** What a widget keeps changed; `id`: in which store, null when that is not said and it can be any of them. */
+  store: { id: string | null; revision: number };
+  /** The templates of the house changed, or what a theme draws with them. */
+  templates: { revision: number };
   /** What a flow on the hub said of the night of the wall tablets, and how long ago in ms; null: nothing. */
   night: { night: boolean; age: number } | null;
   /** The mark of the version of the dashboard that the hub has. */
@@ -78,7 +86,7 @@ export class RequestError extends Error {
 }
 
 export function createLink(deps: LinkDeps) {
-  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), night: new Set(), build: new Set(), role: new Set(), access: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set(), wall: new Set(), name: new Set() };
+  const listeners: { [K in keyof LinkEvents]: Set<(value: LinkEvents[K]) => void> } = { open: new Set(), lost: new Set(), hub: new Set(), layouts: new Set(), looks: new Set(), widgets: new Set(), files: new Set(), store: new Set(), templates: new Set(), night: new Set(), build: new Set(), role: new Set(), access: new Set(), unpaired: new Set(), 'app-event': new Set(), 'app-gap': new Set(), wall: new Set(), name: new Set() };
   /** Who needs the stream: it is open, or tried again, as long as there is one. */
   const holders = new Set<object>();
   let stream: EventStream | null = null;
@@ -154,6 +162,10 @@ export function createLink(deps: LinkDeps) {
         ...(typeof data['stream'] === 'string' ? { stream: data['stream'] } : {}),
         ...(typeof data['name'] === 'string' ? { name: data['name'] } : {}),
         ...(typeof data['cameras'] === 'boolean' ? { cameras: data['cameras'] } : {}),
+        ...(typeof data['files'] === 'number' ? { files: data['files'] } : {}),
+        ...(typeof data['stores'] === 'number' ? { stores: data['stores'] } : {}),
+        ...(typeof data['templates'] === 'number' ? { templates: data['templates'] } : {}),
+        ...(typeof data['boot'] === 'string' ? { boot: data['boot'] } : {}),
         ...(signBefore !== null && heardAt >= signBefore ? { gap: heardAt - signBefore } : {}),
       });
       if (data['night'] !== undefined) night(data['night']);
@@ -164,6 +176,9 @@ export function createLink(deps: LinkDeps) {
     on('layouts', (data) => emit('layouts', { revision: Number(data['revision']) || 0 }));
     on('looks', (data) => emit('looks', { revision: Number(data['revision']) || 0 }));
     on('widgets', (data) => emit('widgets', { revision: Number(data['revision']) || 0 }));
+    on('files', (data) => emit('files', { revision: Number(data['revision']) || 0 }));
+    on('store', (data) => emit('store', { id: typeof data['id'] === 'string' ? data['id'] : null, revision: Number(data['revision']) || 0 }));
+    on('templates', (data) => emit('templates', { revision: Number(data['revision']) || 0 }));
     on('night', night);
     on('role', ({ role }) => { if (role === 'use' || role === 'edit') emit('role', role); });
     on('access', (data) => { if (typeof data['cameras'] === 'boolean') emit('access', { cameras: data['cameras'] }); });
@@ -201,9 +216,10 @@ export function createLink(deps: LinkDeps) {
     emit('unpaired', null);
   }
 
-  async function request(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<unknown> {
+  /** `ms`: how long it may take, for what is larger than most. */
+  async function request(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, ms: number = REQUEST_MS): Promise<unknown> {
     const abort = new AbortController();
-    const timer = deps.setTimeout(() => abort.abort(), REQUEST_MS);
+    const timer = deps.setTimeout(() => abort.abort(), ms);
     const text = body === undefined ? undefined : JSON.stringify(body);
     try {
       const response = await deps.fetch(path, {

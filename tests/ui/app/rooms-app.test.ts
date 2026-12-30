@@ -6,13 +6,20 @@ import { ROOMS_ID } from '../../../src/layout/types';
 import { houseRaw } from '../../../src/mock/house';
 import { REBUILD_QUIET_MS } from '../../../src/ui/app/controller';
 import type { MhApp } from '../../../src/ui/app/app';
+import type { MhPopup } from '../../../src/ui/parts/popup';
+import { loadApp, windowsSeen, type SeenWindow } from '../../helpers/app';
+import '../../helpers/shadow-focus';
 import { deep, deepAll } from '../../helpers/deep';
 import { fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
 import { device, snapshot } from '../../helpers/build';
+import { hubLayout, overview, ownSection, tileLayout } from '../../helpers/layout';
+import '../../helpers/quick-style';
 
 // The rooms in the whole app.
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+/** Opened before and closed again: what these tests ask of them, they ask of a closed window. */
+const SEEN: readonly SeenWindow[] = ['mh-settings-panel'];
+beforeAll(loadApp, 60_000);
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   window.localStorage.clear();
@@ -25,6 +32,7 @@ const house = (): HomeySnapshot => ({ ...toSnapshot(houseRaw('nl')), homeyId: HO
 async function start(config = memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' }), of: HomeySnapshot = house()) {
   const hub = fakeHub(of);
   const app = document.createElement('mh-app') as MhApp;
+  windowsSeen(app, ...SEEN);
   app.environment = {
     configStore: config, createRealClient: () => hub, createDemoClient: () => hub,
     schedule: (flush) => { setTimeout(flush, 0); }, setTimeout: (fn, ms) => setTimeout(fn, ms === REBUILD_QUIET_MS ? 0 : ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), browserLanguages: ['nl-NL'],
@@ -37,7 +45,7 @@ async function start(config = memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' }), 
   return {
     hub, app, config, go, card, places: () => places().map((b) => b.textContent!.trim()), active: () => deep(app, 'mh-rail').shadowRoot!.querySelector('[aria-current="page"]')!.textContent!.trim(),
     async open(name: string) { card(name).shadowRoot!.querySelector<HTMLElement>('.card')!.click(); await settle(app); },
-    settings: () => deep(app, 'mh-settings-panel') as HTMLElement & { hasRooms: boolean; grouping: string; roomsShown: boolean; boards: { name: string }[]; startBoard: string | null },
+    settings: () => deep(app, 'mh-settings-panel') as HTMLElement & { hasRooms: boolean; grouping: string; roomsShown: boolean; boards: { name: string }[]; startBoard: string | null; roomsOpen: string },
     async set(deviceId: string, capabilityId: string, value: unknown) { hub.emit({ type: 'capability', deviceId, capabilityId, value: value as never, at: null }); await settle(app); },
   };
 }
@@ -126,4 +134,55 @@ test('editing from a room is not there; on the Overzicht it is', async () => {
   expect(deepAll(s.app, 'mh-edit-bar')).toHaveLength(0);
   await s.go('Overzicht');
   expect(edit().disabled).toBe(false);
+});
+
+// ----- a room in a window -----
+
+type Rooms = Awaited<ReturnType<typeof start>>;
+const popup = (s: Rooms) => s.app.shadowRoot!.querySelector('mh-popup-screen')!.shadowRoot!.querySelector<MhPopup>('mh-popup')!;
+const opened = (s: Rooms) => (popup(s).open ? popup(s).heading : null);
+const choose = async (s: Rooms, as: 'page' | 'popup') => { s.settings().dispatchEvent(new CustomEvent('rooms-open', { detail: { as }, bubbles: true, composed: true })); await settle(s.app); };
+/** What has the focus, through every shadow root. */
+const focused = (): Element | null => { let active = document.activeElement; while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement; return active; };
+const headOfRoom = (s: Rooms) => deepAll(s.app, 'mh-room-head').length;
+
+test('chosen as a pop-up a room opens over the rooms, which stay; closed, the focus is back on its card', async () => {
+  const s = await start();
+  await choose(s, 'popup');
+  expect([s.settings().roomsOpen, s.config.stored().layouts[HOMEY_ID]!.roomsOpen]).toEqual(['popup', 'popup']);
+  await s.go('Kamers');
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  await s.open('Werkkamer');
+  expect([opened(s), popup(s).sub.startsWith('Kamer'), s.active(), s.app.state.boardId, headOfRoom(s), deepAll(s.app, 'mh-room-card').length]).toEqual(['Werkkamer', true, 'Kamers', ROOMS_ID, 0, 8]);
+  expect([deepAll(popup(s), 'mh-climate-tile').length, scroll.mock.calls]).toEqual([1, []]);
+  popup(s).shadowRoot!.querySelector<HTMLElement>('.scrim')!.click();
+  await settle(s.app);
+  expect([opened(s), s.app.state.boardId, focused() === s.card('Werkkamer').shadowRoot!.querySelector('.face')]).toEqual([null, ROOMS_ID, true]);
+  // the next one likewise
+  await s.open('Hal');
+  expect(opened(s)).toBe('Hal');
+});
+
+test('as a page, which it is until something else is chosen, all is as it was; also after choosing it again', async () => {
+  const s = await start();
+  expect(s.settings().roomsOpen).toBe('page');
+  await s.go('Kamers');
+  await s.open('Werkkamer');
+  expect([opened(s), headOfRoom(s)]).toEqual([null, 1]);
+  await choose(s, 'popup');
+  await choose(s, 'page');
+  await s.go('Kamers');
+  await s.open('Hal');
+  expect([opened(s), headOfRoom(s)]).toEqual([null, 1]);
+});
+
+test('a tap that goes to a room still goes to its page', async () => {
+  const config = memoryConfig({ homeyId: HOMEY_ID, apiKey: 'k' });
+  const lamp = tileLayout({ kind: 'light', id: 't-room', deviceId: 'living-ceiling', size: 'wide', onoffCapabilityId: 'onoff', dimCapabilityId: 'dim' }, { tap: { do: 'room', zoneId: 'study' } });
+  config.stored().layouts = { [HOMEY_ID]: hubLayout([overview([ownSection('own:a', [lamp])])], { roomsOpen: 'popup' }) };
+  const s = await start(config);
+  expect(s.settings().roomsOpen).toBe('popup');
+  deepAll(s.app, '[data-tile-id]').find((el) => el.dataset['tileId'] === 't-room')!.shadowRoot!.querySelector<HTMLElement>('[role="button"], button')!.click();
+  await settle(s.app);
+  expect([opened(s), headOfRoom(s), s.active()]).toEqual([null, 1, 'Kamers']);
 });

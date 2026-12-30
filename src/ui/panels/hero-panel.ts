@@ -3,7 +3,7 @@ import { netSources } from '../../dashboard/hero';
 import type { CapRef, HeroSpec } from '../../dashboard/types';
 import type { Capability, Device } from '../../homey/types';
 import { formatValue, joinValue } from '../../i18n/format';
-import type { BoardView } from '../../layout/board';
+import { heroFromChoice, type BoardView } from '../../layout/board';
 import { heroRefs, isNet } from '../../layout/refs';
 import { LIMITS, type HeroChoice, type HeroValueRef } from '../../layout/types';
 import type { UiContext } from '../app/context';
@@ -11,9 +11,12 @@ import type { IconName } from '../icons/icons';
 import { deviceList } from '../model/device-list';
 import { iconForCapability } from '../model/icon-for';
 import { attachDrag, type DragHost } from '../parts/drag';
+import { FilledTexts, heroUses, type TextUse } from '../parts/filled-text';
 import { sharedStyles } from '../parts/shared-styles';
 import { pixels } from '../pixels';
 import { panelStyles } from './panel-styles';
+import { placesSection } from './places-row';
+import { WrittenText, onSheetStyles } from './written-text';
 import '../parts/button';
 import '../parts/choice-group';
 import '../parts/icon';
@@ -34,9 +37,10 @@ export function choiceFromAutomatic(automatic: HeroSpec): HeroChoice {
 }
 
 /**
- * "Blikvanger instellen": automatic, or an own big number, a line, up to four stats and a name. Every
- * choice is reported at once as `set-hero` { hero, typing }. "Wijzigen" and "toevoegen" show the devices per room as a
- * second stand of the panel, with "Netto laden" as a choice of its own while the hub has solar and consumption.
+ * "Blikvanger instellen": automatic, or an own big number, a line, up to four stats and a name. The name and the line can
+ * have values in their text. Every choice is reported at once as `set-hero` { hero, typing }, a text only while it can be
+ * stored; `typing` is "line" for that of the line. "Wijzigen" and "toevoegen" show the devices per room as a second stand
+ * of the panel, with "Netto laden" as a choice of its own while the hub has solar and consumption.
  */
 export class MhHeroPanel extends LitElement {
   static override properties = {
@@ -64,6 +68,13 @@ export class MhHeroPanel extends LitElement {
   private stopDrag: (() => void) | null = null;
   /** What is being dragged among the stats, and where it would land. */
   private dragList: HTMLElement | null = null;
+  private readonly nameText = new WrittenText(this, {
+    ctx: () => this.ctx, place: 'heroName', plainMax: LIMITS.nameLength, facts: () => this.facts('name'), changed: () => this.setName(),
+  });
+  private readonly lineText = new WrittenText(this, { ctx: () => this.ctx, place: 'heroLine', facts: () => this.facts('line'), changed: () => this.setLine() });
+  /** The text of a line without a value is being written: its field stays, also while there is nothing in it. */
+  private writingLine = false;
+  private readonly texts = new FilledTexts(this, { ctx: () => this.ctx, uses: () => (this.open && this.choice ? [this.nameText.use, this.lineText.use] : []) });
 
   constructor() {
     super();
@@ -76,9 +87,14 @@ export class MhHeroPanel extends LitElement {
     this.query = '';
   }
 
-  static override styles = [sharedStyles, panelStyles, css`
+  static override styles = [sharedStyles, panelStyles, onSheetStyles, css`
     .row > mh-icon, .stat > mh-icon { flex: none; color: var(--c-on-surface-variant); --icon-size: var(--icon-l); }
     .label { overflow-wrap: anywhere; }
+    .help { margin: var(--space-8) 0 0 var(--space-4); font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); color: var(--c-on-surface-variant); }
+    /* the parts of the settings lie in the sheet itself, and stay there while a device is chosen */
+    .settings { display: contents; }
+    .settings[hidden] { display: none; }
+    .row + mh-value-text-field, mh-button + mh-value-text-field, mh-value-text-field + mh-value-slots { margin-top: var(--space-12); }
     .stats { display: grid; gap: var(--space-4); }
     .stat { display: flex; align-items: center; gap: var(--space-8); min-height: var(--sheet-row-height); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-4); border-radius: var(--sheet-row-radius); background: var(--sheet-row-bg); }
     .stat[data-dragged] { opacity: var(--state-disabled-content); }
@@ -102,6 +118,7 @@ export class MhHeroPanel extends LitElement {
       this.choosing = null;
       this.query = '';
     }
+    if (changed.has('open') || changed.has('choice')) this.write(changed.has('open') || !this.choice || !changed.get('choice'));
     if (changed.has('open') || changed.has('choice') || changed.has('ctx')) this.listen(null);
   }
 
@@ -131,8 +148,44 @@ export class MhHeroPanel extends LitElement {
     this.stopListening = [this.ctx.store.subscribeStructure(redraw), ...[...ids].map((id) => this.ctx.store.subscribeDevice(id, redraw))];
   }
 
-  private set(hero: HeroChoice | null, typing = false): void {
+  private set(hero: HeroChoice | null, typing: boolean | 'line' = false): void {
     this.dispatchEvent(new CustomEvent('set-hero', { detail: typing ? { hero, typing } : { hero }, bubbles: true, composed: true }));
+  }
+
+  /** What stands in the fields: what is stored, and in a panel that stays open what is being typed. */
+  private write(afresh: boolean): void {
+    const { name = null, nameText, line, lineText } = this.choice ?? {};
+    if (afresh || line) this.writingLine = false;
+    if (afresh) {
+      this.nameText.begin(name, nameText);
+      this.lineText.begin(null, lineText);
+    } else {
+      this.nameText.follow(name, nameText);
+      this.lineText.follow(null, lineText);
+    }
+  }
+
+  /** What only a hero knows, of the one that this choice makes on the page. */
+  private facts(part: 'name' | 'line'): ReturnType<NonNullable<TextUse['facts']>> {
+    const { choice, ctx } = this;
+    const snapshot = ctx.store.getSnapshot();
+    const hero = choice && snapshot && heroFromChoice(choice, snapshot, ctx.t.locale);
+    return hero ? heroUses(hero, ctx)[part].facts!() : {};
+  }
+
+  private setName(): void {
+    const { kept } = this.nameText;
+    if (!this.choice || !kept) return;
+    const { nameText: _, ...rest } = this.choice;
+    this.set(kept.value ? { ...rest, nameText: kept.value } : { ...rest, name: kept.plain }, true);
+  }
+
+  private setLine(): void {
+    const { kept, whole } = this.lineText;
+    if (!this.choice || !kept) return;
+    const { lineText: _, ...rest } = this.choice;
+    this.writingLine = rest.line === null;
+    this.set(whole ? { ...rest, lineText: whole } : rest, 'line');
   }
 
   private emit(type: 'close' | 'remove'): void {
@@ -216,18 +269,26 @@ export class MhHeroPanel extends LitElement {
     const value = this.valueOf(choice.main);
     return html`<section><h3>${t('heroSettings.main')}</h3><div class="row"><mh-icon name=${value.icon}></mh-icon>
       <span class="label">${value.name}<small>${value.percent ? t('tile.join', { a: value.text, b: t('heroSettings.mainWave') }) : value.text}</small></span>
-      <mh-button variant="tonal" small @click=${() => { this.choosing = 'main'; }}>${t('heroSettings.change')}</mh-button></div></section>`;
+      <mh-button variant="tonal" small @click=${() => { this.choosing = 'main'; }}>${t('heroSettings.change')}</mh-button></div></section>
+      ${value.cap?.type === 'number' ? placesSection(this, choice.main.deviceId, [value.cap], t) : nothing}`;
+  }
+
+  /** Takes the value away, and the text that says it. */
+  private removeLine(): void {
+    if (!this.choice) return;
+    const { lineText: _, ...rest } = this.choice;
+    this.set({ ...rest, line: null });
   }
 
   private renderLine(choice: HeroChoice) {
     const { t } = this.ctx;
-    if (!choice.line) {
-      return html`<section><h3>${t('heroSettings.line')}</h3><mh-button variant="text" @click=${() => { this.choosing = 'line'; }}><mh-icon name="add"></mh-icon>${t('heroSettings.addLine')}</mh-button></section>`;
-    }
-    const value = this.valueOf(choice.line);
-    return html`<section><h3>${t('heroSettings.line')}</h3><div class="row"><mh-icon name=${value.icon}></mh-icon><span class="label">${value.name}<small>${value.text}</small></span>
+    const value = choice.line && this.valueOf(choice.line);
+    return html`<section><h3>${t('heroSettings.line')}</h3>${value ? html`<div class="row"><mh-icon name=${value.icon}></mh-icon><span class="label">${value.name}<small>${value.text}</small></span>
       <mh-button variant="tonal" small @click=${() => { this.choosing = 'line'; }}>${t('heroSettings.change')}</mh-button>
-      <mh-button variant="icon" label=${t('heroSettings.removeLine')} @click=${() => this.set({ ...choice, line: null })}><mh-icon name="close"></mh-icon></mh-button></div></section>`;
+      <mh-button variant="icon" label=${t('heroSettings.removeLine')} @click=${() => this.removeLine()}><mh-icon name="close"></mh-icon></mh-button></div>`
+      : html`<mh-button variant="text" @click=${() => { this.choosing = 'line'; }}><mh-icon name="add"></mh-icon>${t('heroSettings.addLine')}</mh-button>`}
+      ${value || choice.lineText || this.writingLine ? html`${this.lineText.renderField({ label: t('heroSettings.lineText'), placeholder: '{line}', help: t('heroSettings.lineTextHelp'), direct: true }, this.texts.now)}
+        ${this.lineText.valued ? this.lineText.renderSlots() : nothing}` : nothing}</section>`;
   }
 
   private onStatKey(event: KeyboardEvent, index: number): void {
@@ -266,9 +327,14 @@ export class MhHeroPanel extends LitElement {
 
   private renderName(choice: HeroChoice) {
     const { t, store } = this.ctx;
+    const { nameText: written } = this;
+    const device = store.getDevice(choice.main.deviceId)?.name ?? '';
     return html`<section><h3>${t('heroSettings.name')}</h3>
-      <mh-text-field label=${t('heroSettings.name')} hideLabel icon="edit" .value=${choice.name ?? ''} placeholder=${store.getDevice(choice.main.deviceId)?.name ?? ''} help=${t('heroSettings.nameHelp')} maxlength=${LIMITS.nameLength}
-        @input=${(e: CustomEvent<{ value: string }>) => { e.stopPropagation(); this.set({ ...choice, name: e.detail.value === '' ? null : e.detail.value }, true); }}></mh-text-field></section>`;
+      ${written.renderField({
+        label: t('heroSettings.name'), hideLabel: true, icon: 'edit', placeholder: device, direct: true,
+        help: written.valued ? t('valueText.menuName', { name: choice.name ?? device }) : t('heroSettings.nameHelp'),
+      }, this.texts.now)}
+      ${written.valued ? written.renderSlots() : nothing}</section>`;
   }
 
   private renderSettings() {
@@ -296,14 +362,28 @@ export class MhHeroPanel extends LitElement {
         @choose=${(e: CustomEvent<CapRef>) => { e.stopPropagation(); this.chosen({ deviceId: e.detail.deviceId, capabilityId: e.detail.capabilityId }); }}></mh-device-list>`;
   }
 
+  /** One step back, from the button of the sheet. */
+  private back(): void {
+    if (this.picking?.back()) return;
+    this.choosing = null;
+    this.query = '';
+  }
+
+  /** The text for which a device is being chosen. */
+  private get picking(): WrittenText | undefined {
+    return [this.nameText, this.lineText].find((written) => written.picking !== null);
+  }
+
   override render() {
     const { t } = this.ctx;
-    const { choosing } = this;
-    return html`<mh-sheet .t=${t} ?open=${this.open} .back=${choosing !== null} icon=${choosing ? 'category' : 'tune'}
-        heading=${t(choosing ? 'picker.title' : 'heroSettings.title')} subheading=${choosing ? t(PURPOSE_TEXT[choosing]) : this.boardName}
-        @back=${(e: Event) => { e.stopPropagation(); this.choosing = null; this.query = ''; }}
+    const { choosing, picking } = this;
+    const heading = picking ? 'valueSlots.pick' : choosing ? 'picker.title' : 'heroSettings.title';
+    const about = picking ? t(picking === this.lineText ? 'heroSettings.lineText' : 'heroSettings.name') : choosing ? t(PURPOSE_TEXT[choosing]) : this.boardName;
+    return html`<mh-sheet .t=${t} ?open=${this.open} .back=${choosing !== null || picking !== undefined} icon=${choosing || picking ? 'category' : 'tune'}
+        heading=${t(heading)} subheading=${about}
+        @back=${(e: Event) => { e.stopPropagation(); this.back(); }}
         @close=${(e: Event) => { e.stopPropagation(); this.emit('close'); }}>
-      ${!this.open ? nothing : choosing ? this.renderChooser(choosing) : this.renderSettings()}
+      ${!this.open ? nothing : choosing ? this.renderChooser(choosing) : html`<div class="settings" ?hidden=${picking !== undefined}>${this.renderSettings()}</div>${picking?.renderPicker() ?? nothing}`}
     </mh-sheet>`;
   }
 }

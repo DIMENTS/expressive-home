@@ -6,7 +6,8 @@ import { widgetName } from '../../widgets/catalog';
 import type { UiContext } from '../app/context';
 import { pulseStyles, sharedStyles } from '../parts/shared-styles';
 import '../parts/icon';
-import { readSay, sameSaid, sayFace, type Said } from './read-say';
+import { drawnHead, drawnPart } from '../parts/drawn-head';
+import { readSay, sameSaid, sayFace, tellFault, wentWrong, type Said } from './read-say';
 import '../parts/switch';
 
 /** How many variables a narrow widget shows one under the other, and a wide one side by side. */
@@ -92,9 +93,9 @@ export const variableStyles = css`
   :where(.edit) { all: unset; }
   .edit {
     box-sizing: border-box; flex: none; display: grid; place-items: center; width: var(--edit-size, var(--control-height)); height: var(--edit-size, var(--control-height));
-    border-radius: var(--shape-full); background: var(--control-bg); cursor: pointer; --icon-size: var(--icon-s);
+    border-radius: var(--shape-full); background: var(--_control, var(--control-bg)); box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-control-edge); cursor: pointer; --icon-size: var(--icon-s);
   }
-  .edit:hover:not(:disabled) { background: color-mix(in srgb, currentColor var(--control-hover), var(--control-bg)); }
+  .edit:hover:not(:disabled) { background: color-mix(in srgb, currentColor var(--control-hover), var(--_control, var(--control-bg))); }
   .edit:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
   .edit:disabled { cursor: default; opacity: var(--state-disabled-content); }
 `;
@@ -106,7 +107,7 @@ export const variableStyles = css`
  */
 export class MhLogicFace extends LitElement {
   static override properties = {
-    ctx: { attribute: false }, spec: { attribute: false },
+    ctx: { attribute: false }, spec: { attribute: false }, ownStates: { attribute: false },
     wide: { type: Boolean, reflect: true }, compact: { type: Boolean, reflect: true }, editing: { type: Boolean, reflect: true },
     read: { state: true },
   };
@@ -114,6 +115,8 @@ export class MhLogicFace extends LitElement {
   declare spec: WidgetTileSpec;
   declare wide: boolean;
   declare compact: boolean;
+  /** With which states own CSS draws its head, after the name of each part; empty when it does not. */
+  declare ownStates: string;
   declare editing: boolean;
   declare read: ReadState<Variable[]> | null;
 
@@ -173,6 +176,7 @@ export class MhLogicFace extends LitElement {
     this.spec = undefined as unknown as WidgetTileSpec;
     this.wide = false;
     this.compact = false;
+    this.ownStates = '';
     this.editing = false;
     this.read = null;
   }
@@ -196,6 +200,11 @@ export class MhLogicFace extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (changed.has('ctx') && this.isConnected) this.listen();
+  }
+
+  protected override updated(): void {
+    // a read that has not come yet says neither
+    if (this.read && (this.read.value !== null || this.read.error !== null)) tellFault(this, wentWrong(this.read));
   }
 
   /** What the widget says instead of its variables, or null when it shows them (or reads). */
@@ -229,7 +238,8 @@ export class MhLogicFace extends LitElement {
     const all = this.read?.value ? this.setting.apply(shownVariables(this.read.value, this.spec.settings)) : [];
     const adjust = this.spec.settings['adjust'] === true && !this.editing;
     const control = (variable: Variable) => variableControl(this.ctx, variable, { adjust, setting: this.setting });
-    const head = this.compact ? nothing : html`<div class="head"><mh-icon name="tune"></mh-icon><span class="name">${this.spec.label ?? widgetName(this.spec, t)}</span></div>`;
+    const words = (drawn: string) => html`<mh-icon part=${drawnPart('tile-icon', drawn)} name="tune"></mh-icon><span class="name" part=${drawnPart('tile-name', drawn)}>${this.spec.label ?? widgetName(this.spec, t)}</span>`;
+    const head = this.compact ? nothing : html`<div class="head">${words('')}${drawnHead(this.ownStates, 'head', words(this.ownStates))}</div>`;
     const message = this.message(all);
     if (message !== null) return html`${head}${sayFace(message)}`;
     if (all.length === 0) return html`${head}<div class="loading"></div>`;

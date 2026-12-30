@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { themePixels } from '../theme-pixels';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './icon';
 
 /** A sine wave as an SVG path, from x = -wavelength to the length, around the line y. */
@@ -48,7 +48,7 @@ export class MhBanner extends LitElement {
     .banner {
       display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12) var(--space-16);
       padding: var(--space-12) var(--space-12) var(--space-12) var(--space-20);
-      border-radius: var(--banner-radius); background: var(--banner-bg); color: var(--banner-fg);
+      border-radius: var(--banner-radius); background: var(--banner-bg); color: var(--banner-fg); ${keptLetters}
       transition: background-color var(--motion-effects), color var(--motion-effects);
       --icon-size: var(--icon-l);
     }

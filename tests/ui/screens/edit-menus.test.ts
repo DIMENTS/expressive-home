@@ -1,19 +1,20 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { TileSpec } from '../../../src/dashboard/types';
 import { createTranslate } from '../../../src/i18n';
 import '../../../src/ui/tiles/index';
-import { boardMenuGroups, layoutGroup, sectionMenuGroups, tileMenuGroups } from '../../../src/ui/screens/edit-menus';
+import { boardMenuGroups, goneMenuGroups, layoutGroup, planItems, sectionMenuGroups, tileMenuGroups } from '../../../src/ui/screens/edit-menus';
 
 const nl = createTranslate('nl');
 const en = createTranslate('en');
 
-test('boardMenuGroups puts Layout right after Rename', () => {
+test('boardMenuGroups puts the greeting and the layout right after the name', () => {
   const groups = boardMenuGroups('Woonkamer', { index: 1, count: 3 }, null, nl);
   const board = groups[0]!;
   expect(board.kind).toBe('items');
   if (board.kind === 'items') {
     expect(board.items.map((item) => [item.id, item.label, item.icon])).toEqual([
       ['rename', 'Naam en icoon…', 'edit'],
+      ['greeting', 'Begroeting…', 'sticky_note_2'],
       ['layout', 'Indeling…', 'grid_view'],
       ['look', 'Uiterlijk…', 'palette'],
       ['up', 'Hoger in de balk', 'arrow_upward'],
@@ -23,8 +24,21 @@ test('boardMenuGroups puts Layout right after Rename', () => {
   const enGroups = boardMenuGroups('Outside', { index: 1, count: 3 }, null, en);
   const enBoard = enGroups[0]!;
   if (enBoard.kind === 'items') {
-    expect(enBoard.items[1]).toEqual({ id: 'layout', label: 'Layout…', checked: null, icon: 'grid_view' });
+    expect(enBoard.items.slice(1, 3)).toEqual([
+      { id: 'greeting', label: 'Greeting…', checked: null, icon: 'sticky_note_2' }, { id: 'layout', label: 'Layout…', checked: null, icon: 'grid_view' },
+    ]);
   }
+});
+
+test('the menu of a dashboard says whether it stands outside the bar; the Overzicht always stands in it', () => {
+  const bar = (groups: ReturnType<typeof boardMenuGroups>) => groups.find((g) => g.id === 'bar');
+  const shown = boardMenuGroups('Buiten', { index: 1, count: 3, inBar: true }, null, nl);
+  expect(shown.map((g) => [g.id, g.kind])).toEqual([['board', 'items'], ['bar', 'checks'], ['remove', 'items']]);
+  expect(bar(shown)).toEqual({ kind: 'checks', id: 'bar', title: '', items: [{ id: 'bar', label: 'Niet in de balk', checked: false }] });
+  expect(bar(boardMenuGroups('Outside', { index: 1, count: 3, inBar: false }, null, en))).toEqual({ kind: 'checks', id: 'bar', title: '', items: [{ id: 'bar', label: 'Not in the bar', checked: true }] });
+  expect(bar(boardMenuGroups('Overzicht', { index: 0, count: 3, inBar: true }, { automatic: false }, nl))).toEqual({
+    kind: 'checks', id: 'bar', title: '', items: [{ id: 'bar', label: 'Niet in de balk', checked: false, disabled: true, reason: 'Het Overzicht staat altijd in de balk.' }],
+  });
 });
 
 test('layoutGroup keeps standard up/down/other when flow is absent', () => {
@@ -54,6 +68,30 @@ test('layoutGroup uses earlier/later and omits other in a flow grid', () => {
       ['remove', 'Sectie weghalen', 'delete', false],
     ]);
   }
+});
+
+describe('the photo behind a section, in its menu', () => {
+  type Photo = { own: boolean; others: number };
+  const items = (kind: 'section' | 'hero', photo?: Photo, more: { frame?: boolean; folded?: boolean } = {}, t = nl) => {
+    const group = sectionMenuGroups(kind, { column: 'left', first: false, last: false, frame: true, heading: true, ...more, ...(photo ? { photo } : {}) }, t)[0]!;
+    return group.kind === 'items' ? group.items : [];
+  };
+  const choice = (photo: Photo, more = {}, t = nl) => items('section', photo, more, t).find((item) => item.id === 'backdrop');
+
+  test('it comes right after when the section is shown, and only where there are files to choose from', () => {
+    expect(items('section', { own: false, others: 0 }).map((item) => item.id)).toEqual(['rename', 'show', 'backdrop', 'up', 'down', 'other', 'remove']);
+    expect(choice({ own: false, others: 3 })).toEqual({ id: 'backdrop', label: 'Achtergrond…', checked: null, icon: 'wallpaper' });
+    expect(items('section').map((item) => item.id)).not.toContain('backdrop');
+    expect(items('hero', { own: false, others: 0 }).map((item) => item.id)).not.toContain('backdrop');
+  });
+
+  test('without its frame it cannot be chosen, and with four others on the dashboard neither, each with the reason', () => {
+    for (const own of [true, false]) expect(choice({ own, others: 0 }, { frame: false })).toMatchObject({ disabled: true, reason: 'Zet eerst het kader aan.' });
+    expect(choice({ own: false, others: 4 })).toMatchObject({ disabled: true, reason: 'Er staan al 4 foto’s op dit dashboard.' });
+    expect(choice({ own: false, others: 4 }, {}, en)).toMatchObject({ disabled: true, reason: en('backdrop.full', { n: 4 }) });
+    // one that has a photo can always change it
+    expect(choice({ own: true, others: 4 })).toEqual({ id: 'backdrop', label: 'Achtergrond…', checked: null, icon: 'wallpaper' });
+  });
 });
 
 test('sectionMenuGroups adds span options according to column count and display checks for sections only', () => {
@@ -94,6 +132,26 @@ test('sectionMenuGroups adds span options according to column count and display 
   }
 });
 
+test('the menu of a section has a tick to collapse it; while it is collapsed its heading is there whatever was chosen', () => {
+  const place = { column: 'left', first: true, last: true, frame: true } as const;
+  const display = (kind: 'section' | 'hero', partial: { heading: boolean; folded: boolean }, t = nl) => sectionMenuGroups(kind, { ...place, ...partial }, t).find((g) => g.id === 'display');
+  const [frame, heading] = [{ id: 'toggle-frame', label: 'Kader tonen', checked: true }, { id: 'toggle-heading', label: 'Kop tonen' }];
+  expect(display('section', { heading: false, folded: false })).toEqual({
+    kind: 'checks', id: 'display', title: 'Weergave', items: [frame, { ...heading, checked: false }, { id: 'toggle-folded', label: 'Ingeklapt', checked: false }],
+  });
+  // what was chosen for the heading comes back once it is not collapsed any more
+  for (const chosen of [true, false]) {
+    expect(display('section', { heading: chosen, folded: true })).toEqual({
+      kind: 'checks', id: 'display', title: 'Weergave', items: [
+        frame, { ...heading, checked: true, disabled: true, reason: 'Een ingeklapte sectie toont altijd haar kop.' }, { id: 'toggle-folded', label: 'Ingeklapt', checked: true },
+      ],
+    });
+  }
+  const english = display('section', { heading: true, folded: true }, en)!;
+  expect(english.kind === 'checks' && english.items.at(-1)).toEqual({ id: 'toggle-folded', label: 'Collapsed', checked: true });
+  expect(display('hero', { heading: true, folded: false })).toBeUndefined();
+});
+
 test('tileMenuGroups includes cols:3 and cols:4 and checks effectiveCols', () => {
   const light: TileSpec = { kind: 'light', id: 't-1', deviceId: 'd-1', dimCapabilityId: 'dim', onoffCapabilityId: 'onoff', size: 'wide', cols: 3 };
   const groups = tileMenuGroups(light, 'Lamp', { index: 0, count: 2 }, nl);
@@ -118,6 +176,34 @@ test('tileMenuGroups includes cols:3 and cols:4 and checks effectiveCols', () =>
       ['cols:4', false, false],
     ]);
   }
+});
+
+test('the menu of a tile with an own widget offers only the widths that the widget can have, and says so of the rest', () => {
+  const widget = (more: Partial<TileSpec> = {}) => ({ kind: 'widget', id: 'w-1', size: 'wide', widget: 'own:card', settings: {}, ...more }) as TileSpec;
+  const sizes = (spec: TileSpec, cols?: readonly [1 | 2 | 3 | 4, 1 | 2 | 3 | 4], t = nl) => {
+    const group = tileMenuGroups(spec, 'Card', { index: 0, count: 2 }, t, cols && { cols, rows: [1, 2], panel: false, full: false }).find((g) => g.id === 'size')!;
+    return group.kind === 'items' ? group.items : [];
+  };
+  const off = (cols: readonly [1 | 2 | 3 | 4, 1 | 2 | 3 | 4]) => sizes(widget(), cols).filter((item) => item.disabled).map((item) => item.id);
+  expect(off([2, 3])).toEqual(['single', 'cols:4']);
+  expect(off([1, 1])).toEqual(['wide', 'cols:3', 'cols:4']);
+  expect(off([4, 4])).toEqual(['single', 'wide', 'cols:3']);
+  expect(off([1, 4])).toEqual([]);
+
+  // every choice that is off says why, and the one a tile has stays ticked
+  const four = widget({ cols: 4 });
+  expect(sizes(four, [2, 3]).map((i) => [i.id, i.checked, i.reason])).toEqual([
+    ['single', false, 'De widget kan deze maat niet aan.'], ['wide', false, undefined], ['cols:3', false, undefined], ['cols:4', true, 'De widget kan deze maat niet aan.'],
+  ]);
+  expect(sizes(four, [2, 3], en).at(-1)!.reason).toBe('The widget can’t take this size.');
+
+  // a widget that says nothing of it, and any other tile, keep the menu they had
+  expect(sizes(four)).toEqual([
+    { id: 'single', label: 'Enkel', checked: false, disabled: false },
+    { id: 'wide', label: 'Breed', checked: false, disabled: false },
+    { id: 'cols:3', label: '3 kolommen', checked: false, disabled: false },
+    { id: 'cols:4', label: 'Volle breedte (4)', checked: true, disabled: false },
+  ]);
 });
 
 test('tileMenuGroups gives flow tiles a width group with auto and 1..4', () => {
@@ -147,4 +233,30 @@ test('tileMenuGroups gives flow tiles a width group with auto and 1..4', () => {
       ['cols:4', false],
     ]);
   }
+});
+
+describe('the floor plan of a section', () => {
+  const place = { column: 'left', first: true, last: false } as const;
+
+  test('is made, or taken away, in its menu', () => {
+    expect(planItems({ ...place, plan: { own: false, no: null } }, nl)).toEqual([{ id: 'make-plan', label: 'Plattegrond maken', checked: null, icon: 'map' }]);
+    expect(planItems({ ...place, plan: { own: true, no: null } }, nl)).toEqual([{ id: 'remove-plan', label: 'Plattegrond weghalen', checked: null, icon: 'delete' }]);
+    expect(planItems({ ...place, plan: { own: true, no: null } }, en).map(({ label }) => label)).toEqual(['Remove floor plan']);
+  });
+
+  test('cannot be made where there is no room for it, and the menu says why; one that is there can always go', () => {
+    const why = (no: 'plan.limit.plans' | 'plan.limit.house' | 'plan.limit.tiles') => planItems({ ...place, plan: { own: false, no } }, nl).map(({ disabled, reason }) => [disabled, reason]);
+    expect([why('plan.limit.plans'), why('plan.limit.house'), why('plan.limit.tiles')]).toEqual([
+      [[true, 'Er kunnen hooguit 8 plattegronden in huis zijn.']], [[true, 'De plattegronden in huis zijn samen vol (512 kB).']], [[true, 'Een plattegrond kan hooguit 150 apparaten hebben.']],
+    ]);
+    expect(planItems({ ...place, plan: { own: true, no: 'plan.limit.plans' } }, nl)[0]!.disabled).toBeUndefined();
+  });
+
+  test('is not in the menu of a section that cannot have one', () => {
+    expect(planItems(place, nl)).toEqual([]);
+  });
+});
+
+test('of what is gone from the house there is only to take it away, under the name it had', () => {
+  expect(goneMenuGroups('Lamp hal', nl)).toEqual([{ kind: 'items', id: 'remove', title: 'Lamp hal', items: [{ id: 'remove', label: 'Weghalen', checked: null, icon: 'delete' }] }]);
 });

@@ -15,6 +15,9 @@ import { createSharedWidgets } from '../../src/home-server/shared-widgets';
 import type { ClientEvent } from '../../src/homey/client';
 import { fakeHub, HOMEY_ID } from '../helpers/fake-hub';
 import { cameras as camFixtures, sampleBytes } from '../helpers/cameras';
+import { liveStream } from '../helpers/live-stream';
+import { turn } from '../helpers/turn';
+import { until } from '../helpers/until';
 
 const servers: { close(): Promise<void> }[] = [];
 afterEach(async () => {
@@ -89,7 +92,9 @@ async function setup(customFetch?: CameraService['fetch'], options: { hubSilent?
   });
   servers.push(server);
   hub.start();
-  await new Promise<void>((r) => setTimeout(r, 20));
+  // nothing in that goes over a connection: it was read by the next turn, or it never will be, and then no test waits for it
+  await turn();
+  if (!options.hubSilent) expect(hub.snapshot(), 'the hub was read').not.toBeNull();
   await new Promise<void>((r) => server.server.listen(0, '127.0.0.1', r));
   const port = (server.server.address() as AddressInfo).port;
 
@@ -126,33 +131,7 @@ async function setup(customFetch?: CameraService['fetch'], options: { hubSilent?
       req.end(options.body === undefined ? undefined : JSON.stringify(options.body));
     });
 
-  const openSse = (cookie: string) => {
-    const events: { event: string; data: string }[] = [];
-    let reqRef: ReturnType<typeof httpRequest> | null = null;
-    const ready = new Promise<void>((resolve, reject) => {
-      const req = httpRequest(
-        { host: '127.0.0.1', port, path: '/api/events', method: 'GET', headers: { host: `127.0.0.1:${port}`, cookie } },
-        (res) => {
-          let buf = '';
-          res.on('data', (chunk: Buffer) => {
-            buf += chunk.toString('utf8');
-            const parts = buf.split('\n\n');
-            buf = parts.pop() ?? '';
-            for (const part of parts) {
-              const ev = /^event: (.+)$/m.exec(part)?.[1] ?? '';
-              const data = /^data: (.+)$/m.exec(part)?.[1] ?? '';
-              if (ev) events.push({ event: ev, data });
-              if (ev === 'hello') resolve();
-            }
-          });
-        },
-      );
-      reqRef = req;
-      req.on('error', reject);
-      req.end();
-    });
-    return { ready, events, close: () => reqRef?.destroy() };
-  };
+  const openSse = (cookie: string) => liveStream(server.server, cookie);
 
   return { server, pairing, cameras, cam, pair, ask, openSse, emitHub: (e: ClientEvent) => emitHub(e) };
 }
@@ -161,25 +140,28 @@ describe('a camera on a wall tablet', () => {
   test('goes only when the hub has that camera and the tablet may view cameras, with all wall tablets too', async () => {
     const s = await setup();
     const d = s.pair('Kitchen');
-    const sse = s.openSse(d.cookie);
-    await sse.ready;
-    const { stream } = JSON.parse(sse.events.find((one) => one.event === 'hello')!.data) as { stream: string };
+    const sse = await s.openSse(d.cookie);
+    const wall = (): unknown[] => sse.events.filter(([event]) => event === 'wall').map(([, data]) => data);
+    const { stream } = sse.events[0]![1] as { stream: string };
     expect((await s.ask('/api/wall', { method: 'POST', cookie: d.cookie, body: { stream, rest: true, visible: true, fully: false, cards: 2 } })).status).toBe(200);
     const door = { do: 'camera', deviceId: s.cam.id, for: 30 } as const;
     await expect(s.server.wall.send(d.id, { ...door, deviceId: 'missing' })).resolves.toEqual({ ok: false, why: 'unknown-camera' });
     await expect(s.server.wall.send('all', { ...door, deviceId: 'missing' })).resolves.toEqual({ ok: false, why: 'unknown-camera' });
-    expect(sse.events.filter((one) => one.event === 'wall')).toEqual([]);
+    await sse.arrived();
+    expect(wall()).toEqual([]);
     const done = s.server.wall.send(d.id, door);
-    await vi.waitFor(() => { expect(sse.events.filter((one) => one.event === 'wall')).toHaveLength(1); });
-    const sent = JSON.parse(sse.events.find((one) => one.event === 'wall')!.data) as { id: string };
+    await sse.arrived();
+    expect(wall()).toHaveLength(1);
+    const [sent] = wall() as [{ id: string }];
     expect(sent).toEqual({ id: expect.any(String), ...door });
     expect((await s.ask('/api/wall', { method: 'POST', cookie: d.cookie, body: { ack: sent.id } })).status).toBe(200);
     await expect(done).resolves.toEqual({ ok: true });
     s.pairing.setCameras(d.id, false);
     await expect(s.server.wall.send(d.id, door)).resolves.toEqual({ ok: false, why: 'no-camera-access' });
     await expect(s.server.wall.send('all', door)).resolves.toEqual({ ok: false, why: 'no-camera-access' });
-    expect(sse.events.filter((one) => one.event === 'wall')).toHaveLength(1);
-    sse.close();
+    await sse.arrived();
+    expect(wall()).toHaveLength(1);
+    sse.response.destroy();
   });
 
   test('before the hub answered, a camera is said not to have arrived, not to be unknown', async () => {
@@ -222,16 +204,16 @@ describe('server camera route and SSE filtering', () => {
   });
 
   test('re-checks camera permission after await so revocation mid-fetch returns 403 with zero bytes', async () => {
-    let release!: () => void;
+    let release: (() => void) | null = null;
     const s = await setup(async () => {
       await new Promise<void>((resolve) => { release = resolve; });
       return { bytes: sampleBytes.jpeg, type: 'image/jpeg', updatedAt: 'bad\r\nheader', source: 'fresh' };
     });
     const d = s.pair('Hallway');
     const pending = s.ask(`/api/camera/${s.cam.id}/img-driveway`, { cookie: d.cookie });
-    await new Promise((r) => setTimeout(r, 15));
+    await until('the picture is asked for', () => release !== null);
     s.pairing.setCameras(d.id, false);
-    release();
+    release!();
     const res = await pending;
     expect(res.status).toBe(403);
     expect(res.body.toString('utf8')).toContain('camera-forbidden');
@@ -257,27 +239,25 @@ describe('server camera route and SSE filtering', () => {
     expect(await imagesIn(allowed.cookie)).toEqual(full);
     expect(await imagesIn(denied.cookie)).toEqual(hidden);
 
-    const sseA = s.openSse(allowed.cookie);
-    const sseD = s.openSse(denied.cookie);
-    await Promise.all([sseA.ready, sseD.ready]);
-    const lastDevice = (events: { event: string; data: string }[]) =>
-      (JSON.parse(events.filter((e) => e.event === 'hub' && e.data.includes('"type":"device"')).at(-1)!.data) as { device: { images?: unknown[] } }).device.images;
+    const [sseA, sseD] = [await s.openSse(allowed.cookie), await s.openSse(denied.cookie)];
+    const hubNews = (events: [string, unknown][], type: string) => events.filter(([event, data]) => event === 'hub' && (data as { type: string }).type === type).map(([, data]) => data);
+    const lastDevice = (events: [string, unknown][]) => (hubNews(events, 'device').at(-1) as { device: { images?: unknown[] } }).device.images;
     try {
       const later = { ...full[0]!, lastUpdated: '2026-12-19T12:06:00.000Z' };
       s.emitHub({ type: 'device', device: { ...s.cam, images: [later] } });
-      await new Promise((r) => setTimeout(r, 20));
+      await Promise.all([sseA.arrived(), sseD.arrived()]);
       expect(lastDevice(sseA.events)).toEqual([later]);
       expect(lastDevice(sseD.events)).toEqual(hidden);
 
       s.pairing.setCameras(denied.id, true);
-      await new Promise((r) => setTimeout(r, 20));
+      await sseD.arrived();
       expect(lastDevice(sseD.events)).toEqual([later]);
       s.pairing.setCameras(denied.id, false);
-      await new Promise((r) => setTimeout(r, 20));
+      await sseD.arrived();
       expect(lastDevice(sseD.events)).toEqual(hidden);
     } finally {
-      sseA.close();
-      sseD.close();
+      sseA.response.destroy();
+      sseD.response.destroy();
     }
   });
 
@@ -293,27 +273,25 @@ describe('server camera route and SSE filtering', () => {
     const denied = s.pair('Hallway');
     s.pairing.setCameras(denied.id, false);
 
-    const sseA = s.openSse(allowed.cookie);
-    const sseD = s.openSse(denied.cookie);
-    await Promise.all([sseA.ready, sseD.ready]);
+    const [sseA, sseD] = [await s.openSse(allowed.cookie), await s.openSse(denied.cookie)];
 
     try {
-      expect(JSON.parse(sseA.events.find((e) => e.event === 'hello')!.data).cameras).toBe(true);
-      expect(JSON.parse(sseD.events.find((e) => e.event === 'hello')!.data).cameras).toBe(false);
+      expect(sseA.events).toEqual([['hello', expect.objectContaining({ cameras: true })]]);
+      expect(sseD.events).toEqual([['hello', expect.objectContaining({ cameras: false })]]);
 
       s.emitHub({ type: 'cameraImage', deviceId: s.cam.id, imageId: 'img-driveway', lastUpdated: '2026-12-19T12:05:00.000Z' });
-      await new Promise((r) => setTimeout(r, 20));
+      await Promise.all([sseA.arrived(), sseD.arrived()]);
       expect(s.cameras.invalidate).toHaveBeenCalledWith(s.cam.id, 'img-driveway');
-      expect(sseA.events.some((e) => e.event === 'hub' && e.data.includes('cameraImage'))).toBe(true);
-      expect(sseD.events.some((e) => e.event === 'hub' && e.data.includes('cameraImage'))).toBe(false);
+      expect(sseA.events.slice(1)).toEqual([['hub', expect.objectContaining({ type: 'cameraImage' })]]);
+      expect(sseD.events.slice(1)).toEqual([]);
 
       s.pairing.setCameras(allowed.id, false);
-      await new Promise((r) => setTimeout(r, 20));
-      expect(sseA.events.some((e) => e.event === 'access' && JSON.parse(e.data).cameras === false)).toBe(true);
+      await sseA.arrived();
+      expect(sseA.events).toContainEqual(['access', { cameras: false }]);
       expect(s.cameras.revoke).toHaveBeenCalledWith(false);
     } finally {
-      sseA.close();
-      sseD.close();
+      sseA.response.destroy();
+      sseD.response.destroy();
     }
   });
 });

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { calendarDays, calendarNext, readCalendar, type Calendar } from '../../src/widgets/calendar';
+import { busyTime } from '../helpers/busy-for';
 
 // What the hub says of its calendars, read with care, and what the widget makes of it in the time zone of the hub.
 
@@ -66,12 +67,12 @@ test('a day of the hub is a day in its time zone, also at night and for a device
 
 test('a full calendar (eight calendars of 300) is read and laid out in days quickly, also on a slow tablet', () => {
   const many = { ...raw, events: Array.from({ length: 2400 }, (_, i) => ({ calendar: ['a', 'b'][i % 2], title: `Afspraak ${i}`, location: null, start: NOW + i * 600_000, end: NOW + i * 600_000 + 1_800_000 })) };
-  const started = performance.now();
+  const started = busyTime();
   const calendar = readCalendar(many)!;
   calendarDays(calendar, NOW, { count: 7, past: true });
   calendarNext(calendar, NOW, {});
   expect(calendar.events).toHaveLength(2400);
-  expect(performance.now() - started).toBeLessThan(250);
+  expect(busyTime() - started).toBeLessThan(250);
 });
 
 test('away from home the calendars come without names or sources: they are read all the same, without a name', () => {

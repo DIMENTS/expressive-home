@@ -1,7 +1,7 @@
 // The app on the hub as it runs there, with a stand-in for Homey: the real server bundle over the anonymised camper.
 // A second port is the hand of the test: making codes, taking devices away, and letting the hub report something.
 import { createServer } from 'node:http';
-import { appendFileSync, cpSync, mkdtempSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +15,12 @@ const settings = new Map();
 // a copy, so a test can make another version of it
 const folder = mkdtempSync(join(tmpdir(), 'mh-smoke-'));
 cpSync(at('../homey-app/public'), folder, { recursive: true });
+/** What the house adds itself, as Homey gives an app a folder for that. */
+const userdata = mkdtempSync(join(tmpdir(), 'mh-smoke-userdata-'));
 const listeners = new Map();
 let refuse = false;
+/** How often there was an update of the app. */
+let version = 0;
 
 /** The hub itself over HTTP, as the app reaches it with the key for flows. */
 const FLOW_KEY = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:11111111-2222-3333-4444-555555555555:0123456789abcdef';
@@ -150,6 +154,17 @@ const card = {
   trigger: async (tokens, state) => { pressed.push({ ...tokens, started: buttons.filter((button) => runs({ button }, state)) }); },
 };
 
+/** What widgets keep: the files of it, and what the app knows of them. */
+const emptyStores = () => rmSync(join(userdata, 'stores'), { recursive: true, force: true });
+/** All of the folder of the app, and what the app knows of it. An app that runs still has it, and writes what waits when it stops. */
+const forgetKept = () => {
+  for (const key of ['widgetStores', 'sharedFiles', 'filesKey']) settings.delete(key);
+  for (const name of readdirSync(userdata)) rmSync(join(userdata, name), { recursive: true, force: true });
+};
+let forgetting = false;
+/** The key of that folder, while the hub does not have it. */
+let filesKey;
+
 let app = null;
 let address = async () => '127.0.0.1:80';
 
@@ -196,13 +211,13 @@ async function start() {
   app = await startHomeServer({
     homey: {
       version: '13.5.5',
-      settings: { get: (key) => settings.get(key), set: (key, value) => { settings.set(key, structuredClone(value)); } },
+      settings: { get: (key) => settings.get(key), set: (key, value) => { settings.set(key, structuredClone(value)); }, unset: (key) => { settings.delete(key); } },
       api: { getOwnerApiToken: async () => 'token', getLocalUrl: async () => `http://127.0.0.1:${local.address().port}` },
       cloud: { getHomeyId: async () => '5f2a00000000000000000c81', getLocalAddress: () => address() },
       flow: { getTriggerCard: () => card },
       insights: sdkInsights,
     },
-    HomeyAPIV3Local: FakeApi, folder, port, log: () => {}, addressTimeout: 300,
+    HomeyAPIV3Local: FakeApi, folder, userdata, port, log: () => {}, addressTimeout: 300,
   });
   own.server = app;
 }
@@ -226,7 +241,7 @@ const actions = {
   '/buttons': ({ names }) => { buttons = names; onUpdate(); return true; },
   '/pressed': () => pressed,
   // a hub on which a dashboard was kept once, as after a first start: the first device that pairs gets no onboarding
-  '/reset': () => { widgets = hubWidgets(); buttons = []; pressed = []; settings.delete('dashboardButtons'); settings.set('sharedLayouts', { revision: 1, layouts: {}, sectionSeeds: {} }); settings.delete('sharedLooks'); settings.delete('wallNight'); settings.delete('flowKey'); revoked = false; started = []; return true; },
+  '/reset': () => { widgets = hubWidgets(); buttons = []; pressed = []; settings.delete('dashboardButtons'); settings.set('sharedLayouts', { revision: 1, layouts: {}, sectionSeeds: {} }); settings.delete('sharedLayoutsKept'); settings.delete('sharedWidgetsKept'); settings.delete('sharedLooks'); settings.delete('sharedTemplates'); settings.delete('wallNight'); settings.delete('flowKey'); forgetKept(); forgetting = true; revoked = false; started = []; return true; },
   // a hub nobody arranged yet, as after installing the app: before the next start
   '/fresh': () => { settings.delete('sharedLayouts'); settings.delete('sharedLooks'); return true; },
   '/flowkey': async ({ key }) => ({ result: await app.setFlowKey(key ?? FLOW_KEY) }),
@@ -242,8 +257,44 @@ const actions = {
   '/theme': ({ id }) => app.setHouseTheme(id),
   '/mode': ({ mode }) => { app.setHouseMode(mode); return true; },
   '/looks-reset': () => { app.resetLooks(); return true; },
-  '/rebuild': () => { appendFileSync(join(folder, 'index.html'), '<!-- another version -->'); return true; },
-  '/stop': async () => { await app.close(); return true; },
+  // an update of the app: every script has another name, and those of before are gone
+  '/rebuild': () => {
+    const assets = join(folder, 'assets');
+    const scripts = readdirSync(assets).filter((name) => name.endsWith('.js'));
+    version += 1;
+    const renamed = new Map(scripts.map((name) => [name, name.replace(/(?:\.v\d+)?\.js$/, `.v${version}.js`)]));
+    for (const path of [join(folder, 'index.html'), ...scripts.map((name) => join(assets, name))]) {
+      let text = readFileSync(path, 'utf8');
+      for (const [from, to] of renamed) text = text.replaceAll(from, to);
+      writeFileSync(path, text);
+    }
+    for (const [from, to] of renamed) renameSync(join(assets, from), join(assets, to));
+    return true;
+  },
+  // one script that cannot be had for a while, though it belongs to this version
+  '/script': ({ name, there }) => {
+    const assets = join(folder, 'assets');
+    for (const file of readdirSync(assets)) {
+      if (file.startsWith(`${name}-`) && !there) renameSync(join(assets, file), join(assets, `away.${file}`));
+      if (file.startsWith(`away.${name}-`) && there) renameSync(join(assets, file), join(assets, file.slice('away.'.length)));
+    }
+    return true;
+  },
+  // the door for a device away from home, as the cloud of the hub passes a question on to the app
+  '/door': (body) => app.door(body),
+  '/awaycode': ({ role = null }) => app.awayCode(role),
+  // while the app is stopped: a hub that was put back can lack the key of its files, or the files
+  '/files-key': ({ on }) => {
+    if (on) settings.set('filesKey', filesKey);
+    else { filesKey = settings.get('filesKey'); settings.delete('filesKey'); }
+    return true;
+  },
+  '/empty-stores': () => { emptyStores(); return true; },
+  // all that lies in the folder of the app
+  '/disk': () => readdirSync(userdata, { recursive: true }).sort(),
+  // what the app keeps in its settings under a name
+  '/setting': ({ key }) => settings.get(key) ?? null,
+  '/stop': async () => { await app.close(); if (forgetting) forgetKept(); forgetting = false; return true; },
   '/start': async () => { await start(); return true; },
 };
 createServer(async (request, response) => {

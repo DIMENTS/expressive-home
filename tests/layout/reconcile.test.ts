@@ -3,13 +3,15 @@ import type { Device, Flow, HomeySnapshot } from '../../src/homey/types';
 import { boardFromLayout } from '../../src/layout/board';
 import { applyEdit } from '../../src/layout/edit';
 import { freezeOverview } from '../../src/layout/freeze';
-import { reconcile } from '../../src/layout/reconcile';
+import { reconcile, sameLayout } from '../../src/layout/reconcile';
 import { defaultHubLayout, flowRef, valueRef, type HeroChoice, type HubLayout } from '../../src/layout/types';
 import { tilesFor } from '../../src/dashboard/classify';
 import { climate, dimLamp, dish, motion, plug } from '../dashboard/samples';
 import { cap, device, snapshot } from '../helpers/build';
 import { camper } from '../helpers/camper';
 import { board, deepFreeze, flowTile, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../helpers/layout';
+import { album, backdrop, roomPhoto } from '../helpers/photos';
+import { aFloor } from '../helpers/plans';
 
 const hub = (devices: Device[], extra: Partial<HomeySnapshot> = {}) => snapshot(devices, { scopes: ['homey'], ...extra });
 const flow = (id: string, name: string, startable = true): Flow => ({ id, name, kind: 'flow', startable });
@@ -124,6 +126,35 @@ test('names of what a condition looks at are kept and follow the hub, also when 
   expect(reconcile(result.layout, hub([{ ...dish, name: 'Router' }, climate], { flows: [flow('f1', 'Uit')] }), 'nl').changed).toBe(false);
 });
 
+/** That layout, with a floor plan in "Buiten" on which one door opens with a contact. */
+const withDoor = (names: Record<string, string>): HubLayout => {
+  const base = sample();
+  const door = { id: 'o-1', kind: 'door' as const, x1: 0, y1: 0, x2: 60, y2: 0, hinge: 'start' as const, side: 1 as const, contact: ref('raam', 'alarm_contact') };
+  const [first, buiten] = base.dashboards;
+  return deepFreeze({ ...base, names: { ...base.names, ...names }, dashboards: [first!, { ...buiten!, sections: [...buiten!.sections!, ownSection('own:plan', [], { plan: { floors: [aFloor('f-in', { doors: [door] })] } })] }] });
+};
+const contact = device({ id: 'raam', name: 'Voordeur', caps: [cap('alarm_contact', { type: 'boolean', title: 'Contactalarm' })] });
+
+test('a contact that is only in a door of a floor plan is known by its name', () => {
+  const layout = withDoor({});
+  const result = reconcile(layout, hub([climate, dish, contact], { flows: [flow('f1', 'Uit')] }), 'nl');
+  expect(result.layout.names).toMatchObject({ raam: 'Voordeur', [valueRef('raam', 'alarm_contact')]: 'Contactalarm' });
+  expect(result.gone).toEqual([]);
+  expect(reconcile(result.layout, hub([climate, dish, contact], { flows: [flow('f1', 'Uit')] }), 'nl').changed).toBe(false);
+});
+
+test('the contact of a door that is gone is gone with that name, and so is its value when the device is still there', () => {
+  const layout = withDoor({ raam: 'Voordeur', [valueRef('raam', 'alarm_contact')]: 'Contactalarm' });
+  const away = reconcile(layout, full(), 'nl');
+  expect(away.gone).toEqual([{ ref: 'raam', name: 'Voordeur', boards: ['d-buiten'], heroFallback: false }]);
+  expect(away.layout).toBe(layout);
+  const bare = reconcile(layout, hub([climate, dish, device({ id: 'raam', name: 'Voordeur' })], { flows: [flow('f1', 'Uit')] }), 'nl');
+  expect(bare.gone).toEqual([{ ref: valueRef('raam', 'alarm_contact'), name: 'Voordeur · Contactalarm', boards: ['d-buiten'], heroFallback: false }]);
+  // and once it is forgotten nothing of it is left to tell
+  const after = reconcile(applyEdit(layout, { type: 'forget-gone', refs: ['raam'] }), full(), 'nl');
+  expect([after.gone, Object.keys(after.layout.names).filter((name) => name.includes('raam'))]).toEqual([[], []]);
+});
+
 test('known forgets what is gone and not referenced', () => {
   const layout = applyEdit(sample(), { type: 'know', refs: ['p1', flowRef('f9')] });
   const result = reconcile(layout, hub([dish], { flows: [flow('f1', 'Uit')] }), 'nl');
@@ -195,4 +226,18 @@ test('what stands on the Overzicht is no news, also when nobody ever said it was
   const flows = [flow('f1', 'Uit'), flow('f2', 'Slaapstand')];
   const layout = { ...sample(), known: ['s1', 'o1'] };
   expect(reconcile(layout, hub([climate, dish], { flows, flowAccess: 'works' }), 'nl').news.map((item) => item.ref)).toEqual([flowRef('f2')]);
+});
+
+test('a layout that differs only in how a room opens counts as changed', () => {
+  expect(sameLayout(sample(), sample())).toBe(true);
+  expect(sameLayout(sample(), { ...sample(), roomsOpen: 'popup' })).toBe(false);
+});
+
+test('layouts that differ only in a photo of the house or an album are not the same', () => {
+  const layout: HubLayout = { ...sample(), backdrop: backdrop('strand'), roomPhotos: { 'z-1': roomPhoto('keuken') }, albums: [album('a-1', 'Zomer', 'zee')] };
+  expect(sameLayout(layout, structuredClone(layout))).toBe(true);
+  expect(sameLayout(layout, { ...layout, albums: [album('a-1', 'Zomer', 'zee', 'kade')] })).toBe(false);
+  expect(sameLayout(layout, { ...layout, roomPhotos: { 'z-1': roomPhoto('keuken', { page: false }) } })).toBe(false);
+  expect(sameLayout(layout, { ...layout, backdrop: backdrop('strand', { veil: 40 }) })).toBe(false);
+  expect(sameLayout(layout, { ...layout, houseSlots: { out: { deviceId: 's1' } } })).toBe(false);
 });

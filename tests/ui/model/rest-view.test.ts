@@ -26,7 +26,7 @@ const look = (input: Partial<Input>, translate = t) =>
 const texts = (input: Partial<Input>, translate = t) => look(input, translate).items.map((item) => item.text);
 
 test('nothing is wrong: nothing is said', () => {
-  expect(look({ devices: [battery(80), tank('t', 'Schoon water', 50)], tanks: { t: 'low' } })).toEqual({ items: [], more: 0, active: new Set() });
+  expect(look({ devices: [battery(80), tank('t', 'Schoon water', 50)], tanks: { t: 'low' } })).toEqual({ items: [], more: 0, active: new Set(), red: false });
 });
 
 test('the order: alarms by name, the hub that does not answer, the battery, the tanks by name', () => {
@@ -56,7 +56,7 @@ test.each([[20, false, false], [19, false, true], [20, true, true], [21, true, t
 );
 
 test.each([null, Number.NaN, 'leeg', true, undefined])('a battery without a number is not empty: %s', (value) => {
-  expect(look({ devices: [battery(value)], before: new Set(['battery']) })).toEqual({ items: [], more: 0, active: new Set() });
+  expect(look({ devices: [battery(value)], before: new Set(['battery']) })).toEqual({ items: [], more: 0, active: new Set(), red: false });
 });
 
 test('a battery is not told when it is off, when there is none, or when it went', () => {
@@ -124,6 +124,38 @@ test('a tank that is watched and has a limit too is told once: the alarm of the 
   expect(texts({ devices: [water], tanks: { w: 'low' }, limits: [note('level', 'warn', 'Water', 'onder 30%', 'w')] })).toEqual(['Water bijna leeg · 10%']);
   expect(texts({ devices: [water], tanks: { w: 'low' }, limits: [note('level', 'alarm', 'Water', 'onder 12%', 'w')] })).toEqual(['Water · onder 12%']);
   expect(look({ devices: [water], tanks: { w: 'low' }, limits: [note('level', 'alarm', 'Water', 'onder 12%', 'w')] }).active).toEqual(new Set(['tank:w']));
+});
+
+test('red is an alarm that is danger now, by day and by night, also when it is one of the more', () => {
+  for (const night of [false, true]) {
+    const red = (input: Partial<Input>): boolean => look({ ...input, night }).red;
+    expect([night, red({ devices: [alarming('Keuken', 'alarm_smoke')] })]).toEqual([night, true]);
+    expect([night, red({ limits: [note('fr', 'alarm', 'Vriezer', 'boven -12 °C')] })]).toEqual([night, true]);
+    expect([night, red({ devices: [alarming('Afstandsbediening', 'alarm_battery'), alarming('Keuken', 'alarm_battery', 'alarm_water')] })]).toEqual([night, true]);
+    const many = ['a', 'b', 'c', 'd'].map((name) => alarming(name, 'alarm_battery'));
+    expect([night, red({ devices: [...many, alarming('z', 'alarm_smoke')] })]).toEqual([night, true]);
+  }
+});
+
+test('empty batteries come after every alarm that is danger now, so they never push one off the screen', () => {
+  const batteries = ['Achterdeur', 'Badkamer', 'Garage'].map((name) => alarming(name, 'alarm_battery'));
+  const smoke = look({ devices: [...batteries, alarming('Rookmelder', 'alarm_smoke')] });
+  expect(smoke.items.map((i) => i.text)).toEqual(['Rookmelder · Melding alarm_smoke', 'Achterdeur · Melding alarm_battery', 'Badkamer · Melding alarm_battery']);
+  expect([smoke.more, smoke.red]).toEqual([1, true]);
+  // a limit the owner chose is danger as well, and the empty battery of a device in danger waits like any other
+  const limits = [note('fr', 'alarm', 'Vriezer', 'boven -12 °C')];
+  expect(texts({ devices: [...batteries, alarming('Aanrecht', 'alarm_battery', 'alarm_water')], limits })).toEqual(['Aanrecht · Melding alarm_water', 'Vriezer · boven -12 °C', 'Aanrecht · Melding alarm_battery']);
+  // and they still come before what is no alarm of a device
+  expect(texts({ devices: [batteries[1]!, batteries[0]!], away: true })).toEqual(['Achterdeur · Melding alarm_battery', 'Badkamer · Melding alarm_battery', 'Je Homey antwoordt niet']);
+});
+
+test('red is not an empty battery, a limit that asks for attention, a tank, maintenance or a hub that does not answer: those can stay for weeks', () => {
+  for (const night of [false, true]) {
+    const low = battery(5, [cap('alarm_battery', { type: 'boolean', value: true, title: 'Batterij-alarm' })]);
+    const devices = [low, alarming('Afstandsbediening', 'alarm_battery'), alarming('Gang', 'alarm_motion'), tank('t', 'Water', 2), sensor('Deur', 3)];
+    const seen = look({ devices, away: true, tanks: { t: 'low' }, limits: [note('k', 'warn', 'Kelder', 'boven 18 °C')], care: CARE, night });
+    expect([night, seen.red, seen.items.length > 0]).toEqual([night, false, !night]);
+  }
 });
 
 test('in English, and without a name', () => {

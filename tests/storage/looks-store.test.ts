@@ -3,7 +3,9 @@ import type { DeviceLook } from '../../src/theme/choose';
 import type { ThemeFile } from '../../src/theme/look';
 import { emptyLooksDoc, normalizeLooksDoc } from '../../src/theme/looks-doc';
 import { LIMITS_LOOKS } from '../../src/theme/theme-file';
-import { LOOKS_KEY, createLooksStore, emptyStoredLooks } from '../../src/storage/looks-store';
+import { LIVE_LOOKS_KEY, LOOKS_KEY, createLooksStore, emptyStoredLooks } from '../../src/storage/looks-store';
+import { createLooksStore as createOldStore } from '../fixtures/v1-1/looks-store';
+import { BY_LAMP, BY_SKY, PAGE_BY_SKY } from '../helpers/live-themes';
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -60,4 +62,69 @@ test('a storage that refuses to write is told, without an error', () => {
   expect(createLooksStore(refusing).save(emptyStoredLooks())).toBe(false);
   const unreadable = { getItem: () => { throw new Error('blocked'); }, setItem: () => {}, removeItem: () => {} };
   expect(createLooksStore(unreadable).load()).toEqual(emptyStoredLooks());
+});
+
+const MINE = 't-avondlicht000000';
+const HOUSE = 't-zee0000000000000';
+const livingLooks = () => ({
+  ...emptyStoredLooks(), role: 'edit' as const, device,
+  own: { themes: [theme(MINE)], boards: {}, live: { themes: { [MINE]: PAGE_BY_SKY } } },
+  hub: { ...emptyLooksDoc(), revision: 3, themes: [theme(HOUSE)], live: { house: { seed: BY_LAMP }, themes: { [HOUSE]: { seed: BY_SKY } } } },
+});
+const without = <T extends { live?: unknown }>({ live: _live, ...rest }: T) => rest;
+
+test('what follows something has a key of its own, for this browser and for the house, which is there only while something does', () => {
+  const storage = memory();
+  const store = createLooksStore(storage);
+  const looks = livingLooks();
+  const plain = { ...looks, own: without(looks.own), hub: without(looks.hub) };
+  store.save(plain);
+  expect([...storage.items.keys()]).toEqual([LOOKS_KEY]);
+  const before = storage.items.get(LOOKS_KEY);
+  expect(store.save(looks)).toBe(true);
+  expect(LIVE_LOOKS_KEY).toBe('dashboard.looks.live');
+  expect(JSON.parse(storage.items.get(LIVE_LOOKS_KEY)!)).toEqual({ own: looks.own.live, hub: looks.hub.live });
+  // the key that a page of before reads is exactly as it was
+  expect(storage.items.get(LOOKS_KEY)).toBe(before);
+  expect(createLooksStore(storage).load()).toEqual(looks);
+  store.save({ ...looks, own: without(looks.own) });
+  expect(JSON.parse(storage.items.get(LIVE_LOOKS_KEY)!)).toEqual({ hub: looks.hub.live });
+  expect(store.load().own).not.toHaveProperty('live');
+  store.save(plain);
+  expect([...storage.items.keys()]).toEqual([LOOKS_KEY]);
+});
+
+test('a page of before that writes its looks again leaves what follows something, also of a theme that it threw away', () => {
+  const storage = memory();
+  const looks = livingLooks();
+  createLooksStore(storage).save(looks);
+  const old = createOldStore(storage);
+  old.save({ ...old.load(), rescue: 4 });
+  expect(createLooksStore(storage).load()).toEqual({ ...looks, rescue: 4 });
+  const kept = old.load();
+  old.save({ ...kept, own: { ...kept.own, themes: [] }, hub: { ...kept.hub!, themes: [] } });
+  const back = createLooksStore(storage).load();
+  expect([back.own.themes, back.own.live, back.hub!.themes, back.hub!.live]).toEqual([[], looks.own.live, [], looks.hub.live]);
+});
+
+test('looks that are gone or cannot be read take nothing along of what this browser follows itself', () => {
+  for (const lost of [null, '{not json', JSON.stringify({ version: 2 })]) {
+    const storage = memory();
+    const looks = livingLooks();
+    createLooksStore(storage).save(looks);
+    if (lost === null) storage.removeItem(LOOKS_KEY);
+    else storage.setItem(LOOKS_KEY, lost);
+    const read = createLooksStore(storage).load();
+    expect([lost, read]).toEqual([lost, { ...emptyStoredLooks(), own: { themes: [], boards: {}, live: looks.own.live } }]);
+    createLooksStore(storage).save({ ...read, role: 'edit' });
+    expect(createLooksStore(storage).load().own.live).toEqual(looks.own.live);
+  }
+  // nonsense under its own key is nothing
+  const storage = memory();
+  createLooksStore(storage).save(livingLooks());
+  for (const nonsense of ['{not json', '7', JSON.stringify({ own: 'sky', hub: [1] }), JSON.stringify({ own: { house: {} } })]) {
+    storage.setItem(LIVE_LOOKS_KEY, nonsense);
+    const { own, hub } = createLooksStore(storage).load();
+    expect([nonsense, 'live' in own, 'live' in hub!]).toEqual([nonsense, false, false]);
+  }
 });

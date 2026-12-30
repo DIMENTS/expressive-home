@@ -32,7 +32,7 @@ export function keptSunOf(raw: string | null, now: number): boolean | null {
   }
 }
 
-/** Whether the weather is heard for the sun: while what is shown, the rest screen or the house follows it. */
-export function followsSun(modes: { shown: ModePreference; resting: ModePreference; house: ModePreference | null }): boolean {
-  return modes.shown === 'sun' || modes.resting === 'sun' || modes.house === 'sun';
+/** Whether the weather is heard for the sun: while what is shown, the rest screen or the house follows it, or a colour of the page follows the sky. */
+export function followsSun(modes: { shown: ModePreference; resting: ModePreference; house: ModePreference | null; sky?: boolean }): boolean {
+  return modes.shown === 'sun' || modes.resting === 'sun' || modes.house === 'sun' || modes.sky === true;
 }

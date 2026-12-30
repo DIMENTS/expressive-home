@@ -1,18 +1,23 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { tilesFor } from '../../dashboard/classify';
-import type { TileSpec } from '../../dashboard/types';
+import type { TileSpec, WidgetSettingValue } from '../../dashboard/types';
 import { widgetRight } from '../../homey/permissions';
 import type { HomeySnapshot } from '../../homey/types';
 import type { BoardView } from '../../layout/board';
 import { tileForValue } from '../../layout/tiles';
 import { BUILT_IN_WIDGETS, type BuiltInWidget } from '../../widgets/catalog';
 import { placedAtHome } from '../../widgets/settings';
-import { widgetText, type WidgetFile } from '../../widgets/widget-file';
-import type { OwnStand } from './own-widgets';
+import { newStoreId, type StoreClient } from '../../widgets/stores';
+import { firstSize, widgetText, type WidgetFile } from '../../widgets/widget-file';
+import type { TemplateKind } from '../../templates/types';
+import type { WidgetFrom } from '../../widgets/widget-library';
+import type { OwnStand, Workbench } from './own-widgets';
 import './own-widgets';
-import type { TileLayout } from '../../layout/types';
+import type { HubLayout, SectionLayout, TileLayout } from '../../layout/types';
 import type { UiContext } from '../app/context';
 import { deviceList, flowList, type FlowRow } from '../model/device-list';
+import { guardsDrawnBy, tilesDrawnBy, tilesNaming } from '../model/face-view';
+import { planChoices, type PlanChoice } from '../model/plan-choices';
 import { richText } from '../parts/rich-text';
 import { sharedStyles } from '../parts/shared-styles';
 import { pickListStyles } from './device-list';
@@ -27,7 +32,8 @@ import './device-list';
 /**
  * "Toevoegen aan ‹sectie›": the devices per room with a search field, and the flows. A plus on a device
  * gives the tiles the app would choose, one on a value a tile for that value; the panel reports `add-tiles` with the
- * tiles and the name for the notice, and stays open so more can be added.
+ * tiles and the name for the notice, and stays open so more can be added. A floor plan stands above them: `add-plan` asks
+ * for a copy of the one of the section `from`, or without that for a new one, and the window closes.
  */
 export class MhAddPanel extends LitElement {
   static override properties = {
@@ -38,6 +44,11 @@ export class MhAddPanel extends LitElement {
     board: { attribute: false },
     single: { type: Boolean },
     newId: { attribute: false },
+    from: { attribute: false },
+    workbench: { type: String },
+    at: { attribute: false },
+    canPlan: { type: Boolean },
+    layout: { attribute: false },
     tab: { state: true },
     query: { state: true },
     own: { state: true },
@@ -53,6 +64,15 @@ export class MhAddPanel extends LitElement {
   declare single: boolean;
   /** A fresh id for a tile. */
   declare newId: () => string;
+  /** Where an own widget of the house is from, as far as that is known. */
+  declare from: (id: string) => WidgetFrom | null;
+  /** Whether own widgets can be made on this screen, or their code read; with `read` the window shows only those, and adds nothing. */
+  declare workbench: Workbench;
+  /** Where the own widgets are gone to at once, for whoever comes from elsewhere: when the window opens, and with a new one while it is open. */
+  declare at: OwnStand | null;
+  /** A floor plan can be made; with the layout as it is kept, for which there are and the room for one more. */
+  declare canPlan: boolean;
+  declare layout: HubLayout | null;
   declare tab: 'devices' | 'flows' | 'widgets';
   declare query: string;
   /** What the part with own widgets shows. */
@@ -70,6 +90,11 @@ export class MhAddPanel extends LitElement {
     this.board = null;
     this.single = false;
     this.newId = () => '';
+    this.from = () => null;
+    this.workbench = 'yes';
+    this.at = null;
+    this.canPlan = false;
+    this.layout = null;
     this.tab = 'devices';
     this.query = '';
     this.own = { kind: 'list' };
@@ -78,24 +103,31 @@ export class MhAddPanel extends LitElement {
 
   static override styles = [sharedStyles, pickListStyles, css`
     .icon { --icon-size: var(--icon-m); }
+    .plans { margin-bottom: var(--space-16); }
     .group { margin: var(--space-16) 0 var(--space-8) var(--space-4); font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); font-weight: var(--weight-strong); color: var(--c-primary); }
   `];
 
   protected override willUpdate(changed: PropertyValues<this>): void {
-    if (!changed.has('open')) return;
-    this.listen(null);
-    if (this.open) {
-      this.apps = null;
-      this.appsAsked = null;
-      this.own = { kind: 'list' };
-      this.tab = 'devices';
-      this.query = '';
+    if (changed.has('open')) {
+      this.listen(null);
+      if (this.open) this.startOver();
     }
+    if (this.open && this.at && (changed.has('open') || changed.has('at'))) [this.tab, this.own] = ['widgets', this.at];
+    this.followStores(this.open && this.tab === 'widgets' ? this.ctx?.widgets?.stores ?? null : null);
+  }
+
+  private startOver(): void {
+    this.apps = null;
+    this.appsAsked = null;
+    this.own = { kind: 'list' };
+    this.tab = this.workbench === 'read' ? 'widgets' : 'devices';
+    this.query = '';
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     for (const stop of this.stopListening.splice(0)) stop();
+    this.followStores(null);
   }
 
   /** While open the panel follows what is on the hub, and the values of the device whose row is open. */
@@ -146,7 +178,26 @@ export class MhAddPanel extends LitElement {
 
   /** A widget of the app: added with its defaults, and with its size as it is usually best. */
   private addWidget(widget: BuiltInWidget): void {
-    this.add([{ kind: 'widget', id: '', size: widget.sizes[0]!, widget: widget.id, settings: {} }], 'device', this.ctx.t(widget.name));
+    // a list keeps its lines in a store of its own, until somebody chooses another one for it
+    const settings: Record<string, WidgetSettingValue> = widget.id === 'list' ? { store: newStoreId() } : {};
+    this.add([{ kind: 'widget', id: '', size: widget.sizes[0]!, widget: widget.id, settings }], 'device', this.ctx.t(widget.name));
+  }
+
+  /** Whether a list can be placed here: not where nothing can be kept, and `wait` until the hub said what it can do. */
+  private get lists(): 'yes' | 'no' | 'wait' {
+    return this.ctx.widgets?.stores?.offered() ?? 'no';
+  }
+
+  /** The stores that are listened to while the widgets are listed, and what stops that. */
+  private followed: StoreClient | null = null;
+  private stopStores: (() => void) | null = null;
+
+  private followStores(stores: StoreClient | null): void {
+    if (stores === this.followed) return;
+    this.stopStores?.();
+    this.followed = stores;
+    this.stopStores = stores?.infos.listen(() => this.requestUpdate()) ?? null;
+    stores?.infos.refresh();
   }
 
   /** A widget of the app; one that needs a right this key lacks is offered all the same, as the layout is of the whole house. */
@@ -156,25 +207,45 @@ export class MhAddPanel extends LitElement {
     const right = widgetRight(widget.id);
     const lacks = right !== null && (this.ctx.status().missingWidgets ?? []).includes(right);
     const atHome = placedAtHome(widget.id) && (this.ctx.widgets?.ownAtHomeOnly?.() ?? false);
+    const waits = widget.id === 'list' && this.lists === 'wait';
     return html`<div data-widget=${widget.id}><div class="row">
       <span class="row-main"><span class="icon"><mh-icon name=${widget.icon}></mh-icon></span><span class="text">${name}<small>${t(widget.about)}</small>${atHome
-        ? html`<small class="needs">${t('add.atHome')}</small>` : lacks ? html`<small class="needs">${t(`widget.needs.${right}`)}</small>` : nothing}</span></span>
-      ${atHome ? nothing : html`<mh-button class="add" variant="icon" label=${t('add.add', { name })} @click=${() => this.addWidget(widget)}><mh-icon name="add_circle" filled></mh-icon></mh-button>`}
+        ? html`<small class="needs">${t('add.atHome')}</small>` : waits ? html`<small class="needs">${t('widget.reading')}</small>` : lacks ? html`<small class="needs">${t(`widget.needs.${right}`)}</small>` : nothing}</span></span>
+      ${atHome || waits ? nothing : html`<mh-button class="add" variant="icon" label=${t('add.add', { name })} @click=${() => this.addWidget(widget)}><mh-icon name="add_circle" filled></mh-icon></mh-button>`}
     </div></div>`;
   }
 
+  /** On how many tiles an own widget stands. */
+  private readonly placed = (id: string): number => this.ctx.widgets?.ownPlaced?.(id) ?? 0;
+
+  /** How many tiles an own widget draws, and how many name it themselves; nothing without the layout. */
+  private readonly drawn = (id: string, kind?: TemplateKind): number => {
+    const snapshot = this.ctx.store.getSnapshot();
+    return this.layout && snapshot ? tilesDrawnBy(this.ctx, this.layout, snapshot, id, kind) : 0;
+  };
+  private readonly guards = (id: string, kinds: readonly TemplateKind[]): string[] => {
+    const snapshot = this.ctx.store.getSnapshot();
+    return this.layout && snapshot ? guardsDrawnBy(this.ctx, this.layout, snapshot, id, kinds) : [];
+  };
+  private readonly named = (id: string): number => (this.layout ? tilesNaming(this.layout, id) : 0);
+
   /** An own widget on this section, with its first size; its settings open at once. */
   private placeOwn(widget: WidgetFile): void {
-    this.add([{ kind: 'widget', id: '', size: widget.sizes[0] ?? 'single', widget: `own:${widget.id}`, settings: {} }], 'device', widgetText(widget.name, this.ctx.t.language));
+    const id = this.newId();
+    const { size, ...span } = firstSize(widget);
+    const keeps = widget.settings.some(({ type }) => type === 'store');
+    this.emitTiles([{ id, spec: { kind: 'widget', id, size, widget: `own:${widget.id}`, settings: keeps ? { store: newStoreId() } : {} }, size, ...span, label: null, icon: null, source: 'device' }], widgetText(widget.name, this.ctx.t.language));
   }
 
   private renderWidgets() {
     const { t } = this.ctx;
-    const own = html`<mh-own-widgets .t=${t} .widgets=${this.ctx.widgets?.own?.() ?? []} .stand=${this.own} ?atHomeOnly=${this.ctx.widgets?.ownAtHomeOnly?.() ?? false}
+    const own = html`<mh-own-widgets .t=${t} .widgets=${this.ctx.widgets?.own?.() ?? []} .stand=${this.own} ?atHomeOnly=${this.ctx.widgets?.ownAtHomeOnly?.() ?? false} ?panel=${this.single}
+      .latest=${this.ctx.widgets?.ownLatest?.() ?? 2} .placed=${this.placed} .faces=${this.ctx.widgets?.faces?.() ?? null} .drawn=${this.drawn} .guards=${this.guards} .named=${this.named} ?heldHere=${this.ctx.widgets?.held?.() ?? false}
+      .from=${this.from} .workbench=${this.workbench} .stores=${this.ctx.widgets?.stores?.infos.get() ?? null} ?noStores=${this.lists === 'no'}
       @stand=${(e: CustomEvent<OwnStand>) => { e.stopPropagation(); this.own = e.detail; }}
       @place-widget=${(e: CustomEvent<{ widget: WidgetFile }>) => { e.stopPropagation(); this.placeOwn(e.detail.widget); }}></mh-own-widgets>`;
-    if (this.own.kind !== 'list') return own;
-    return html`<h3 class="group">${t('add.widgetsOfApp')}</h3><div class="list">${BUILT_IN_WIDGETS.map((widget) => this.renderWidget(widget))}</div>${own}${this.renderApps()}`;
+    if (this.own.kind !== 'list' || this.workbench === 'read') return own;
+    return html`<h3 class="group">${t('add.widgetsOfApp')}</h3><div class="list">${BUILT_IN_WIDGETS.filter(({ id }) => id !== 'list' || this.lists !== 'no').map((widget) => this.renderWidget(widget))}</div>${own}${this.renderApps()}`;
   }
 
   /** Widgets of other apps (a trial): only with the app on the hub, and only with a key that may do everything. */
@@ -205,6 +276,32 @@ export class MhAddPanel extends LitElement {
     this.emitTiles([tile], name);
   }
 
+  /** Worked out anew only when something of it changed: weighing the plans of a house takes a while, and typing draws this each time. */
+  private plans: { of: readonly unknown[]; choices: PlanChoice[] } | null = null;
+
+  private planRows(): PlanChoice[] {
+    const { layout, board, single, ctx: { t } } = this;
+    if (!this.canPlan || !layout || !board) return [];
+    const of = [layout, board.id, single, t];
+    if (!this.plans || of.some((one, i) => one !== this.plans!.of[i])) this.plans = { of, choices: planChoices(layout, { dashboardId: board.id, panel: single }, t) };
+    return this.plans.choices;
+  }
+
+  private addPlan(from: SectionLayout | null): void {
+    this.dispatchEvent(new CustomEvent('add-plan', { detail: { from }, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+  }
+
+  private renderPlans() {
+    const rows = this.planRows();
+    if (rows.length === 0) return nothing;
+    const { t } = this.ctx;
+    return html`<div class="list plans">${rows.map(({ from, name, about, no }) => html`<div data-plan=${from?.id ?? ''}><div class="row">
+      <span class="row-main"><span class="icon"><mh-icon name="map"></mh-icon></span><span class="text">${name}<small>${about}</small>${no ? html`<small class="needs">${t(no)}</small>` : nothing}</span></span>
+      ${no ? nothing : html`<mh-button class="add" variant="icon" label=${t('add.add', { name })} @click=${() => this.addPlan(from)}><mh-icon name="add_circle" filled></mh-icon></mh-button>`}
+    </div></div>`)}</div>`;
+  }
+
   private renderFlow(flow: FlowRow) {
     const { t } = this.ctx;
     return html`<div data-flow=${flow.id}><div class="row">
@@ -220,15 +317,16 @@ export class MhAddPanel extends LitElement {
   }
 
   private renderBody() {
+    if (this.workbench === 'read') return this.renderWidgets();
     const { t, store } = this.ctx;
     const snapshot = store.getSnapshot();
     if (!snapshot || !this.board) return nothing;
     const tabs = html`<mh-choice-group label=${t('add.what')} .value=${this.tab}
       .options=${[{ id: 'devices', label: t('add.devices'), icon: 'devices_other' }, { id: 'flows', label: t('add.flows'), icon: 'play_circle' }, { id: 'widgets', label: t('add.widgets'), icon: 'widgets' }]}
-      @change=${(e: CustomEvent<{ value: 'devices' | 'flows' | 'widgets' }>) => { e.stopPropagation(); this.tab = e.detail.value; }}></mh-choice-group>`;
+      @change=${(e: CustomEvent<{ value: 'devices' | 'flows' | 'widgets' }>) => { e.stopPropagation(); [this.tab, this.own] = [e.detail.value, { kind: 'list' }]; }}></mh-choice-group>`;
     if (this.tab === 'widgets' && this.own.kind !== 'list') return this.renderWidgets();
     // one template around every list: the choice stays the same element, so the focus stays on what was clicked
-    return html`${tabs}${this.renderList(snapshot, this.board)}`;
+    return html`${this.renderPlans()}${tabs}${this.renderList(snapshot, this.board)}`;
   }
 
   private renderList(snapshot: HomeySnapshot, board: BoardView) {
@@ -249,11 +347,12 @@ export class MhAddPanel extends LitElement {
 
   override render() {
     const { t } = this.ctx;
+    const reads = this.workbench === 'read';
     const own = this.tab === 'widgets' ? this.own : { kind: 'list' as const };
     const shared = own.kind === 'share' ? this.ctx.widgets?.own?.().find((widget) => widget.id === own.id) : undefined;
     const target = this.sectionName || (this.single ? t('tileSettings.panelSub') : '');
-    const heading = own.kind === 'import' ? t('ownWidgets.add') : shared ? t('ownWidgets.share', { name: widgetText(shared.name, t.language) }) : t('add.title', { name: target });
-    return html`<mh-sheet .t=${t} ?open=${this.open} heading=${heading} subheading=${this.boardName} icon=${own.kind === 'list' ? 'add' : own.kind === 'import' ? 'download' : 'share'}
+    const heading = own.kind === 'import' ? t('ownWidgets.add') : shared ? t('ownWidgets.share', { name: widgetText(shared.name, t.language) }) : reads ? t('ownWidgets.title') : t('add.title', { name: target });
+    return html`<mh-sheet .t=${t} ?open=${this.open} heading=${heading} subheading=${reads ? '' : this.boardName} icon=${own.kind === 'list' ? (reads ? 'widgets' : 'add') : own.kind === 'import' ? 'download' : 'share'}
       .back=${own.kind !== 'list'} @back=${(e: Event) => { e.stopPropagation(); this.own = { kind: 'list' }; }}
       @close=${(e: Event) => { e.stopPropagation(); this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true })); }}>
       ${this.open ? this.renderBody() : nothing}

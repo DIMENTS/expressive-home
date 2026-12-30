@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { computeTokens, sectionTokens } from '../../src/theme/engine';
 import { BASES, BUILT_IN, KNOB_VALUES, RUSTIG_KNOBS, type KnobName, type Knobs, type ThemeFile } from '../../src/theme/look';
+import { sanitizeCss } from '../../src/theme/css/sanitize';
 import { rustigExpressive } from '../../src/theme/rustig-expressive';
 import { PROTECTED_NAMES, computeLook, dangerRoles, sectionLook, styleOf } from '../../src/theme/styles';
 import type { ShownDensity, ShownSettings } from '../../src/theme/types';
@@ -96,4 +97,17 @@ test('a section re-declares a style’s own values that follow colour roles, so 
   expect(section['--tile-on-bg']).toBe('var(--c-primary)');
   expect(section['--c-primary']).toBe(computeLook(styleOf(builtIn('uitbundig')), settings({ seed: '#a6422a' }), false)['--c-primary']);
   expect(section['--c-error']).toBeUndefined();
+});
+
+test('no theme and no own CSS changes the corner button, the alarm over the whole screen, what is pointed at or the workbench', () => {
+  const names = Object.keys(rustigExpressive.system).filter((name) => /^(corner|full-alarm|point-at|code|workbench)-/.test(name));
+  for (const start of ['corner-button-', 'corner-menu-', 'full-alarm-', 'point-at-', 'code-', 'workbench-']) expect([start, names.some((name) => name.startsWith(start))]).toEqual([start, true]);
+  const own = Object.fromEntries(names.map((name) => [name, /width|size|height|gap/.test(name) ? '1px' : '#00ff00']));
+  for (const mode of ['light', 'dark'] as const) {
+    const before = computeLook(styleOf(rustig), settings({ mode }), false);
+    expect(computeLook(styleOf({ ...rustig, id: 't-0000000000000001', values: { both: own, [mode]: own } }), settings({ mode }), false)).toEqual(before);
+  }
+  for (const [name, value] of Object.entries(own)) {
+    expect([name, PROTECTED_NAMES.includes(`--${name}`), sanitizeCss(`::part(page) { --${name}: ${value} }`, { list: 'wide', keyframes: 'k', version: 2 }).dashboard]).toEqual([name, true, '']);
+  }
 });

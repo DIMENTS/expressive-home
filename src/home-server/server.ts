@@ -16,6 +16,7 @@ import type { Night } from './night';
 import { canViewCameras, type PairedDevice, type Pairing } from './pairing';
 import type { SharedLayouts } from './shared-layouts';
 import type { SharedLooks } from './shared-looks';
+import type { SharedTemplates } from './shared-templates';
 import type { SharedWidgets } from './shared-widgets';
 import type { AppWidgets } from './app-widgets';
 import { parseWants, placedAppWidgets, type HubLive } from './app-live';
@@ -27,6 +28,13 @@ import { ENERGY_PERIODS, periodArgs, slimEnergy, type EnergyPeriod } from '../wi
 import { createDocuments, type Refusal } from './documents';
 import { createWallTablets, knownBoard, type WallAction, type WallResult } from './wall-tablets';
 import { cleanMessage } from '../wall/message';
+import { DOOR_LIMITS, STORES_ASKED, type HomeCan } from '../sync/protocol';
+import type { TemplatesDoc } from '../templates/types';
+import { parseStoreOps } from '../widgets/stores';
+import { parseStoreAsk, parseStoreAsks, parseStoreManage, type WidgetStores } from './widget-stores';
+import { FILE_LIMITS } from '../files/limits';
+import type { FilePart, FilesNo, StoredFile } from '../files/types';
+import { typeOf, type SharedFiles } from './files';
 
 export interface HomeServerDeps {
   pairing: Pairing;
@@ -35,12 +43,18 @@ export interface HomeServerDeps {
   looks: SharedLooks;
   /** The own widgets of the house. */
   widgets: SharedWidgets;
+  /** The templates of the house; absent where they are not kept. */
+  templates?: SharedTemplates;
   /** Widgets of other apps on the hub, through this app; absent where it cannot be done. */
   appWidgets?: AppWidgets;
   /** The live news of those apps for their widgets; absent where it cannot be had. */
   appLive?: HubLive;
   /** The calendars the app reads for the calendar widget; the links stay inside, only appointments come out. */
   calendars?: { read(): CalendarsRead };
+  /** The files of the house; absent where they cannot be kept. */
+  files?: Pick<SharedFiles, 'view' | 'info' | 'piece' | 'add' | 'change' | 'revision' | 'subscribe'>;
+  /** What widgets keep; absent where that cannot be kept. */
+  stores?: Pick<WidgetStores, 'infos' | 'read' | 'write' | 'claim' | 'manage' | 'revision' | 'subscribe'>;
   /** Still camera image proxy; absent where cameras are disabled. */
   cameras?: CameraService;
   /** What a flow said of the night of the wall tablets. */
@@ -104,8 +118,27 @@ const isHomeyWidgetFile = (path: string): boolean => path === '/js/crossframe.js
 const LAYOUT_BODY = 4 * 1024 * 1024;
 /** A few themes at their largest. */
 const LOOKS_BODY = 512 * 1024;
+/** All templates of a house at once, as at the door. */
+const TEMPLATES_BODY = DOOR_LIMITS.templates;
 /** Twenty widgets of apps with fifty long names each. */
 const APP_LIVE_BODY = 128 * 1024;
+/** The largest font with nothing beside it, or the largest photo with its small version and its light map, as text. */
+const FILE_BODY = 3 * 1024 * 1024;
+/** As many changes of files as one question may hold, with the longest names. */
+const FILES_OPS_BODY = 128 * 1024;
+/** All that one widget may keep, a few times over. */
+const STORES_BODY = 512 * 1024;
+/** How often a device may change one store: so many times on end, and once more after every so many milliseconds. */
+const STORE_CHANGES = 20;
+const STORE_CHANGE_MS = 1000;
+/** Each file that is being added stands whole in memory. */
+const ADDING_MOST = 2;
+/** Where the contents of a file are. */
+const FILE_PREFIX = '/api/file/';
+/** What a browser says it asks for when it opens something as a page. */
+const OPENED: readonly unknown[] = ['document', 'iframe', 'frame', 'object', 'embed'];
+/** The status of each reason why nothing was added or changed. */
+const FILES_NO: Partial<Record<FilesNo, number>> = { gone: 404, name: 409, aliases: 409, full: 413, count: 413, disk: 413, 'too-big': 413, kind: 415 };
 /** A stream that a browser no longer reads is closed instead of kept in memory. */
 const MAX_UNSENT = 4 * 1024 * 1024;
 /** A stream this far behind gets no news of apps until it caught up: what it shows of the hub goes first. */
@@ -174,13 +207,15 @@ function cookieOf(request: IncomingMessage): string {
 /** Puts the pairing in the browser, or (an empty token) takes it out. Not readable by a script, only sent to this address. */
 const cookie = (token: string): string => `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token === '' ? 0 : COOKIE_SECONDS}`;
 
-async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
+async function bodyOf(request: IncomingMessage, limit: number, tooLarge = 'too-large'): Promise<Record<string, unknown>> {
   if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) throw new HttpError(415, 'json-only');
+  // said before any of it is read: a browser that is cut off halfway never hears why
+  if (Number(request.headers['content-length']) > limit) throw new HttpError(413, tooLarge);
   const parts: Buffer[] = [];
   let size = 0;
   for await (const part of request as AsyncIterable<Buffer>) {
     size += part.length;
-    if (size > limit) throw new HttpError(413, 'too-large');
+    if (size > limit) throw new HttpError(413, tooLarge);
     parts.push(part);
   }
   try {
@@ -194,6 +229,27 @@ async function bodyOf(request: IncomingMessage, limit: number): Promise<Record<s
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+/** Settles when the browser took all that was written to it, or went away. */
+const taken = (response: ServerResponse): Promise<void> => new Promise((done) => {
+  if (response.destroyed) { done(); return; }
+  const settle = (): void => {
+    response.off('drain', settle);
+    response.off('close', settle);
+    done();
+  };
+  response.on('drain', settle);
+  response.on('close', settle);
+});
+
+/**
+ * Refuses what another site asks for. A browser only says so on a page that came over https, so what holds everywhere is
+ * the pairing: it never goes along from another site.
+ */
+function ofOwnSite(request: IncomingMessage): void {
+  const site = request.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') throw new HttpError(403, 'fetch-site');
+}
+
 /** The status of an answer of the hub that failed; null when it has none. */
 function hubStatus(error: unknown): number | null {
   const { statusCode, status } = (typeof error === 'object' && error !== null ? error : {}) as { statusCode?: unknown; status?: unknown };
@@ -206,6 +262,8 @@ function hubStatus(error: unknown): number | null {
  */
 export function createHomeServer(deps: HomeServerDeps) {
   const streams = new Set<{ response: ServerResponse; deviceId: string; id: string; missed: Set<string> }>();
+  /** This start of the app: the folder with the files is looked at once each start, so what is lost can be another answer after the next. */
+  const boot = randomBytes(6).toString('hex');
   const documents = createDocuments(deps);
   /** Streams that got their last word; what a browser does not take by the next ping is cut off. */
   const ending = new Set<ServerResponse>();
@@ -278,7 +336,7 @@ export function createHomeServer(deps: HomeServerDeps) {
       wall.drop(stream.id);
     });
     const looks = deps.looks.get();
-    send(stream, 'hello', { revision: deps.layouts.get().revision, looks: looks.revision, rescue: looks.rescue, widgets: deps.widgets.get().revision, role, route: deps.hub.route(), ready: deps.hub.snapshot() !== null, night: deps.night.get(), build: deps.build(), stream: stream.id, name, cameras: canViewCameras(paired) });
+    send(stream, 'hello', { revision: deps.layouts.get().revision, looks: looks.revision, rescue: looks.rescue, widgets: deps.widgets.get().revision, role, route: deps.hub.route(), ready: deps.hub.snapshot() !== null, night: deps.night.get(), build: deps.build(), stream: stream.id, name, cameras: canViewCameras(paired), ...(deps.files ? { files: deps.files.revision(), boot } : {}), ...(deps.stores ? { stores: deps.stores.revision() } : {}), ...(deps.templates ? { templates: deps.templates.get().revision } : {}) });
   }
 
   async function control(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -440,9 +498,9 @@ export function createHomeServer(deps: HomeServerDeps) {
   /** When each device last asked to set a mood or change a variable, for at most five of each in ten seconds. */
   const [moodSets, changes] = [new Map<string, number[]>(), new Map<string, number[]>()];
   /** Counts a question to set something, before the hub is asked anything: one too many is refused, whatever it asks. */
-  function counted(asked: Map<string, number[]>, paired: PairedDevice): void {
-    const recent = (asked.get(paired.id) ?? []).filter((at) => Math.abs(now() - at) < LOGIC_WINDOW_MS);
-    if (recent.length >= LOGIC_MOST) throw new HttpError(429, 'too-many');
+  function counted(asked: Map<string, number[]>, paired: PairedDevice, most: number = LOGIC_MOST, window: number = LOGIC_WINDOW_MS): void {
+    const recent = (asked.get(paired.id) ?? []).filter((at) => Math.abs(now() - at) < window);
+    if (recent.length >= most) throw new HttpError(429, 'too-many');
     asked.set(paired.id, [...recent, now()]);
   }
   /** Changes a variable, read afresh: only to a value of its own kind, never text, and only one in a Logic widget of the house with Adjust on. */
@@ -502,6 +560,7 @@ export function createHomeServer(deps: HomeServerDeps) {
     if (refusal.error === 'role') throw new HttpError(403, 'use-only');
     if (refusal.error === 'at-home') throw new HttpError(403, 'at-home');
     if (refusal.error === 'too-big') throw new HttpError(413, 'too-big');
+    if (refusal.error === 'full') throw new HttpError(403, 'full');
     throw new HttpError(400, bad);
   }
 
@@ -528,6 +587,22 @@ export function createHomeServer(deps: HomeServerDeps) {
     const body = await bodyOf(request, WIDGETS_BODY);
     const done = documents.widgetsOps(device(request).role, body['ops']);
     if ('error' in done) refused(done, 'bad-widgets');
+    json(response, 200, done.doc);
+  }
+
+  /** The templates; without them these addresses are not there. */
+  function templatesNow(): TemplatesDoc {
+    const doc = documents.templates();
+    if (!doc) throw new HttpError(404, 'not-found');
+    return doc;
+  }
+
+  async function postTemplates(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (device(request).role !== 'edit') throw new HttpError(403, 'use-only');
+    templatesNow();
+    const body = await bodyOf(request, TEMPLATES_BODY, 'too-big');
+    const done = documents.templatesOps(device(request).role, body['ops']);
+    if ('error' in done) refused(done, 'bad-templates');
     json(response, 200, done.doc);
   }
 
@@ -621,17 +696,19 @@ export function createHomeServer(deps: HomeServerDeps) {
     json(response, 200, { device: result.device, first }, { 'set-cookie': cookie(result.token) });
   }
 
+  /** What a page at home hears that this app can do: own widgets of the second version of their file, keeping something for widgets, templates, and keeping a panel over the whole screen. */
+  const homeCan: HomeCan[] = ['widgets-2', ...(deps.stores ? ['stores' as const] : []), ...(deps.templates ? ['templates' as const] : []), 'panel-full', 'faces', 'pages'];
+
   function session(request: IncomingMessage, response: ServerResponse): void {
     const token = cookieOf(request);
     const found = deps.pairing.find(token);
     if (!found) json(response, 200, { paired: false });
-    else json(response, 200, { paired: true, device: { name: found.name, role: found.role, cameras: canViewCameras(found) }, homeyId: deps.homeyId() }, { 'set-cookie': cookie(token) });
+    else json(response, 200, { paired: true, device: { name: found.name, role: found.role, cameras: canViewCameras(found) }, homeyId: deps.homeyId(), can: homeCan }, { 'set-cookie': cookie(token) });
   }
 
   async function readCamera(method: string, path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (method !== 'GET') throw new HttpError(405, 'method');
-    const fetchSite = request.headers['sec-fetch-site'];
-    if (typeof fetchSite === 'string' && fetchSite !== 'same-origin') throw new HttpError(403, 'fetch-site');
+    ofOwnSite(request);
 
     const rawParts = path.slice('/api/camera/'.length).split('/');
     if (rawParts.length !== 2 || rawParts.some((part) => part === '' || /%2f|%5c/i.test(part))) {
@@ -688,9 +765,179 @@ export function createHomeServer(deps: HomeServerDeps) {
     response.end(result.bytes);
   }
 
+  function library(): NonNullable<HomeServerDeps['files']> {
+    if (!deps.files) throw new HttpError(404, 'none');
+    return deps.files;
+  }
+
+  /** A file as long as the device of a request may see it: what was thrown away only while it may put that back. */
+  function fileFor(request: IncomingMessage, id: string): StoredFile {
+    const { role } = device(request);
+    const file = library().info(id, role === 'edit');
+    if (!file) throw new HttpError(404, 'gone');
+    return file;
+  }
+
+  /** What is behind a number, a piece at a time. That never changes, so a browser may keep it for a day without asking. */
+  async function readFile(method: string, path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (method !== 'GET') throw new HttpError(405, 'method');
+    ofOwnSite(request);
+    if (OPENED.includes(request.headers['sec-fetch-dest'])) throw new HttpError(403, 'fetch-dest');
+    const id = path.slice(FILE_PREFIX.length);
+    const file = fileFor(request, id);
+    const query = new URLSearchParams((request.url ?? '').split('?')[1] ?? '');
+    const [size, light] = [query.get('size') ?? 'whole', query.get('part')];
+    if ((size !== 'whole' && size !== 'small') || (light !== null && light !== 'light')) throw new HttpError(400, 'bad');
+    const part: FilePart = light ?? size;
+
+    const etag = `"${id}-${part}"`;
+    const headers = { 'cache-control': 'private, max-age=86400', etag, 'content-security-policy': "sandbox; default-src 'none'" };
+    if ((request.headers['if-none-match'] ?? '').split(',').some((one) => one.trim().replace(/^W\//, '') === etag)) {
+      response.writeHead(304, headers);
+      response.end();
+      return;
+    }
+
+    const read = async (n: number) => {
+      const piece = await library().piece(id, part, n);
+      // unpaired, or thrown away, while it was read: once something was sent this cuts it off
+      fileFor(request, id);
+      if (!piece) throw new HttpError(404, 'gone');
+      return piece;
+    };
+    const first = await read(0);
+    let { bytes } = first;
+    // kept as the text it came as, and never more than one piece
+    if (part === 'light') bytes = Buffer.from(JSON.stringify({ light: bytes.toString('utf8') }));
+    response.writeHead(200, {
+      'content-type': part === 'light' ? 'application/json; charset=utf-8' : typeOf(file, part, bytes), 'content-length': String(part === 'light' ? bytes.length : first.total), ...headers,
+    });
+    for (let n = 1; n < first.pieces; n += 1) {
+      // the next one is only read when the browser took this one
+      if (!response.write(bytes)) await taken(response);
+      if (response.destroyed) return;
+      ({ bytes } = await read(n));
+    }
+    response.end(bytes);
+  }
+
+  /** The device of a request that changes the files. Asked again once all of it came: its right can be gone by then. */
+  function mayChangeFiles(request: IncomingMessage): PairedDevice {
+    const paired = device(request);
+    if (paired.role !== 'edit') throw new HttpError(403, 'use-only');
+    return paired;
+  }
+  const filesNo = (no: FilesNo): HttpError => new HttpError(FILES_NO[no] ?? 400, no);
+
+  /** When each device added files, and how many are being added now. */
+  const adds = new Map<string, number[]>();
+  let adding = 0;
+  /** The files that are still coming in: of which device, and how much came over its connection by the last ping (-1: there was none yet). */
+  const incoming = new Set<{ deviceId: string; socket: IncomingMessage['socket']; came: number; stop: (why: HttpError) => void }>();
+  /** A file as it comes in, for as long as something comes of it and its device is paired: a silent one would keep its place for minutes. */
+  async function fileBody(request: IncomingMessage, response: ServerResponse, deviceId: string): Promise<Record<string, unknown>> {
+    let end!: (why: HttpError) => void;
+    const stopped = new Promise<never>((_done, fail) => { end = fail; });
+    // with the connection goes what came of it so far
+    const one = { deviceId, socket: request.socket, came: -1, stop: (why: HttpError) => { response.setHeader('connection', 'close'); end(why); } };
+    incoming.add(one);
+    try {
+      return await Promise.race([bodyOf(request, FILE_BODY, 'too-big'), stopped]);
+    } finally {
+      incoming.delete(one);
+    }
+  }
+  async function postFile(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const paired = mayChangeFiles(request);
+    const files = library();
+    if (adding >= ADDING_MOST) throw new HttpError(503, 'busy');
+    counted(adds, paired, FILE_LIMITS.addsPerMinute, 60_000);
+    adding += 1;
+    try {
+      const body = await fileBody(request, response, paired.id);
+      const done = await files.add(mayChangeFiles(request).id, body);
+      if ('no' in done) throw filesNo(done.no);
+      json(response, 200, done);
+    } finally {
+      adding -= 1;
+    }
+  }
+
+  async function postFilesOps(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    mayChangeFiles(request);
+    const files = library();
+    const body = await bodyOf(request, FILES_OPS_BODY, 'too-big');
+    mayChangeFiles(request);
+    const done = await files.change(body['ops']);
+    if ('no' in done) throw filesNo(done.no);
+    json(response, 200, done);
+  }
+
+  /** What widgets keep; without it these addresses are not there. */
+  function widgetStores(): NonNullable<HomeServerDeps['stores']> {
+    if (!deps.stores) throw new HttpError(404, 'not-found');
+    return deps.stores;
+  }
+
+  /** The stores a page asks for, or without any the list of all there are. */
+  function readStores(request: IncomingMessage, response: ServerResponse): void {
+    const { id } = device(request);
+    const stores = widgetStores();
+    const of = new URLSearchParams((request.url ?? '').split('?')[1] ?? '').get('of');
+    if (of === null) { json(response, 200, { stores: stores.infos() }); return; }
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(of);
+    } catch {
+      // not JSON
+    }
+    const asks = parseStoreAsks(raw, STORES_ASKED.home);
+    if (!asks) throw new HttpError(400, 'bad');
+    json(response, 200, { answers: asks.map((ask) => stores.read(ask, { device: id, away: false })) });
+  }
+
+  /** For each device and store: when it may change that as often on end as ever again. */
+  const storeChanges = new Map<string, number>();
+  function countedStore(paired: PairedDevice, id: string): void {
+    const [at, most] = [now(), STORE_CHANGES * STORE_CHANGE_MS];
+    // further away than it can be: the clock was put back
+    for (const [key, full] of storeChanges) if (full <= at || full - at > most) storeChanges.delete(key);
+    const key = `${paired.id} ${id}`;
+    const full = (storeChanges.get(key) ?? at) + STORE_CHANGE_MS;
+    if (full - at > most) throw new HttpError(429, 'too-many');
+    storeChanges.set(key, full);
+  }
+
+  /** Changes what a widget keeps, which is using it; or does something with a store, which is arranging. */
+  async function postStores(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    device(request);
+    const stores = widgetStores();
+    const body = await bodyOf(request, STORES_BODY, 'too-big');
+    // the owner can have taken the device away while it was sending, or its right
+    const paired = device(request);
+    if (Object.hasOwn(body, 'manage')) {
+      if (paired.role !== 'edit') throw new HttpError(403, 'use-only');
+      const op = parseStoreManage(body['manage']);
+      if (!op) throw new HttpError(400, 'bad');
+      if (stores.manage(op) !== 'ok') throw new HttpError(403, 'none');
+      json(response, 200, { stores: stores.infos() });
+      return;
+    }
+    const ask = parseStoreAsk(body);
+    if (!ask) throw new HttpError(400, 'bad');
+    countedStore(paired, ask.id);
+    const ops = parseStoreOps(body['ops']);
+    if (!ops) throw new HttpError(400, 'bad');
+    json(response, 200, { answer: stores.write(ask, ops, { device: paired.id, away: false }) });
+  }
+
   async function api(method: string, path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (path.startsWith('/api/camera/')) {
       await readCamera(method, path, request, response);
+      return;
+    }
+    if (path.startsWith(FILE_PREFIX)) {
+      await readFile(method, path, request, response);
       return;
     }
     switch (`${method} ${path}`) {
@@ -731,6 +978,13 @@ export function createHomeServer(deps: HomeServerDeps) {
       case 'GET /api/timeline': await readForWidgets(request, response, 'timeline'); return;
       case 'GET /api/widgets': device(request); json(response, 200, deps.widgets.get()); return;
       case 'POST /api/widgets': await postWidgets(request, response); return;
+      case 'GET /api/templates': device(request); json(response, 200, templatesNow()); return;
+      case 'POST /api/templates': await postTemplates(request, response); return;
+      case 'GET /api/files': { const { role } = device(request); json(response, 200, library().view(role)); return; }
+      case 'POST /api/files': await postFile(request, response); return;
+      case 'POST /api/files-ops': await postFilesOps(request, response); return;
+      case 'GET /api/stores': readStores(request, response); return;
+      case 'POST /api/stores': await postStores(request, response); return;
       case 'GET /api/app-widgets': device(request); json(response, 200, deps.appWidgets ? await deps.appWidgets.list() : { state: 'no-key', widgets: [] }); return;
       case 'POST /api/app-widget-api': await appWidgetApi(request, response); return;
       case 'POST /api/app-live': await appLivePost(request, response); return;
@@ -824,6 +1078,9 @@ export function createHomeServer(deps: HomeServerDeps) {
   });
   const stopLooks = deps.looks.subscribe((revision, reset) => { for (const stream of [...streams]) send(stream, 'looks', { revision, reset }); });
   const stopWidgets = deps.widgets.subscribe((revision) => { for (const stream of [...streams]) send(stream, 'widgets', { revision }); });
+  const stopFiles = deps.files?.subscribe((revision) => { for (const stream of [...streams]) send(stream, 'files', { revision }); });
+  const stopStores = deps.stores?.subscribe((id, revision) => { for (const stream of [...streams]) send(stream, 'store', { id, revision }); });
+  const stopTemplates = deps.templates?.subscribe((revision) => { for (const stream of [...streams]) send(stream, 'templates', { revision }); });
   const stopNight = deps.night.subscribe(() => { for (const stream of [...streams]) send(stream, 'night', deps.night.get()); });
   const stopFlowKey = deps.flowKey.subscribe(() => {
     deps.appLive?.restart();
@@ -838,6 +1095,7 @@ export function createHomeServer(deps: HomeServerDeps) {
       ending.add(stream.response);
       stream.response.end();
     }
+    for (const one of incoming) if (one.deviceId === id) one.stop(new HttpError(401, 'not-paired'));
     deps.cameras?.revoke(deps.pairing.list().some(canViewCameras));
   });
   const stopRole = deps.pairing.onRole((id, role) => { for (const stream of [...streams]) if (stream.deviceId === id) send(stream, 'role', { role }); });
@@ -858,6 +1116,10 @@ export function createHomeServer(deps: HomeServerDeps) {
   });
   const ping = deps.setInterval(() => {
     for (const response of [...ending]) response.destroy();
+    for (const one of incoming) {
+      if (one.socket.bytesRead === one.came) one.stop(new HttpError(503, 'busy'));
+      one.came = one.socket.bytesRead;
+    }
     for (const stream of [...streams]) {
       send(stream, 'ping', {});
       catchUp(stream);
@@ -901,6 +1163,9 @@ export function createHomeServer(deps: HomeServerDeps) {
       stopLayouts();
       stopLooks();
       stopWidgets();
+      stopFiles?.();
+      stopStores?.();
+      stopTemplates?.();
       stopNight();
       stopFlowKey();
       stopPairing();

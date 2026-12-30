@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { tipSeen } from './touch';
 
 // The lawnmower, oven, hob, fridge-freezer, cooker hood and dehumidifier of the example house, and its calendar: narrow and
 // wide on a laptop, a tablet and a phone, light, dark and compact; switching on what gets hot asks first; the calendar's window.
@@ -12,6 +13,7 @@ const TAGS = [...KINDS.map(([kind]) => `mh-${kind}-tile`), 'mh-widget-tile'];
 
 async function open(browser: Browser, options: BrowserContextOptions, theme: { mode?: 'light' | 'dark'; density?: 'comfortable' | 'compact' } = {}) {
   const context = await browser.newContext(options);
+  await tipSeen(context);
   const page = await context.newPage();
   const problems: string[] = [];
   const outside: string[] = [];

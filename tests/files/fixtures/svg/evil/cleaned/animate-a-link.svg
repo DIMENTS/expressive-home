@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><a id="a"><path d="M0 0h1v1z"/></a><animate href="#a" attributeName="href" values="javascript:alert(1)"/><path d="M4 4h16v16H4z"/></svg>

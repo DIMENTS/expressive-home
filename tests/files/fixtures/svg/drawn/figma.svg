@@ -1,0 +1,21 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_12_34)">
+<mask id="mask0_12_34" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="2" y="2" width="20" height="20">
+<circle cx="12" cy="12" r="10" fill="#D9D9D9" style="fill:#D9D9D9;fill:color(display-p3 0.8510 0.8510 0.8510);fill-opacity:1;"/>
+</mask>
+<g mask="url(#mask0_12_34)">
+<rect x="2" y="2" width="20" height="20" fill="url(#paint0_radial_12_34)" style=""/>
+</g>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M12 6C8.68629 6 6 8.68629 6 12H9C9 10.3431 10.3431 9 12 9V6Z" fill="#E3F2FD" fill-opacity="0.72" style="fill:#E3F2FD;fill:color(display-p3 0.8902 0.9490 0.9922);fill-opacity:0.72;"/>
+<path d="M5 19L19 5" stroke="#0D47A1" style="stroke:#0D47A1;stroke:color(display-p3 0.0510 0.2784 0.6314);stroke-opacity:1;" stroke-width="1.5" stroke-linecap="round"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_12_34" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(12 12) rotate(90) scale(10)">
+<stop stop-color="#42A5F5" style="stop-color:#42A5F5;stop-color:color(display-p3 0.2588 0.6471 0.9608);stop-opacity:1;"/>
+<stop offset="1" stop-color="#1565C0" style="stop-color:#1565C0;stop-color:color(display-p3 0.0824 0.3961 0.7529);stop-opacity:1;"/>
+</radialGradient>
+<clipPath id="clip0_12_34">
+<rect width="24" height="24" fill="white" style="fill:white;fill-opacity:1;"/>
+</clipPath>
+</defs>
+</svg>

@@ -1,0 +1,25 @@
+{
+  "format": "expressive-home-widget",
+  "version": 2,
+  "id": "whole",
+  "name": "Whole",
+  "description": "A whole dashboard of one word.",
+  "widgetVersion": "1.0.0",
+  "permissions": [],
+  "sizes": {
+    "cols": [
+      4,
+      4
+    ],
+    "rows": [
+      3,
+      3
+    ],
+    "panel": true,
+    "full": true
+  },
+  "settings": [],
+  "html": "<p>Whole</p>",
+  "css": "body { background: var(--c-primary-container); } p { margin: 60px; font-size: 90px; }",
+  "js": "function onHomeyReady(Homey) { Homey.ready(); }"
+}

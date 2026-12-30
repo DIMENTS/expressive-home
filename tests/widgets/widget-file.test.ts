@@ -31,7 +31,7 @@ test('a good file comes back whole, with every text in both languages where it w
 test.each([
   ['no object', 'x', 'not-a-widget'],
   ['another format', { ...good(), format: 'expressive-home-theme' }, 'not-a-widget'],
-  ['a newer version', { ...good(), version: 2 }, 'too-new'],
+  ['a newer version', { ...good(), version: 3 }, 'too-new'],
   ['a bad id', { ...good(), id: 'Not An Id' }, 'bad-field'],
   ['the id of an object', { ...good(), id: '__proto__' }, 'bad-field'],
   ['no name', { ...good(), name: '' }, 'bad-field'],

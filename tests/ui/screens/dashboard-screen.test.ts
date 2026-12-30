@@ -1,18 +1,45 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import '../../../src/ui/tiles/index';
 import '../../../src/ui/screens/dashboard-screen';
-import { DIM_CLOSE_MS, MhDashboard } from '../../../src/ui/screens/dashboard-screen';
-import type { DashboardStatus } from '../../../src/ui/app/context';
+import { DIM_CLOSE_MS, MhDashboard, SWIPE_BACK_MS, SWIPE_SETTLE_MS } from '../../../src/ui/screens/dashboard-screen';
+import type { DashboardStatus, UiContext } from '../../../src/ui/app/context';
+import { NOTHING_FREE, type FreePlaces } from '../../../src/theme/css/free-places';
+import { PLAIN_BOX } from '../../../src/ui/own-css';
+import { BACKDROP_PARTS } from '../../../src/ui/part-names';
 import type { HeroSpec } from '../../../src/dashboard/types';
 import { boardFromDashboard, boardFromLayout, type BoardView } from '../../../src/layout/board';
-import type { DashboardLayout } from '../../../src/layout/types';
+import { ROOMS_ID, roomBoardId, type DashboardLayout, type SectionLayout, type TileLayout } from '../../../src/layout/types';
+import type { PlanSpot } from '../../../src/plan/types';
 import { board, flowTile, heroSection, overview, ownSection, sensorTile, tileLayout } from '../../helpers/layout';
 import { deepText } from '../../helpers/deep';
+import { deepActiveElement } from '../../../src/ui/parts/focus-trap';
 import type { MhMenu } from '../../../src/ui/parts/menu';
+import type { MhBoardSketch } from '../../../src/ui/screens/board-sketch';
+import type { MhPlanSection } from '../../../src/ui/screens/plan-section';
+import type { RailBoard } from '../../../src/ui/screens/rail';
+import type { MhSection } from '../../../src/ui/screens/section';
+import { rustigExpressive } from '../../../src/theme/rustig-expressive';
 import { inside, mount, record, settle } from '../../helpers/mount';
+import { planRoom, settled } from '../../helpers/plan-section';
+import { aFloor, aSpot } from '../../helpers/plans';
 import type { LayoutEdit } from '../../../src/layout/edit';
+import { parseWidgetFile } from '../../../src/widgets/widget-file';
+import { createSmartClock } from '../../../src/smart/clock';
+import type { ScreenKind } from '../../../src/smart/screens';
 import { camper } from '../../helpers/camper';
+import { createFileLookup } from '../../../src/files/resolve';
+import type { SeenFile } from '../../../src/files/types';
+import { BUILT_IN } from '../../../src/theme/look';
+import { lightMapOf, lightText, shownVeil, type LightMap } from '../../../src/theme/photo-light';
+import { overPhoto, overPhotoTokens, styleOf } from '../../../src/theme/styles';
+import type { MhBackdrop } from '../../../src/ui/backdrop';
+import { coloursOn, veilUnder } from '../../../src/ui/model/backdrop-view';
+import { fakeFiles, filesContext } from '../../helpers/files';
+import { drawn, eveningLake, whiteBeach, type Picture } from '../../helpers/light-photos';
+import { backdrop } from '../../helpers/photos';
+import { structure } from '../../helpers/structure';
+import '../../helpers/shadow-focus';
 
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -30,6 +57,15 @@ test('the ready dashboard shows the hero and every section', async () => {
   expect(all(element, 'mh-section')).toHaveLength(7);
   const left = all(element, '.col')[0]!;
   expect([...left.querySelectorAll('mh-section')].map((s) => (s as HTMLElement & { section: { kind: string } }).section.kind)).toEqual(['lights', 'switches']);
+});
+
+test('the hero is told how close together everything stands, as every section is', async () => {
+  const { element } = await setup({ density: 'compact' });
+  const densities = () => new Set(all(element, 'mh-hero, mh-section').map((block) => `${block.localName} ${(block as HTMLElement & { density: string }).density}`));
+  expect(densities()).toEqual(new Set(['mh-hero compact', 'mh-section compact']));
+  element.density = 'phone';
+  await settle(element);
+  expect(densities()).toEqual(new Set(['mh-hero phone', 'mh-section phone']));
 });
 
 test('while loading there is a skeleton and the chip says Verbinden…', async () => {
@@ -186,6 +222,29 @@ test('a section with a flow shows the missing right', async () => {
   const { element } = await setup({ board: view(ownBoard()) }, { canStartFlows: false });
   const notes = (all(element, 'mh-section') as SectionEl[]).map((section) => [section.section.id, section.note]);
   expect(notes).toEqual([['own:a', ''], ['own:b', 'Deze sleutel mag geen flows starten.']]);
+});
+
+test('of flows that are not on this screen nothing is said; where the dashboard is arranged they are, and so is why they cannot be started', async () => {
+  let screen: ScreenKind = 'laptop';
+  const { element, ctx } = await setup({ board: view(board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13'), { ...flowTile('t-2', 'flow-1'), screens: ['phone'] }])])) }, { canStartFlows: false });
+  const [section] = all(element, 'mh-section') as MhSection[];
+  const smart = createSmartClock({ store: ctx.store, t: () => ctx.t, screen: () => screen });
+  onTestFinished(() => { smart.dispose(); });
+  smart.watch({ tiles: section!.section.tiles.map((spec) => ({ spec, sectionId: 'own:a' })), sections: [{ id: 'own:a', tileIds: ['t-1', 't-2'] }] });
+  const note = async (props: Partial<MhDashboard> = {}) => {
+    Object.assign(element, props);
+    await settle(element);
+    return section!.note;
+  };
+  const why = 'Deze sleutel mag geen flows starten.';
+  expect(await note({ ctx: { ...ctx, smart } })).toBe('');
+  expect(await note({ editing: true })).toBe(why);
+  expect(await note({ editing: false, density: 'phone', sizing: true })).toBe(why);
+  expect(await note({ sizing: false })).toBe('');
+  // and it follows what the screen is
+  screen = 'phone';
+  smart.refresh();
+  expect(await note()).toBe(why);
 });
 
 test('while editing there is an edit bar, and every column ends with Sectie toevoegen', async () => {
@@ -417,6 +476,111 @@ test('the menu closes when its tile disappears or the edit mode ends', async () 
   expect(e.element.shadowRoot!.querySelector<MhMenu>('mh-menu.tile-menu')?.open ?? false).toBe(false);
 });
 
+describe('a tile on a floor plan, while arranging', () => {
+  beforeEach(() => { planRoom({ w: 1000, h: 400 }); });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  const onPlan = (tile: TileLayout, ...at: PlanSpot[]): TileLayout => ({ ...tile, at });
+  const temperature = (id: string, label: string) => sensorTile(id, 'device-13', 'measure_temperature', { label });
+  /** Two that lie so close together that no zoom takes them apart, one with two places, one on another floor and one beneath the plan. */
+  const planBoard = (tiles: TileLayout[] = [
+    onPlan(temperature('t-1', 'Binnen'), aSpot({ x: 100 }), aSpot({ x: 900 })), onPlan(temperature('t-2', 'Buiten'), aSpot({ x: 500 })), onPlan(temperature('t-3', 'Zolder'), aSpot({ x: 503 })), sensorTile('t-4', 'device-13', 'measure_temperature', { label: 'Los' }),
+    onPlan(temperature('t-5', 'Boven'), aSpot({ floor: 'f-up' })),
+  ]) => board('d-1', [ownSection('own:a', tiles, { plan: { floors: [aFloor(), aFloor('f-up')] }, name: 'Huis' }), ownSection('own:b', [flowTile('t-9', 'flow-1')], { name: 'Buiten', column: 'right' })]);
+
+  async function arranging() {
+    const e = await editing(planBoard());
+    const section = () => all(e.element, 'mh-section')[0] as MhSection;
+    const plan = () => section().shadowRoot!.querySelector<MhPlanSection>('mh-plan-section')!;
+    const quiet = async () => { await settle(e.element); await settled(section()); if (plan()) await settled(plan()); await settle(e.element); };
+    const inPlan = (selector: string) => [...plan().shadowRoot!.querySelectorAll<HTMLElement>(selector)];
+    const button = (id: string) => inPlan('mh-plan-point').find(({ dataset }) => dataset['id'] === id)!.shadowRoot!.querySelector<HTMLElement>('.touch')!;
+    const tap = async (on: HTMLElement) => { on.focus(); on.click(); await quiet(); };
+    const close = async () => { e.menu().dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true })); await quiet(); };
+    const pick = async (group: string, id: string) => { await e.choose(group, id); await quiet(); };
+    const redraw = async (tiles: TileLayout[]) => { e.element.board = view(planBoard(tiles)); await quiet(); };
+    await quiet();
+    return { ...e, section, plan, inPlan, button, tap, close, pick, redraw, quiet };
+  }
+
+  test('has the menu of a tile at its point, and the point has the focus again after it', async () => {
+    const e = await arranging();
+    await e.tap(e.button('t-1@0'));
+    expect([e.menu().open, e.menu().label, e.menu().anchor]).toEqual([true, 'Menu van Binnen', e.button('t-1@0')]);
+    expect(e.shown().map(([title]) => title)).toEqual(['Binnen', 'Formaat', '', '']);
+    e.button('t-1@0').blur();
+    await e.close();
+    expect([e.menu().open, deepActiveElement()]).toEqual([false, e.button('t-1@0')]);
+    // a second tap closes it as well, and of a tile with two places it is at the one that was tapped
+    await e.tap(e.button('t-1@1'));
+    expect([e.menu().open, e.menu().anchor]).toEqual([true, e.button('t-1@1')]);
+    await e.tap(e.button('t-1@1'));
+    expect(e.menu().open).toBe(false);
+    // beneath the plan nothing is different
+    await e.openMenu('t-4');
+    expect([e.menu().open, e.menu().anchor]).toEqual([true, e.tile('t-4')]);
+  });
+
+  test('stands right under what was tapped', async () => {
+    const e = await arranging();
+    vi.spyOn(e.button('t-1@0'), 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 100, y: 200, width: 48, height: 48 }));
+    vi.spyOn(e.element.shadowRoot!.querySelector('main')!, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 80, y: 0, width: 1000, height: 900 }));
+    await e.tap(e.button('t-1@0'));
+    const { style } = e.element.shadowRoot!.querySelector<HTMLElement>('.menu-anchor')!;
+    expect([style.getPropertyValue('--_top'), style.getPropertyValue('--_right')]).toEqual(['248px', '932px']);
+  });
+
+  test('can be set, moved and taken away from there', async () => {
+    const e = await arranging();
+    const opens = record(e.element, 'open-tile');
+    await e.tap(e.button('t-1@0'));
+    await e.pick('tile', 'settings');
+    // the window gives the focus back to what had it as it opened
+    expect([opens, deepActiveElement()]).toEqual([[{ tileId: 't-1' }], e.button('t-1@0')]);
+    await e.tap(e.button('t-1@0'));
+    await e.pick('move', 'back');
+    await e.tap(e.button('t-1@0'));
+    await e.pick('remove', 'remove');
+    expect(e.edits.map(({ edit }) => edit)).toEqual([{ type: 'move-tile', dashboardId: 'd-1', tileId: 't-1', toSectionId: 'own:a', index: 1 }, { type: 'remove-tile', dashboardId: 'd-1', tileId: 't-1' }]);
+  });
+
+  test('has the focus after it was moved, and so has what stands there after one was taken away', async () => {
+    const e = await arranging();
+    const tiles = planBoard().sections![0]!.tiles;
+    await e.tap(e.button('t-1@0'));
+    await e.pick('move', 'back');
+    (deepActiveElement() as HTMLElement | null)?.blur();
+    await e.redraw([tiles[1]!, tiles[0]!, ...tiles.slice(2)]);
+    expect([inside(e.element, '[aria-live="polite"]').textContent, deepActiveElement()]).toEqual(['Binnen staat nu op plek 2 van 5 in Huis.', e.button('t-1@0')]);
+    (deepActiveElement() as HTMLElement).blur();
+    await e.redraw(tiles.slice(1));
+    await e.element.focusTileAt('own:a', 0);
+    // one that lies in a bundle is seen as that
+    expect(deepActiveElement()).toBe(e.inPlan('.bundle')[0]);
+    // of one on a floor that is not shown there is nothing to see: the place to add a tile has it
+    (deepActiveElement() as HTMLElement).blur();
+    await e.element.focusTileAt('own:a', 3);
+    expect(deepActiveElement()).toBe(e.section().shadowRoot!.querySelector('.add-slot'));
+  });
+
+  test('that was chosen from a bundle gives the focus back to that', async () => {
+    const e = await arranging();
+    const [bundle] = e.inPlan('.bundle');
+    await e.tap(bundle!);
+    e.inPlan('mh-menu')[0]!.dispatchEvent(new CustomEvent('select', { detail: { group: 'bundle', id: 't-3@0' } }));
+    await e.quiet();
+    expect([e.menu().open, e.menu().label]).toEqual([true, 'Menu van Zolder']);
+    (deepActiveElement() as HTMLElement | null)?.blur();
+    await e.close();
+    expect(deepActiveElement()).toBe(bundle);
+    // who came to the point itself, by what is read out, comes back there
+    await e.tap(e.button('t-3@0'));
+    (deepActiveElement() as HTMLElement | null)?.blur();
+    await e.close();
+    expect(deepActiveElement()).toBe(e.button('t-3@0'));
+  });
+});
+
 const sectionGroups = (element: HTMLElement) => (element.shadowRoot!.querySelector('mh-section-menu') as HTMLElement & { groups: MhMenu['groups'] }).groups;
 const labels = (group: MhMenu['groups'][number]) => (group.kind === 'items' ? group.items.map((i) => `${i.label}${i.disabled ? ' (uit)' : ''}`) : []);
 const chooseIn = async (element: Element, e: { element: MhDashboard }, group: string, id: string) => {
@@ -460,6 +624,26 @@ test('a flow button and a section say when they are shown from their menu', asyn
   await chooseIn(b!, e, 'layout', 'show');
   expect(opens).toEqual([{ kind: 'tile', id: 't-2' }, { kind: 'section', id: 'own:b' }]);
   expect(labels(sectionGroups(inside(e.element, 'mh-hero'))[0]!)).not.toContain('Tonen als…');
+});
+
+test('a section asks for the window of the photo behind it from its menu, and knows how many others have one', async () => {
+  const e = await editing();
+  const [a, b] = all(e.element, 'mh-section') as HTMLElement[];
+  const choice = (section: HTMLElement) => {
+    const group = sectionGroups(section)[0]!;
+    return group.kind === 'items' ? group.items.find((item) => item.id === 'backdrop') : undefined;
+  };
+  // there is nothing to choose from on a page without files
+  expect([choice(a!), choice(b!)]).toEqual([undefined, undefined]);
+  e.element.ctx = { ...e.element.ctx, files: filesContext(fakeFiles([{ name: 'tuin' }])) };
+  await settle(e.element);
+  const opens = record(e.element, 'open-backdrop');
+  await chooseIn(b!, e, 'layout', 'backdrop');
+  expect(opens).toEqual([{ kind: 'section', sectionId: 'own:b' }]);
+
+  e.element.board = view(board('d-1', ['s1', 's2', 's3', 's4', 's5'].map((id, i) => ownSection(id, [], i === 4 ? {} : { backdrop: backdrop('tuin') }))));
+  await settle(e.element);
+  expect((all(e.element, 'mh-section') as HTMLElement[]).map((section) => choice(section)?.disabled === true)).toEqual([false, false, false, false, true]);
 });
 
 test('a section can be renamed and removed from its menu', async () => {
@@ -848,4 +1032,1164 @@ test('an alarm of a limit of a tile is a chip in the header, as an alarm of a de
   await settle(s.element);
   const labels = [...inside(s.element, 'mh-header').shadowRoot!.querySelectorAll('mh-chip')].map((c) => c.textContent!.trim());
   expect(labels).toContain(`${sensor.name} · boven ${Math.floor(now) - 1} °C`);
+});
+
+test('the greeting of the dashboard goes to its header', async () => {
+  const { element } = await setup({ greeting: { text: 'Hallo {{huis}}' } });
+  expect(inside(inside(element, 'mh-header'), 'h1').textContent).toBe('Hallo {huis}');
+  element.greeting = null;
+  await settle(element);
+  await settle(inside(element, 'mh-header') as MhDashboard);
+  expect(inside(inside(element, 'mh-header'), 'h1').textContent).toMatch(/^Goede(morgen|middag|navond|nacht)$/);
+});
+
+// ----- a collapsed section -----
+
+/** A dashboard with a collapsed section before a whole one, in columns or in a grid. */
+async function folding(props: Record<string, unknown> = {}, grid = false, partial: Partial<SectionLayout> = { folded: true }) {
+  const fake = camper();
+  const open = vi.fn<NonNullable<UiContext['popups']>['open']>();
+  const layout = board('d-1', [ownSection('own:a', [sensorTile('t-1', 'device-13')], { name: 'Binnen', ...partial }), ownSection('own:b', [sensorTile('t-2', 'device-13')])], grid ? { arrangement: { kind: 'grid', columns: 2 } } : {});
+  const element = await mount<MhDashboard>('mh-dashboard', {
+    ctx: { ...fake.ctx, popups: { name: () => null, open } }, board: boardFromLayout(layout, fake.snapshot, 'nl'), phase: 'ready', emptyReason: 'none', banner: 'none', density: 'comfortable', ...props,
+  });
+  const sections = () => all(element, 'mh-section') as MhSection[];
+  await calm(element, sections());
+  return { ...fake, element, open, sections, first: () => sections()[0]!, calm: () => calm(element, sections()) };
+}
+async function calm(...elements: (MhDashboard | MhSection | MhSection[])[]) {
+  for (let round = 0; round < 3; round += 1) for (const element of elements.flat()) await settle(element);
+}
+const tilesOf = (section: MhSection) => [...section.shadowRoot!.querySelectorAll('[data-tile-id]')];
+
+test('a tap on a collapsed section opens it in a window over the page', async () => {
+  for (const grid of [false, true]) {
+    const s = await folding({}, grid);
+    const beyond = record(document.body, 'open-section');
+    expect(s.sections().map((section) => [section.folded, tilesOf(section).length])).toEqual([[true, 0], [false, 1]]);
+    inside<HTMLButtonElement>(s.first(), 'button.row').click();
+    expect(s.open.mock.calls).toEqual([[{ boardId: 'd-1', sectionId: 'own:a' }]]);
+    expect(beyond).toEqual([]);
+    document.body.replaceChildren();
+  }
+});
+
+test('while arranging, and while tiles are made wider or narrower on a phone, a collapsed section stands whole', async () => {
+  const label = (section: MhSection) => [...section.shadowRoot!.querySelectorAll('.head .count')].map((el) => el.textContent);
+  const s = await folding({ editing: true });
+  expect([s.first().folded, s.first().hasAttribute('unfolded'), label(s.first()), tilesOf(s.first()).length]).toEqual([false, true, ['Ingeklapt'], 1]);
+  s.element.editing = false;
+  await s.calm();
+  expect([s.first().folded, s.first().hasAttribute('unfolded'), tilesOf(s.first()).length]).toEqual([true, false, 0]);
+  s.element.density = 'phone';
+  s.element.sizing = true;
+  await s.calm();
+  expect([s.first().folded, s.first().hasAttribute('unfolded'), label(s.first()), tilesOf(s.first()).length]).toEqual([false, true, ['Ingeklapt'], 1]);
+});
+
+test('where nothing can open over the page a section is never one row', async () => {
+  const s = await folding();
+  s.element.ctx = { ...s.ctx };
+  await s.calm();
+  expect([s.first().folded, tilesOf(s.first()).length]).toEqual([false, 1]);
+});
+
+test('a section that does not belong on this screen is not on the page; where the dashboard is arranged it is there', async () => {
+  for (const grid of [false, true]) {
+    const s = await folding({}, grid, { screens: ['phone'] });
+    let screen: ScreenKind = 'laptop';
+    const smart = createSmartClock({ store: s.store, t: () => s.ctx.t, screen: () => screen });
+    onTestFinished(() => { smart.dispose(); });
+    const sections = s.sections().map(({ section }) => section);
+    smart.watch({
+      tiles: sections.flatMap(({ id, tiles }) => tiles.map((spec) => ({ spec, sectionId: id }))),
+      sections: sections.map(({ id, tiles, screens }) => ({ id, tileIds: tiles.map((spec) => spec.id), ...(screens ? { screens } : {}) })),
+    });
+    const hidden = async (props: Record<string, unknown>) => {
+      Object.assign(s.element, props);
+      await s.calm();
+      return s.sections().map((section) => section.hidden);
+    };
+    expect(await hidden({ ctx: { ...s.element.ctx, smart } })).toEqual([true, false]);
+    expect(await hidden({ density: 'phone', sizing: true })).toEqual([false, false]);
+    expect(await hidden({ density: 'comfortable', sizing: false, editing: true })).toEqual([false, false]);
+    expect(await hidden({ editing: false })).toEqual([true, false]);
+    screen = 'phone';
+    smart.refresh();
+    expect(await hidden({})).toEqual([false, false]);
+    document.body.replaceChildren();
+  }
+});
+
+test('the menu of a section collapses it and opens it out again', async () => {
+  const s = await folding({ editing: true }, false, {});
+  const edits = record(s.element, 'layout-edit');
+  const choose = () => chooseIn(s.first(), s, 'display', 'toggle-folded');
+  await choose();
+  expect(edits).toEqual([{ edit: { type: 'set-section-display', dashboardId: 'd-1', sectionId: 'own:a', folded: true } }]);
+  document.body.replaceChildren();
+  const folded = await folding({ editing: true });
+  const back = record(folded.element, 'layout-edit');
+  await chooseIn(folded.first(), folded, 'display', 'toggle-folded');
+  expect(back).toEqual([{ edit: { type: 'set-section-display', dashboardId: 'd-1', sectionId: 'own:a', folded: false } }]);
+});
+
+// ----- swiping to another dashboard -----
+
+describe('what own CSS draws under the page', () => {
+  const free = (ctx: UiContext, more: Partial<FreePlaces>): UiContext => ({ ...ctx, box: { ...PLAIN_BOX, version: 2, free: { ...NOTHING_FREE, ...more } } });
+
+  test('is there once, under all of it, only where that draws it', async () => {
+    const { ctx, element } = await setup();
+    const there = () => all(element, 'mh-backdrop').map((own) => [own.parentElement, own.getAttribute('aria-hidden'), own.getAttribute('exportparts'), own.closest('main')]);
+    expect(there()).toEqual([]);
+    // of what is on the page nothing says that the page itself is drawn
+    element.ctx = free(ctx, { tile: 'all', section: true, hero: true, rest: true, popup: true });
+    await settle(element);
+    expect(there()).toEqual([]);
+    element.ctx = free(ctx, { page: true });
+    await settle(element);
+    expect(there()).toEqual([[inside(element, '.app'), 'true', BACKDROP_PARTS, null]]);
+    expect(inside(element, 'mh-backdrop').nextElementSibling).toBe(inside(element, 'main'));
+    // also while there is nothing on the page yet, and on a phone
+    for (const props of [{ phase: 'loading', board: null }, { phase: 'ready', density: 'phone' }]) {
+      Object.assign(element, props);
+      await settle(element);
+      expect(there(), JSON.stringify(props)).toHaveLength(1);
+    }
+    element.ctx = ctx;
+    await settle(element);
+    expect(there()).toEqual([]);
+  });
+});
+
+describe('a photo behind the page', () => {
+  const mapOf = (picture: Picture): LightMap => { const { pixels, width, height } = drawn(picture); return lightMapOf(pixels, width, height); };
+  const [LAKE, BEACH] = [mapOf(eveningLake), mapOf(whiteBeach)];
+  const LIGHT = { avondmeer: lightText(LAKE), strand: lightText(BEACH) };
+  const [RUSTIG, , GLAS] = BUILT_IN.map(styleOf);
+  const SEED = '#3b6939';
+  const PHOTO: NonNullable<MhDashboard['photo']> = { file: 'asset:avondmeer', focus: [50, 50], from: 'theme' };
+  const under = (element: Element) => (element.shadowRoot!.querySelector('mh-backdrop') as MhBackdrop | null);
+  /** What came in meanwhile is heard, and drawn. */
+  const settled = async (element: MhDashboard) => { await new Promise((next) => setTimeout(next)); await settle(element); };
+  const shown = (map: LightMap | null, { look, baseSeed, mode }: MhDashboard): number => shownVeil(undefined, map && veilUnder(map, coloursOn(overPhoto(look), baseSeed, mode), 'page'));
+
+  async function pictured(props: Partial<MhDashboard> = {}, list: Partial<SeenFile>[] = [{ name: 'avondmeer' }, { name: 'strand' }], more: Partial<UiContext> = {}) {
+    const files = fakeFiles(list, {}, LIGHT);
+    const s = await setup({ photo: PHOTO, look: RUSTIG, mode: 'dark', baseSeed: SEED, ...props });
+    const { element } = s;
+    element.ctx = { ...s.ctx, files: filesContext(files), ...more };
+    await settled(element);
+    return { ...s, files, address: (name: string) => createFileLookup(files)(`asset:${name}`, 'photo')!.address() };
+  }
+
+  test('lies under all of the page where there is one, also when own CSS does not draw the page', async () => {
+    const { element, address } = await pictured();
+    expect(all(element, 'mh-backdrop').map((own) => [own.parentElement, own.nextElementSibling, own.getAttribute('exportparts')])).toEqual([[inside(element, '.app'), inside(element, 'main'), BACKDROP_PARTS]]);
+    expect([under(element)!.free, under(element)!.photo]).toEqual([false, { src: address('avondmeer'), focus: [50, 50], from: 'theme' }]);
+    // the whole photo and not its small version
+    expect(address('avondmeer')).not.toContain('small');
+    element.ctx = { ...element.ctx, box: { ...PLAIN_BOX, version: 2, free: { ...NOTHING_FREE, page: true } } };
+    await settle(element);
+    expect([under(element)!.free, under(element)!.photo?.src]).toEqual([true, address('avondmeer')]);
+    element.photo = null;
+    await settle(element);
+    expect([under(element)!.free, under(element)!.photo]).toEqual([true, null]);
+  });
+
+  test('one that the house does not have, that is no photo or that may not be shown now changes nothing of the page', async () => {
+    const plain = structure((await pictured({ photo: null })).element);
+    expect(plain).not.toContain('mh-backdrop');
+    for (const list of [[], [{ name: 'avondmeer', lost: 'missing' as const }], [{ name: 'avondmeer', kind: 'font' as const }]]) expect(structure((await pictured({}, list)).element)).toBe(plain);
+    // the safe look finds no file at all, and some pages have none
+    expect(structure((await pictured({}, undefined, { files: filesContext(fakeFiles([{ name: 'avondmeer' }]), () => true) })).element)).toBe(plain);
+    expect(structure((await pictured({}, undefined, { files: undefined })).element)).toBe(plain);
+  });
+
+  test('its veil is as strong as was measured for that photo, and the photo waits for that', async () => {
+    let give = (_text: string | null): void => {};
+    const files = fakeFiles([{ name: 'avondmeer' }], {}, LIGHT);
+    files.light.mockImplementationOnce(() => new Promise((resolve) => { give = resolve; }));
+    const { element } = await pictured({}, undefined, { files: filesContext(files) });
+    expect(under(element)!.photo).toEqual({ src: null, focus: [50, 50], from: 'theme' });
+    give(LIGHT.avondmeer);
+    await settled(element);
+    expect([under(element)!.photo!.src, under(element)!.veil]).toEqual([files.address(files.view().files[0]!.id), shown(LAKE, element)]);
+    expect(under(element)!.veil).toBe(veilUnder(LAKE, coloursOn(RUSTIG!, SEED, 'dark'), 'page')! + 4);
+  });
+
+  test('another theme, another colour, and light or dark each ask for a veil of their own, without reading the photo again', async () => {
+    const { element, files } = await pictured({ photo: { ...PHOTO, file: 'asset:strand' } });
+    const veils = [under(element)!.veil];
+    // glass as a choice within another theme is drawn as it is without a photo, and then no veil is enough by night
+    const seeThrough = styleOf({ ...BUILT_IN[0]!, knobs: { surfaces: 'see-through', background: 'gradient' } });
+    for (const next of [{ mode: 'light' }, { look: GLAS! }, { baseSeed: '#a6422a' }, { mode: 'dark' }, { look: seeThrough }] as const) {
+      Object.assign(element, next);
+      await settle(element);
+      expect(under(element)!.veil).toBe(shown(BEACH, element));
+      expect(under(element)!.photo!.src).not.toBeNull();
+      veils.push(under(element)!.veil);
+    }
+    expect(new Set(veils).size).toBeGreaterThan(2);
+    expect(files.light).toHaveBeenCalledTimes(1);
+    // never past the strongest there is
+    expect(Math.max(...veils)).toBe(90);
+  });
+
+  /** What is drawn in another way over a photo: the values on the page itself, and who puts a ground under its own texts. */
+  const drawnOver = (element: MhDashboard) => ({
+    values: Object.fromEntries(Array.from(element.style).map((name) => [name, element.style.getPropertyValue(name)])),
+    texts: all(element, '[over-photo]').map(({ localName }) => localName),
+    looks: [...new Set(all(element, 'mh-section, mh-hero').map((own) => (own as MhSection).look))],
+  });
+
+  test('Glass over a photo is drawn as glass there, with a small ground under what would lie straight on the photo, and the photo is seen', async () => {
+    const { element } = await pictured({ look: GLAS! });
+    const over = overPhoto(GLAS!);
+    expect(drawnOver(element)).toEqual({ values: overPhotoTokens(over, 'dark'), texts: ['mh-rail', 'mh-header', ...all(element, 'mh-section').map(() => 'mh-section')], looks: [over] });
+    expect(all(element, 'mh-section').length).toBeGreaterThan(0);
+    expect(under(element)!.veil).toBe(shown(LAKE, element));
+    expect(under(element)!.veil).toBeLessThan(50);
+    // by day as well
+    element.mode = 'light';
+    await settle(element);
+    expect(drawnOver(element).values).toEqual(overPhotoTokens(over, 'light'));
+    expect(under(element)!.veil).toBeLessThan(50);
+    // and as it was once the photo is gone
+    element.photo = null;
+    await settle(element);
+    expect(drawnOver(element)).toEqual({ values: {}, texts: [], looks: [GLAS] });
+  });
+
+  test('the ground of the greeting keeps off a bar or a banner above it', async () => {
+    const { element } = await pictured({ look: GLAS!, editing: true });
+    const css = MhDashboard.styles.flat(9).map((sheet) => String((sheet as { cssText?: string }).cssText ?? '')).join('\n').replace(/\s+/g, ' ');
+    const rule = ':is(mh-banner, mh-edit-bar, mh-sizing-bar) + mh-header[over-photo]';
+    expect(css).toContain(`{ ${rule} { padding-top: var(--space-2); } }`);
+    expect(all(element, rule)).toHaveLength(1);
+    element.editing = false;
+    await settle(element);
+    expect([all(element, 'mh-header').length, all(element, rule).length]).toEqual([1, 0]);
+  });
+
+  test('Glass without a photo that the house has, and every other look with one, stay as they are', async () => {
+    const plain = structure((await pictured({ look: GLAS!, photo: null })).element);
+    const missing = await pictured({ look: GLAS!, photo: { ...PHOTO, file: 'asset:weg' } });
+    expect([structure(missing.element), drawnOver(missing.element)]).toEqual([plain, { values: {}, texts: [], looks: [GLAS] }]);
+    for (const look of BUILT_IN.map(styleOf).filter(({ base }) => base !== 'glas')) {
+      const { element } = await pictured({ look });
+      expect([look.base, drawnOver(element)]).toEqual([look.base, { values: {}, texts: [], looks: [look] }]);
+    }
+  });
+
+  test('every button over what fills a panel has a ground of its own on a photo, for a tile and for a floor plan', async () => {
+    const plan = ownSection('own:plan', [], { plan: { floors: [aFloor('f-in')] } });
+    for (const [kind, section, count] of [['a tile', ownSection('own:panel:d-p', [sensorTile('t-1', 'device-13')]), 3], ['a floor plan', plan, 2]] as const) {
+      const panel = view(board('d-p', [section], { arrangement: { kind: 'panel' } }));
+      for (const look of BUILT_IN.map(styleOf)) {
+        const { element } = await pictured({ look, board: panel, editing: true });
+        const variants = (): string[] => all(element, '.panel-bar mh-button').map((button) => button.getAttribute('variant')!);
+        expect([kind, look.base, variants()]).toEqual([kind, look.base, Array(count).fill('tonal')]);
+        // on the page itself the last one is as quiet as it was
+        element.photo = null;
+        await settle(element);
+        expect([kind, look.base, variants()]).toEqual([kind, look.base, [...Array(count - 1).fill('tonal'), 'text']]);
+      }
+    }
+  });
+
+  test('a veil that somebody chose is drawn as it is, and waits for nothing', async () => {
+    const files = fakeFiles([{ name: 'avondmeer' }], {}, LIGHT);
+    files.light.mockImplementation(() => new Promise(() => {}));
+    const { element } = await pictured({ photo: { ...PHOTO, veil: 12 } }, undefined, { files: filesContext(files) });
+    expect([under(element)!.photo!.src === null, under(element)!.veil]).toEqual([false, 12]);
+    element.photo = { ...PHOTO, veil: 0 };
+    await settle(element);
+    expect(under(element)!.veil).toBe(0);
+  });
+
+  test('a photo nobody can measure gets the strongest veil, and the right one once its light is known after all', async () => {
+    const { element, address, files } = await pictured({}, [{ name: 'avondmeer', light: false }]);
+    expect([under(element)!.photo!.src, under(element)!.veil, files.light.mock.calls.length]).toEqual([address('avondmeer'), 90, 0]);
+    const late = fakeFiles([{ name: 'avondmeer' }], {}, LIGHT);
+    late.light.mockResolvedValueOnce(null);
+    const s = await pictured({}, undefined, { files: filesContext(late) });
+    expect(under(s.element)!.veil).toBe(90);
+    s.element.ctx = { ...s.element.ctx, files: { ...s.element.ctx.files! } };
+    await settle(s.element);
+    // until then the photo stays as it is
+    expect([under(s.element)!.photo!.src === null, under(s.element)!.veil]).toEqual([false, 90]);
+    await settled(s.element);
+    expect(under(s.element)!.veil).toBe(shown(LAKE, s.element));
+  });
+
+  test('another dashboard with another theme has its own photo, and other files behind the same name another address', async () => {
+    const { element, address, files } = await pictured();
+    const before = under(element)!;
+    Object.assign(element, { photo: { ...PHOTO, file: 'asset:strand' }, look: GLAS });
+    await settled(element);
+    expect([under(element) === before, before.photo!.src, before.veil]).toEqual([true, address('strand'), shown(BEACH, element)]);
+    files.put([{ name: 'strand', id: 'f'.repeat(32) }]);
+    element.ctx = { ...element.ctx, files: { ...element.ctx.files! } };
+    await settled(element);
+    expect([before.photo!.src, address('strand')]).toEqual([`/api/file/${'f'.repeat(32)}`, before.photo!.src]);
+    files.put([]);
+    element.ctx = { ...element.ctx, files: { ...element.ctx.files! } };
+    await settle(element);
+    expect(under(element)).toBeNull();
+  });
+
+  test('is let go of while the rest screen lies over the page, and is there again after that', async () => {
+    const { element } = await pictured();
+    expect(under(element)!.away).toBe(false);
+    for (const resting of [true, false]) {
+      element.toggleAttribute('resting', resting);
+      await settle(element);
+      expect(under(element)!.away).toBe(resting);
+    }
+  });
+
+  test('one that did not come is asked for again once the hub is there anew or has other files, and for nothing else', async () => {
+    const s = await pictured();
+    const own = under(s.element)!;
+    const again = vi.spyOn(own, 'askAgain');
+    s.element.greeting = null;
+    s.element.boardName = 'Overzicht';
+    await settle(s.element);
+    s.element.ctx = { ...s.element.ctx, box: PLAIN_BOX };
+    await settle(s.element);
+    expect(again).not.toHaveBeenCalled();
+    s.element.ctx = { ...s.element.ctx, files: { ...s.element.ctx.files! } };
+    await settle(s.element);
+    expect(again).toHaveBeenCalledTimes(1);
+    s.store.load(s.snapshot);
+    s.flush();
+    await settle(s.element);
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+
+  test('it says of the photo what measuring the texts on it asks: which one it is, and how light once that is known', async () => {
+    const { element, files } = await pictured({ photo: { ...PHOTO, veil: 40 } });
+    const number = (name: string) => files.view().files.find((file) => file.name === name)!.id;
+    expect(under(element)!.known).toEqual({ id: number('avondmeer'), light: LAKE });
+    element.photo = { ...PHOTO, file: 'asset:nacht', veil: 40 };
+    files.put([{ name: 'avondmeer' }, { name: 'nacht' }]);
+    await settled(element);
+    expect(under(element)!.known).toEqual({ id: number('nacht'), light: null });
+  });
+
+  describe('that somebody chose for the dashboard', () => {
+    const CHOSEN: typeof PHOTO = { ...PHOTO, from: 'layout' };
+    /** Own CSS that draws the page itself, and its background. */
+    const FREED = { box: { ...PLAIN_BOX, version: 2, free: { ...NOTHING_FREE, page: true } } } as const;
+    const rules = (): string => MhDashboard.styles.flat().map((own) => (own as { cssText?: string }).cssText ?? '').join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+    /** What the rules for exactly this selector say. */
+    const rule = (selector: string): string => [...rules().matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((found) => found[1]!.trim() === selector).map((found) => found[2]!.trim()).join('\n');
+    const covered = (element: Element): boolean => inside(element, '.app').classList.contains('pictured');
+
+    test('is not covered by a background that own CSS gives the page; one of the theme is, as the same theme says both', async () => {
+      const { element } = await pictured({ photo: CHOSEN }, undefined, FREED);
+      expect([covered(element), inside(element, '.app').getAttribute('part'), under(element)!.photo?.from]).toEqual([true, 'page', 'layout']);
+      // from inside, where it wins from ::part(page) whatever that says
+      expect(rule('.app.pictured')).toBe('background: none !important;');
+      element.photo = PHOTO;
+      await settled(element);
+      expect(covered(element)).toBe(false);
+      element.photo = null;
+      await settled(element);
+      expect(covered(element)).toBe(false);
+    });
+
+    test('changes nothing of the page where the house does not have it, or where it may not be shown', async () => {
+      const plain = structure((await pictured({ photo: null })).element);
+      expect(structure((await pictured({ photo: CHOSEN }, [])).element)).toBe(plain);
+      expect(structure((await pictured({ photo: CHOSEN }, undefined, { files: filesContext(fakeFiles([{ name: 'avondmeer' }]), () => true) })).element)).toBe(plain);
+    });
+
+    test('has the veil that somebody set, and else the one that is measured for all that lies on the page', async () => {
+      const { element } = await pictured({ photo: CHOSEN, mode: 'light' });
+      const measured = veilUnder(LAKE, coloursOn(RUSTIG!, SEED, 'light'), 'page')!;
+      expect(under(element)!.veil).toBe(Math.min(90, measured + 4));
+      for (const veil of [0, 35, 90]) {
+        element.photo = { ...CHOSEN, veil };
+        await settle(element);
+        expect(under(element)!.veil).toBe(veil);
+      }
+      element.photo = CHOSEN;
+      await settle(element);
+      expect(under(element)!.veil).toBe(Math.min(90, measured + 4));
+    });
+
+    test('lies behind the screen with the rooms, behind a room and behind a panel just as well, and there is never more than one', async () => {
+      const { element, address, dashboard, snapshot } = await pictured({ photo: CHOSEN });
+      const panel = boardFromLayout(board('d-1', [], { arrangement: { kind: 'panel' } }), snapshot, 'nl');
+      const plain = boardFromDashboard(dashboard, 'overview');
+      for (const [name, open] of [['rooms', { ...plain, id: ROOMS_ID }], ['room', { ...plain, id: roomBoardId('living') }], ['panel', panel], ['dashboard', plain]] as const) {
+        element.board = open;
+        await settled(element);
+        expect([name, all(element, 'mh-backdrop').length, under(element)!.photo, covered(element)]).toEqual([name, 1, { src: address('avondmeer'), focus: [50, 50], from: 'layout' }, true]);
+      }
+    });
+
+    test('is let go of at once when another dashboard opens: with a photo of its own that comes in its place, and without there is none', async () => {
+      const { element, address, files } = await pictured({ photo: CHOSEN });
+      const photo = () => under(element)!.shadowRoot!.querySelector('mh-photo')!;
+      const seen = (): (string | null)[] => [...photo().shadowRoot!.querySelectorAll('img')].map((img) => img.getAttribute('src'));
+      const first = photo().shadowRoot!.querySelector('img')!;
+      expect(seen()).toEqual([address('avondmeer')]);
+      // how light the next one is still has to come in
+      let give = (_text: string | null): void => {};
+      files.light.mockImplementationOnce(() => new Promise((resolve) => { give = resolve; }));
+      element.photo = { ...CHOSEN, file: 'asset:strand' };
+      await settle(element);
+      await settle(under(element)!);
+      await settle(photo());
+      expect([seen(), first.isConnected, first.getAttribute('src')]).toEqual([[null], false, null]);
+      give(LIGHT.strand);
+      await settled(element);
+      await settle(under(element)!);
+      await settle(photo());
+      expect(seen()).toEqual([address('strand')]);
+      element.photo = null;
+      await settle(element);
+      expect([under(element), covered(element)]).toEqual([null, false]);
+    });
+  });
+});
+
+describe('swiping to another dashboard', () => {
+  const WIDTH = 390;
+  const OVERVIEW: RailBoard = { id: 'overview', name: 'Overzicht', icon: 'dashboard', badge: false };
+  const DESK: RailBoard = { id: 'd-1', name: 'Werkplek', icon: 'weekend', badge: false };
+  const ROOMS: RailBoard = { id: ROOMS_ID, name: 'Kamers', icon: 'meeting_room', badge: false };
+
+  // the moment of the last scroll is shared by the whole page: every test is later than the one before
+  let clock = 1_000_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: (clock += 60_000) });
+    vi.stubGlobal('innerWidth', WIDTH);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const lessMotion = () => vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('prefers-reduced-motion'), addEventListener: () => {}, removeEventListener: () => {} }));
+
+  /** A phone with the middle one of three dashboards open; the app does what it is told once `answer` is called. */
+  async function phone(props: Record<string, unknown> = {}) {
+    const asked: string[] = [];
+    const s = await setup({
+      density: 'phone', swipe: true, boards: [OVERVIEW, DESK, ROOMS], board: view(menuBoard()),
+      sketchOf: (id: string) => { asked.push(id); return { name: `Schets van ${id}`, heads: [] }; }, ...props,
+    });
+    const { element } = s;
+    const told: string[] = [];
+    element.addEventListener('swiped', () => told.push('swiped'));
+    element.addEventListener('navigate', (event) => told.push((event as CustomEvent<{ to: string }>).detail.to));
+    const app = inside(element, '.app');
+    const main = inside(element, 'main');
+    const sketches = () => all(element, 'mh-board-sketch') as MhBoardSketch[];
+    const point = (type: string, x: number, y = 300, target: EventTarget = main) => {
+      const event = new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true, composed: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: Date.now() });
+      target.dispatchEvent(event);
+    };
+    /** A finger that goes this part of the width across, too slowly to be thrown, and is not lifted. */
+    const drag = async (part: number, ms = 400, target?: EventTarget) => {
+      const from = part < 0 ? 350 : 40;
+      point('pointerdown', from, 300, target);
+      for (let passed = 10; passed <= ms; passed += 10) {
+        vi.advanceTimersByTime(10);
+        point('pointermove', from + (WIDTH * part * passed) / ms, 300, target);
+      }
+      await settle(element);
+    };
+    const lift = async (part: number) => {
+      point('pointerup', (part < 0 ? 350 : 40) + WIDTH * part);
+      await settle(element);
+    };
+    const later = async (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      await settle(element);
+    };
+    return {
+      ...s, asked, told, app, main, sketches, point, drag, lift, later,
+      swipe: async (part: number, ms?: number) => { await drag(part, ms); await lift(part); },
+      /** How far the page is moved; its sketch always as far. */
+      offset: () => {
+        const moved = /^translateX\((.*)\)$/.exec(main.style.getPropertyValue('transform'))?.[1] ?? '';
+        expect(sketches().map((sketch) => sketch.style.getPropertyValue('--_swipe'))).toEqual(sketches().map(() => moved));
+        return moved;
+      },
+      moving: () => app.classList.contains('swiping'),
+      sketched: () => sketches().map((sketch) => [sketch.side, sketch.label, sketch.ready]),
+      said: () => inside(element, '[aria-live="polite"]').textContent,
+      answer: async (layout: DashboardLayout) => { element.board = view(layout); await settle(element); },
+    };
+  }
+  type Phone = Awaited<ReturnType<typeof phone>>;
+  /** As at rest: nothing of a swipe is left. */
+  const atRest = (s: Phone) => [s.moving(), s.offset(), s.sketched()];
+  const REST = [false, '', []];
+
+  test('on a page with a photo behind it that is seen well the sketch has a ground under its name as well', async () => {
+    const files = filesContext(fakeFiles([{ name: 'avondmeer' }]));
+    for (const [id, over] of [['glas', true], ['rustig', false]] as const) {
+      const s = await phone({ photo: { file: 'asset:avondmeer', focus: [50, 50], from: 'theme' }, look: styleOf(BUILT_IN.find((file) => file.id === id)!) });
+      s.element.ctx = { ...s.element.ctx, files };
+      await settle(s.element);
+      await s.drag(-0.2);
+      expect([id, s.sketches().map((sketch) => sketch.hasAttribute('over-photo'))]).toEqual([id, [over]]);
+    }
+  });
+
+  test('to the left is the next one: the page goes along with its sketch beside it, and lifted far enough it opens', async () => {
+    const s = await phone();
+    expect(atRest(s)).toEqual(REST);
+    await s.drag(-0.2);
+    expect([s.moving(), s.offset(), s.sketched()]).toEqual([true, '-78px', [['next', 'Kamers', false]]]);
+    expect(s.sketches().map((sketch) => [sketch.sketch.name, sketch.parentElement, sketch.previousElementSibling])).toEqual([[`Schets van ${ROOMS_ID}`, s.app, s.main]]);
+    // a custom property here would be worked out again for every tile, at every step of the finger
+    expect([s.app.getAttribute('style'), s.main.getAttribute('style')]).toEqual([null, 'transform: translateX(-78px);']);
+    s.point('pointermove', 350 - WIDTH * 0.4);
+    await settle(s.element);
+    expect([s.offset(), s.sketched()]).toEqual(['-156px', [['next', 'Kamers', true]]]);
+    await s.lift(-0.4);
+    // it goes on by itself until the page is gone; only then the dashboard opens
+    expect([s.moving(), s.offset(), s.sketched(), s.told]).toEqual([true, '-100%', [['next', 'Kamers', true]], []]);
+    await s.later(SWIPE_SETTLE_MS - 1);
+    expect([s.moving(), s.told]).toEqual([true, []]);
+    vi.advanceTimersByTime(1);
+    expect(s.told).toEqual(['swiped', `board:${ROOMS_ID}`]);
+    // the sketch stands there until the dashboard does
+    expect([s.moving(), s.sketched().length]).toEqual([true, 1]);
+    await s.answer(board('d-9', [ownSection('own:z')]));
+    expect([atRest(s), all(s.element, 'mh-section').length]).toEqual([REST, 1]);
+    await s.later(5000);
+    expect([atRest(s), s.told.length]).toEqual([REST, 2]);
+  });
+
+  test('what own CSS draws under the page stays where it is while the page goes', async () => {
+    const s = await phone();
+    s.element.ctx = { ...s.ctx, box: { ...PLAIN_BOX, version: 2, free: { ...NOTHING_FREE, page: true } } };
+    await settle(s.element);
+    const under = inside(s.element, 'mh-backdrop');
+    await s.drag(-0.4);
+    expect([s.offset(), under.getAttribute('style'), under.isConnected]).toEqual(['-156px', null, true]);
+    await s.lift(-0.4);
+    expect([s.offset(), under.getAttribute('style'), inside(s.element, 'mh-backdrop') === under]).toEqual(['-100%', null, true]);
+  });
+
+  test('a photo behind the page stays where it is as well, and stays the same one', async () => {
+    const files = filesContext(fakeFiles([{ name: 'avondmeer' }]));
+    const s = await phone({ photo: { file: 'asset:avondmeer', focus: [50, 50], veil: 70, from: 'theme' } });
+    s.element.ctx = { ...s.ctx, files };
+    await settle(s.element);
+    const under = inside<MhBackdrop>(s.element, 'mh-backdrop');
+    const { photo } = under;
+    await s.drag(-0.4);
+    await s.lift(-0.4);
+    expect([s.offset(), under.getAttribute('style'), inside(s.element, 'mh-backdrop') === under, under.photo, photo?.src === null]).toEqual(['-100%', null, true, photo, false]);
+  });
+
+  const ground = (s: Phone) => all(s.element, '.ground') as HTMLElement[];
+
+  test('where the page is empty a finger does the same: something lies under it there, only where it is used', async () => {
+    const s = await phone();
+    const [under] = ground(s);
+    expect([under!.nextElementSibling, under!.childNodes.length, under!.getAttribute('part')]).toEqual([s.app, 0, null]);
+    await s.drag(-0.4, 400, under);
+    expect([s.offset(), s.sketched()]).toEqual(['-156px', [['next', 'Kamers', true]]]);
+    const event = new Event('touchmove', { bubbles: true, composed: true, cancelable: true });
+    under!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    await s.lift(-0.4);
+    await s.later(SWIPE_SETTLE_MS);
+    expect(s.told).toEqual(['swiped', `board:${ROOMS_ID}`]);
+    for (const props of [{ swipe: false }, { swipe: true, density: 'comfortable' }]) {
+      Object.assign(s.element, props);
+      await settle(s.element);
+      expect([props, ground(s)]).toEqual([props, []]);
+    }
+  });
+
+  test('a finger that comes down while the page goes taps nothing on the one that comes', async () => {
+    const s = await phone();
+    const tap = () => {
+      const event = new Event('click', { bubbles: true, composed: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: Date.now() });
+      s.main.dispatchEvent(event);
+      return !event.defaultPrevented;
+    };
+    await s.swipe(-0.4);
+    await s.later(100);
+    s.point('pointerdown', 200, 300, ground(s)[0]);
+    await s.later(SWIPE_SETTLE_MS);
+    await s.answer(board('d-9', [ownSection('own:z')]));
+    await s.later(50);
+    s.point('pointerup', 200, 300, ground(s)[0]);
+    expect(tap()).toBe(false);
+    s.point('pointerdown', 200);
+    s.point('pointerup', 200);
+    expect(tap()).toBe(true);
+  });
+
+  test('to the right is the previous one', async () => {
+    const s = await phone();
+    await s.drag(0.4);
+    expect([s.offset(), s.sketched()]).toEqual(['156px', [['previous', 'Overzicht', true]]]);
+    await s.lift(0.4);
+    expect(s.offset()).toBe('100%');
+    await s.later(SWIPE_SETTLE_MS);
+    expect(s.told).toEqual(['swiped', 'board:overview']);
+  });
+
+  test('thrown over a shorter way it opens too', async () => {
+    const s = await phone();
+    await s.drag(-0.2, 100);
+    expect(s.sketched()).toEqual([['next', 'Kamers', false]]);
+    await s.lift(-0.2);
+    // the label says where it goes from now on
+    expect(s.sketched()).toEqual([['next', 'Kamers', true]]);
+    await s.later(SWIPE_SETTLE_MS);
+    expect(s.told).toEqual(['swiped', `board:${ROOMS_ID}`]);
+  });
+
+  test('not far enough it comes back, and nothing of it is left', async () => {
+    const s = await phone();
+    await s.swipe(-0.2);
+    expect([s.moving(), s.offset(), s.sketched()]).toEqual([true, '0px', [['next', 'Kamers', false]]]);
+    await s.later(SWIPE_BACK_MS);
+    expect([atRest(s), s.told]).toEqual([REST, []]);
+  });
+
+  test('when nobody opens it, it comes back too', async () => {
+    const s = await phone();
+    await s.swipe(-0.4);
+    await s.later(SWIPE_SETTLE_MS);
+    expect(s.told).toHaveLength(2);
+    await s.later(1);
+    expect(atRest(s)).toEqual(REST);
+  });
+
+  test('at the end there is no going round: the page gives way a little, without a sketch', async () => {
+    const s = await phone({ boards: [OVERVIEW, DESK] });
+    await s.drag(-0.4);
+    expect([s.moving(), s.offset(), s.sketched()]).toEqual([true, '-31.2px', []]);
+    s.point('pointermove', 5);
+    expect(s.offset()).toBe('-48px');
+    s.point('pointerup', 5);
+    await settle(s.element);
+    expect(s.offset()).toBe('0px');
+    await s.later(SWIPE_BACK_MS);
+    expect([atRest(s), s.told, s.asked]).toEqual([REST, [], []]);
+    const first = await phone({ boards: [DESK, ROOMS] });
+    await first.swipe(0.5);
+    await first.later(SWIPE_BACK_MS);
+    expect([atRest(first), first.told]).toEqual([REST, []]);
+  });
+
+  test('a finger that turns round shows the other one; each is sketched once', async () => {
+    const s = await phone();
+    await s.drag(-0.1);
+    s.point('pointermove', 370);
+    await settle(s.element);
+    expect([s.offset(), s.sketched()]).toEqual(['20px', [['previous', 'Overzicht', false]]]);
+    s.point('pointermove', 300);
+    await settle(s.element);
+    expect([s.offset(), s.sketched(), s.asked]).toEqual(['-50px', [['next', 'Kamers', false]], [ROOMS_ID, 'overview']]);
+    // it is sketched as it is then: the next swipe asks again
+    s.point('pointerup', 300);
+    await s.later(SWIPE_BACK_MS);
+    await s.drag(-0.1);
+    expect(s.asked).toEqual([ROOMS_ID, 'overview', ROOMS_ID]);
+  });
+
+  test('nothing is drawn again while the page only goes along', async () => {
+    const s = await phone();
+    await s.drag(-0.1);
+    s.point('pointermove', 290);
+    expect([s.offset(), s.element.isUpdatePending]).toEqual(['-60px', false]);
+    s.point('pointermove', 350 - WIDTH * 0.4);
+    expect(s.element.isUpdatePending).toBe(true);
+  });
+
+  test('a dashboard nobody can sketch shows its name', async () => {
+    const s = await phone({ sketchOf: () => null });
+    await s.drag(-0.2);
+    expect(s.sketches().map((sketch) => [sketch.sketch, sketch.label])).toEqual([[{ name: 'Kamers', heads: [] }, 'Kamers']]);
+  });
+
+  const hidden: RailBoard = { ...DESK, hidden: true };
+  test.each<[string, Record<string, unknown>, ((s: Phone) => unknown)?]>([
+    ['it is switched off', { swipe: false }],
+    ['the screen is wider than a phone', { density: 'comfortable' }],
+    ['something lies over the dashboard', { overlaid: true }],
+    ['the dashboard is being edited', { editing: true }],
+    ['tiles are made wider or narrower', { sizing: true }],
+    ['the dashboard is loading', { phase: 'loading' }],
+    ['the Homey cannot be reached', { phase: 'unreachable' }],
+    ['the rest screen lies over it', {}, (s) => s.element.toggleAttribute('resting', true)],
+    ['a room is open', { room: { id: 'z', name: 'Zolder', icon: 'weekend', deviceIds: [] } }],
+    ['a menu is open', {}, async (s) => {
+      inside(inside(s.element, 'mh-nav-bar'), '[aria-haspopup]').click();
+      await settle(inside(s.element, 'mh-nav-bar') as never);
+      await settle(inside(inside(s.element, 'mh-nav-bar'), 'mh-menu') as never);
+    }],
+    ['a lamp is being dimmed', {}, async (s) => { dim(s.element, 'start', 0.5); await settle(s.element); }],
+    ['the open dashboard does not stand in the bar', { boards: [OVERVIEW, ROOMS] }],
+    ['the open dashboard stands in the bar only because it is open', { boards: [OVERVIEW, hidden, ROOMS] }],
+    ['there is nothing else to go to', { boards: [DESK] }],
+  ])('not while %s', async (_name, props, before) => {
+    const s = await phone(props);
+    for (const part of [-0.5, 0.5]) {
+      // each time anew: a menu closes by the finger that comes down
+      await before?.(s);
+      await s.drag(part);
+      expect(atRest(s)).toEqual(REST);
+      await s.lift(part);
+      await s.later(5000);
+    }
+    expect([atRest(s), s.told, s.asked]).toEqual([REST, [], []]);
+  });
+
+  test('one that is not in the bar is passed over', async () => {
+    const s = await phone({ boards: [OVERVIEW, DESK, { ...DESK, id: 'd-2', name: 'Verborgen', hidden: true }, ROOMS] });
+    await s.drag(-0.2);
+    expect(s.sketched()).toEqual([['next', 'Kamers', false]]);
+  });
+
+  test('whoever asked for less movement sees only the label, and the dashboard is there at once', async () => {
+    lessMotion();
+    const s = await phone();
+    await s.drag(-0.4);
+    expect([s.offset(), s.sketched()]).toEqual(['', [['next', 'Kamers', true]]]);
+    await s.lift(-0.4);
+    expect([s.offset(), s.told]).toEqual(['', ['swiped', `board:${ROOMS_ID}`]]);
+    await s.answer(board('d-9', []));
+    expect(atRest(s)).toEqual(REST);
+    const back = await phone();
+    await back.swipe(-0.2);
+    expect([atRest(back), back.told]).toEqual([REST, []]);
+    const end = await phone({ boards: [OVERVIEW, DESK] });
+    await end.drag(-0.4);
+    expect([end.offset(), end.sketched()]).toEqual(['', []]);
+  });
+
+  test('a screen reader hears where it is now; a tap in the bar says nothing more than before', async () => {
+    const s = await phone();
+    await s.swipe(-0.4);
+    expect(s.said()).toBe('');
+    await s.later(SWIPE_SETTLE_MS);
+    await s.answer(board('d-9', []));
+    expect(s.said()).toBe('Kamers');
+    const tapped = await phone();
+    inside(inside(tapped.element, 'mh-nav-bar'), '.boards button').click();
+    await tapped.answer(board('d-9', []));
+    expect([tapped.told, tapped.said()]).toEqual([['board:overview'], '']);
+  });
+
+  test('the focus stays in the content, or where it was in the bar', async () => {
+    const s = await phone();
+    const [section] = all(s.element, 'mh-section') as MhSection[];
+    inside(section!.shadowRoot!.querySelector('mh-sensor-tile')!, '.face').focus();
+    expect(s.main.contains(s.element.shadowRoot!.activeElement)).toBe(true);
+    await s.swipe(-0.4);
+    await s.later(SWIPE_SETTLE_MS);
+    await s.answer(board('d-9', []));
+    expect(deepFocus()).toBe(s.main);
+    s.element.remove();
+    const bar = await phone();
+    const button = inside(inside(bar.element, 'mh-nav-bar'), '.boards button');
+    button.focus();
+    await bar.swipe(-0.4);
+    await bar.later(SWIPE_SETTLE_MS);
+    await bar.answer(board('d-9', []));
+    expect(deepFocus()).toBe(button);
+    bar.element.remove();
+    // nothing had it: a finger alone gives nothing the focus
+    const none = await phone();
+    await none.swipe(-0.4);
+    await none.later(SWIPE_SETTLE_MS);
+    await none.answer(board('d-9', []));
+    expect(deepFocus()).toBe(document.body);
+  });
+
+  // ----- told once -----
+
+  const tips = (s: Phone) => all(s.element, 'mh-swipe-tip') as HTMLElement[];
+  const okOf = (tip: HTMLElement) => inside(tip, 'mh-button').shadowRoot!.querySelector('button')!;
+
+  test('the tip lies outside the page, after the bar, and the bar keeps room for it', async () => {
+    const s = await phone({ swipeTip: true });
+    expect([...s.app.children].map((part) => part.localName)).toEqual(['mh-nav-bar', 'mh-swipe-tip', 'main']);
+    const bar = inside<HTMLElement & { above: number }>(s.element, 'mh-nav-bar');
+    const [tip] = tips(s);
+    tip!.dispatchEvent(new CustomEvent('swipe-tip-height', { detail: { height: 70 }, bubbles: true, composed: true }));
+    await settle(s.element);
+    expect(bar.above).toBe(70);
+    s.element.swipeTip = false;
+    await settle(s.element);
+    expect([tips(s).length, bar.above]).toEqual([0, 0]);
+  });
+
+  test('its room stays while something lies over the page, so that the page does not become shorter under it', async () => {
+    const s = await phone({ swipeTip: true });
+    const room = () => (all(s.element, '.tip-room') as HTMLElement[]).map((part) => [part.parentElement, part.style.height, part.childNodes.length]);
+    expect(room()).toEqual([]);
+    tips(s)[0]!.dispatchEvent(new CustomEvent('swipe-tip-height', { detail: { height: 68 }, bubbles: true, composed: true }));
+    s.element.overlaid = true;
+    await settle(s.element);
+    expect([tips(s), room()]).toEqual([[], [[s.app, '68px', 0]]]);
+    // the tip that comes back has it from the start, and not only once it is measured
+    s.element.overlaid = false;
+    s.element.requestUpdate();
+    let height = '';
+    void s.element.updateComplete.then(() => { height = tips(s)[0]!.style.height; });
+    await settle(s.element);
+    expect([height, room()]).toEqual(['68px', []]);
+    // told meanwhile, or nowhere to go: no room either
+    s.element.overlaid = true;
+    s.element.swipeTip = false;
+    await settle(s.element);
+    expect(room()).toEqual([]);
+    Object.assign(s.element, { swipeTip: true, boards: [DESK] });
+    await settle(s.element);
+    expect(room()).toEqual([]);
+  });
+
+  test('without it there is nothing of it', async () => {
+    const s = await phone();
+    expect([...s.app.children].map((part) => part.localName)).toEqual(['mh-nav-bar', 'main']);
+    expect(inside<HTMLElement & { above: number }>(s.element, 'mh-nav-bar').above).toBe(0);
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['it is switched off', { swipe: false }],
+    ['the screen is wider than a phone', { density: 'comfortable' }],
+    ['something lies over the dashboard', { overlaid: true }],
+    ['the dashboard is being edited', { editing: true }],
+    ['tiles are made wider or narrower', { sizing: true }],
+    ['the dashboard is loading', { phase: 'loading' }],
+    ['the Homey cannot be reached', { phase: 'unreachable' }],
+    ['a room is open', { room: { id: 'z', name: 'Zolder', icon: 'weekend', deviceIds: [] } }],
+    ['the open dashboard stands in the bar only because it is open', { boards: [OVERVIEW, hidden, ROOMS] }],
+    ['there is nothing else to go to', { boards: [DESK] }],
+  ])('no tip while %s; it comes back after that', async (_name, props) => {
+    const s = await phone({ swipeTip: true, ...props });
+    expect(tips(s)).toEqual([]);
+    Object.assign(s.element, { swipe: true, density: 'phone', overlaid: false, editing: false, sizing: false, phase: 'ready', room: null, boards: [OVERVIEW, DESK, ROOMS] });
+    await settle(s.element);
+    expect(tips(s)).toHaveLength(1);
+  });
+
+  test('it stays while a lamp is dimmed, and while a finger takes the page along and lets it go', async () => {
+    const s = await phone({ swipeTip: true });
+    const [tip] = tips(s);
+    dim(s.element, 'start', 0.5);
+    await settle(s.element);
+    expect(tips(s)).toEqual([tip]);
+    dim(s.element, 'end', 0.5);
+    await s.later(DIM_CLOSE_MS);
+    await s.drag(-0.2);
+    expect([s.moving(), tips(s)]).toEqual([true, [tip]]);
+    await s.lift(-0.2);
+    await s.later(SWIPE_BACK_MS);
+    expect([atRest(s), tips(s)]).toEqual([REST, [tip]]);
+  });
+
+  test('a menu does not lie under it: the tip makes way for that of the bar, of a section and of the hero', async () => {
+    const css = [MhDashboard.styles].flat(9).map((sheet) => String((sheet as { cssText?: string }).cssText ?? '')).join('\n');
+    const [, owners] = /\.app:has\(([^)]*)\) > mh-swipe-tip \{ visibility: hidden; \}/.exec(css)!;
+    expect(owners!.split(', ')).toEqual(['> mh-nav-bar[menu-open]', 'mh-section[menu-open]', 'mh-hero[menu-open]']);
+    // each of them says so itself
+    const s = await phone({ swipeTip: true });
+    inside(inside(s.element, 'mh-nav-bar'), '[aria-haspopup]').click();
+    await settle(inside(s.element, 'mh-nav-bar') as never);
+    expect(inside(s.element, 'mh-nav-bar').matches(owners!.split(', ')[0]!.slice(2))).toBe(true);
+    const section = inside<MhSection>(s.element, 'mh-section');
+    section.menuOpen = true;
+    await settle(section);
+    expect(section.matches('mh-section[menu-open]')).toBe(true);
+  });
+
+  test('"Begrepen" puts the focus in the page, with a finger too, and the next Tab is for what stands there', async () => {
+    for (const focused of [true, false]) {
+      const s = await phone({ swipeTip: true });
+      const done = record(s.element, 'swipe-tip-ok');
+      s.element.addEventListener('swipe-tip-ok', () => { s.element.swipeTip = false; });
+      const ok = okOf(tips(s)[0]!);
+      if (focused) ok.focus();
+      ok.click();
+      await settle(s.element);
+      expect([done.length, tips(s).length, deepFocus()]).toEqual([1, 0, s.main]);
+      s.element.remove();
+    }
+  });
+
+  test('when it goes by itself the focus is not lost', async () => {
+    const s = await phone({ swipeTip: true });
+    okOf(tips(s)[0]!).focus();
+    s.element.swipeTip = false;
+    await settle(s.element);
+    expect([tips(s).length, deepFocus()]).toEqual([0, s.main]);
+    // where the focus was somewhere else it stays there
+    s.element.swipeTip = true;
+    await settle(s.element);
+    const button = inside(inside(s.element, 'mh-nav-bar'), '.boards button');
+    button.focus();
+    s.element.swipeTip = false;
+    await settle(s.element);
+    expect(deepFocus()).toBe(button);
+  });
+
+  test('nobody listens where it is not used, nor once it is switched off or gone', async () => {
+    const s = await phone({ swipe: false });
+    // that of scrolling is shared with the tiles, which are there all the time
+    const heard: string[] = [];
+    for (const target of [window, document, s.main]) {
+      const name = (type: string) => `${target === s.main ? 'main' : target === window ? 'window' : 'document'} ${type}`;
+      const [add, remove] = [target.addEventListener.bind(target), target.removeEventListener.bind(target)] as ((...all: unknown[]) => void)[];
+      vi.spyOn(target, 'addEventListener').mockImplementation((...all: unknown[]) => { if (all[0] !== 'scroll') heard.push(name(String(all[0]))); add!(...all); });
+      vi.spyOn(target, 'removeEventListener').mockImplementation((...all: unknown[]) => {
+        const at = heard.indexOf(name(String(all[0])));
+        if (at !== -1) heard.splice(at, 1);
+        remove!(...all);
+      });
+    }
+    const swipes = () => heard.includes('main touchmove');
+    s.element.canUndo = true;
+    await settle(s.element);
+    expect(heard).toEqual([]);
+    s.element.swipe = true;
+    await settle(s.element);
+    expect(heard).toEqual(expect.arrayContaining(['window pointerdown', 'window pointermove', 'window pointerup', 'main touchmove', 'main click']));
+    s.element.density = 'comfortable';
+    await settle(s.element);
+    expect(swipes()).toBe(false);
+    s.element.density = 'phone';
+    await settle(s.element);
+    expect(swipes()).toBe(true);
+    s.element.remove();
+    expect(swipes()).toBe(false);
+    document.body.append(s.element);
+    await settle(s.element);
+    expect(swipes()).toBe(true);
+    s.element.swipe = false;
+    await settle(s.element);
+    expect(heard).toEqual([]);
+  });
+
+  test('the dashboard it goes to is taken away meanwhile: the page comes back', async () => {
+    const s = await phone();
+    await s.drag(-0.4);
+    s.element.boards = [OVERVIEW, DESK];
+    await settle(s.element);
+    expect([s.offset(), s.sketched()]).toEqual(['0px', [['next', 'Kamers', false]]]);
+    // the finger that is still there does nothing more
+    s.point('pointermove', 100);
+    expect(s.offset()).toBe('0px');
+    await s.lift(-0.4);
+    await s.later(SWIPE_BACK_MS);
+    expect([atRest(s), s.told]).toEqual([REST, []]);
+    // and also when it was already on its way
+    const late = await phone();
+    await late.swipe(-0.4);
+    late.element.boards = [OVERVIEW, DESK];
+    await settle(late.element);
+    await late.later(SWIPE_SETTLE_MS + SWIPE_BACK_MS);
+    expect([atRest(late), late.told]).toEqual([REST, []]);
+  });
+
+  test('another dashboard stands there meanwhile: the swipe is over', async () => {
+    for (const lifted of [false, true]) {
+      const s = await phone();
+      await s.drag(-0.4);
+      if (lifted) await s.lift(-0.4);
+      s.element.board = view(board('d-9', [ownSection('own:z')]));
+      s.element.boards = [OVERVIEW, { ...DESK, id: 'd-9' }, ROOMS];
+      await settle(s.element);
+      expect(atRest(s)).toEqual(REST);
+      if (!lifted) await s.lift(-0.4);
+      await s.later(5000);
+      expect([atRest(s), s.told]).toEqual([REST, []]);
+      s.element.remove();
+    }
+  });
+
+  test('the open dashboard changes on the hub, and stays: the swipe goes on', async () => {
+    const s = await phone();
+    await s.drag(-0.4);
+    s.element.board = view(menuBoard());
+    await settle(s.element);
+    expect([s.offset(), s.sketched()]).toEqual(['-156px', [['next', 'Kamers', true]]]);
+    await s.lift(-0.4);
+    await s.later(SWIPE_SETTLE_MS);
+    expect(s.told).toEqual(['swiped', `board:${ROOMS_ID}`]);
+  });
+
+  test('something comes over the dashboard meanwhile: the page comes back, and nothing opens under it', async () => {
+    for (const lifted of [false, true]) {
+      const s = await phone();
+      await s.drag(-0.4);
+      if (lifted) await s.lift(-0.4);
+      s.element.overlaid = true;
+      await settle(s.element);
+      expect(s.offset()).toBe('0px');
+      if (!lifted) await s.lift(-0.4);
+      await s.later(5000);
+      expect([atRest(s), s.told]).toEqual([REST, []]);
+      s.element.remove();
+    }
+  });
+
+  test('a new finger while the page comes back swipes again; while it goes out nothing does', async () => {
+    const s = await phone();
+    await s.swipe(-0.2);
+    await s.later(100);
+    await s.drag(-0.4);
+    expect([s.moving(), s.offset()]).toEqual([true, '-156px']);
+    await s.later(SWIPE_BACK_MS);
+    expect([s.moving(), s.offset()]).toEqual([true, '-156px']);
+    await s.lift(-0.4);
+    s.point('pointerdown', 40);
+    vi.advanceTimersByTime(20);
+    s.point('pointermove', 100);
+    expect(s.offset()).toBe('-100%');
+    await s.later(SWIPE_SETTLE_MS);
+    expect(s.told).toEqual(['swiped', `board:${ROOMS_ID}`]);
+  });
+
+  test('a second finger that swipes while the page still goes out brings the dashboard at once, and goes on from there', async () => {
+    const MORE = { ...DESK, id: 'd-9', name: 'Meer' };
+    for (const further of [true, false]) {
+      const s = await phone({ boards: [OVERVIEW, DESK, MORE, ROOMS] });
+      s.element.addEventListener('navigate', (event) => {
+        if ((event as CustomEvent<{ to: string }>).detail.to === 'board:d-9') s.element.board = view(board('d-9', [ownSection('own:z')]));
+      });
+      await s.swipe(-0.4);
+      await s.later(100);
+      const [on] = ground(s);
+      s.point('pointerdown', 340, 300, on);
+      expect([s.told, s.offset()]).toEqual([[], '-100%']);
+      vi.advanceTimersByTime(20);
+      s.point('pointermove', 300, 300, on);
+      await settle(s.element);
+      expect([s.told, atRest(s)]).toEqual([['swiped', 'board:d-9'], REST]);
+      if (further) {
+        s.point('pointermove', 220, 300, on);
+        await settle(s.element);
+        expect([s.offset(), s.sketched()]).toEqual(['-120px', [['next', 'Kamers', false]]]);
+      }
+      vi.advanceTimersByTime(20);
+      s.point('pointerup', 190, 300, on);
+      await settle(s.element);
+      expect([s.offset(), s.sketched()]).toEqual(['-100%', [['next', 'Kamers', true]]]);
+      await s.later(SWIPE_SETTLE_MS);
+      expect(s.told).toEqual(['swiped', 'board:d-9', 'swiped', `board:${ROOMS_ID}`]);
+      s.element.remove();
+    }
+  });
+
+  test('taken off the page it ends at once', async () => {
+    const s = await phone();
+    await s.swipe(-0.4);
+    s.element.remove();
+    document.body.append(s.element);
+    await s.later(5000);
+    expect([atRest(s), s.told]).toEqual([REST, []]);
+  });
+
+  test('at rest the content has nothing of it: no layer, no class, no attribute', async () => {
+    const s = await phone();
+    const plain = await phone({ swipe: false });
+    const attributes = (part: Element) => part.getAttributeNames().map((name) => [name, part.getAttribute(name)]);
+    const same = () => expect([attributes(s.main), attributes(s.app)]).toEqual([attributes(plain.main), attributes(plain.app)]);
+    same();
+    await s.swipe(-0.2);
+    await s.later(SWIPE_BACK_MS);
+    same();
+    const css = MhDashboard.styles.map((part) => ('cssText' in part ? part.cssText : '')).join('\n');
+    expect(css).toMatch(/\.swiping\.back > :is\(main, mh-board-sketch\) \{ transition: transform var\(--motion-spatial\); \}/);
+    expect(css).toMatch(/\.swiping\.out > :is\(main, mh-board-sketch\) \{ transition: transform var\(--motion-effects\); \}/);
+    // what goes away cannot be tapped any more
+    expect(css).toMatch(/\.swiping\.out > main \{ pointer-events: none; \}/);
+    const moves = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, , body]) => /will-change|overflow: clip|transition: transform/.test(body!)).map(([, selector]) => selector!.trim());
+    expect([moves.length > 0, moves.filter((selector) => !selector.includes('.swiping'))]).toEqual([true, []]);
+  });
+
+  /** What stands under the header is so high on the page, which is scrolled down. How often that was asked is told back. */
+  const under = (element: Element, top: number, scrolled = 0) => {
+    vi.stubGlobal('scrollY', scrolled);
+    return vi.spyOn(inside(element, 'mh-header').nextElementSibling!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top - scrolled, WIDTH, 900));
+  };
+  const starts = (s: Phone) => s.sketches().map((sketch) => sketch.start);
+
+  test('the cards of the sketch begin where the page itself begins under its header, measured once in a swipe', async () => {
+    const s = await phone();
+    const asked = under(s.element, 172);
+    await s.drag(-0.4);
+    s.point('pointermove', 370);
+    await settle(s.element);
+    expect([s.sketched(), starts(s), asked.mock.calls.length]).toEqual([[['previous', 'Overzicht', false]], [172], 1]);
+    s.point('pointerup', 370);
+    await s.later(SWIPE_BACK_MS);
+    // scrolled down it is as if the page stands at its top, as the other one will; and it is measured anew
+    under(s.element, 148, 600);
+    await s.drag(-0.2);
+    expect([starts(s), asked.mock.calls.length]).toEqual([[148], 2]);
+  });
+
+  test('a dashboard that hides its header tells nothing: then it is as it was the last time, or else right under the name', async () => {
+    const panel = view(board('d-1', [], { arrangement: { kind: 'panel', hideHeader: true } }));
+    const s = await phone({ board: panel });
+    expect(all(s.element, 'mh-header')).toEqual([]);
+    await s.drag(-0.2);
+    expect(starts(s)).toEqual([0]);
+    await s.lift(-0.2);
+    await s.later(SWIPE_BACK_MS);
+    await s.answer(menuBoard());
+    under(s.element, 172);
+    await s.swipe(-0.2);
+    await s.later(SWIPE_BACK_MS);
+    s.element.board = panel;
+    await settle(s.element);
+    await s.drag(-0.2);
+    expect(starts(s)).toEqual([172]);
+  });
+
+  test('after a key the content has a ring for its focus: not while it moves, when that would be a line between the two dashboards', () => {
+    const css = MhDashboard.styles.map((part) => ('cssText' in part ? part.cssText : '')).join('\n');
+    // a class wins from :focus-visible, the name of an element does not
+    expect(css).toMatch(/\.app\.swiping > main \{ outline: none; \}/);
+    const rings = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(([, , body]) => /outline: none/.test(body!)).map(([, selector]) => selector!.replace(/\/\*.*?\*\//gs, '').trim());
+    expect(rings).toEqual(['main', '.app.swiping > main']);
+  });
+
+  test('it waits as long as the movement takes', () => {
+    expect([rustigExpressive.system['motion-effects'], rustigExpressive.system['motion-spatial']].map((motion) => Number.parseInt(motion!, 10))).toEqual([SWIPE_SETTLE_MS, SWIPE_BACK_MS]);
+  });
+});
+
+test('the menu of an own widget is called what its file calls it, or what the tile is called', async () => {
+  const parsed = parseWidgetFile({ format: 'expressive-home-widget', id: 'card', version: 2, permissions: [], name: { nl: 'Kamerkaart', en: 'Room card' }, html: '', css: '', js: '' });
+  if (!parsed.ok) throw new Error(parsed.reason);
+  const own = (id: string, widget: string, label: string | null) => ({ ...tileLayout({ kind: 'widget', id, size: 'single', widget, settings: {} }), label });
+  const e = await editing(board('d-1', [ownSection('own:a', [own('w-1', 'own:card', null), own('w-2', 'own:card', 'Beneden'), own('w-3', 'own:gone', null)], { name: 'Kamer', icon: 'weekend' })]));
+  e.ctx.widgets = { boards: () => [], openBoard: () => {}, own: () => [parsed.widget] };
+  const labels: string[] = [];
+  for (const id of ['w-1', 'w-2', 'w-3']) {
+    await e.openMenu(id);
+    labels.push(e.menu().label);
+  }
+  expect(labels).toEqual(['Menu van Kamerkaart', 'Menu van Beneden', 'Menu van Widget']);
+});
+
+test('whether a long floor plan lies on its side on a phone is chosen for the section of this dashboard', async () => {
+  const e = await editing(board('d-1', [ownSection('own:a', [], { plan: { floors: [aFloor()] }, name: 'Camper', icon: 'camper' })]));
+  const section = inside<MhSection>(e.element, 'mh-section');
+  inside(section, 'mh-section-menu').dispatchEvent(new CustomEvent('select', { detail: { group: 'plan-turn', id: 'never' } }));
+  expect(e.edits.map(({ edit }) => edit)).toEqual([{ type: 'set-plan', dashboardId: 'd-1', sectionId: 'own:a', plan: { floors: [aFloor()], turn: 'never' } }]);
 });

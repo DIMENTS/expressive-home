@@ -1,15 +1,17 @@
 import { expect, test } from 'vitest';
 import { generateDashboard } from '../../src/dashboard/generate';
 import { heroDeviceIds, pickHero } from '../../src/dashboard/hero';
-import { boardFromDashboard, boardFromLayout, heroFromChoice, shownColumns, type Block, type BoardView } from '../../src/layout/board';
+import { boardFromDashboard, boardFromLayout, greetingOf, heroFromChoice, shownColumns, type Block, type BoardView } from '../../src/layout/board';
 import { freezeOverview } from '../../src/layout/freeze';
-import { defaultHubLayout, type HeroChoice, type TileLayout } from '../../src/layout/types';
+import { defaultHubLayout, roomBoardId, ROOMS_ID, type BoardArrangement, type HeroChoice, type TileLayout } from '../../src/layout/types';
 import { createTranslate, t } from '../../src/i18n';
 import { heroView } from '../../src/ui/model/hero-view';
 import { climate, dimLamp, dish, plainLamp, plug, tank } from '../dashboard/samples';
 import { cap, device, snapshot } from '../helpers/build';
 import { camper } from '../helpers/camper';
-import { board, flowTile, heroSection, overview, ownSection, sensorTile, tileLayout } from '../helpers/layout';
+import { board, flowTile, heroSection, hubLayout, overview, ownSection, sensorTile, tileLayout } from '../helpers/layout';
+import { backdrop } from '../helpers/photos';
+import { noteTile } from '../helpers/value-text';
 
 const ids = (blocks: Block[]) => blocks.map((b) => (b.type === 'hero' ? b.id : b.section.id));
 const section = (view: BoardView, id: string) => {
@@ -104,6 +106,42 @@ test('conditions, an own tap and limits reach the tile spec, and conditions the 
   expect(section(view, 'own:a').show).toEqual(show);
 });
 
+test('what holding and a double tap do reach the tile spec of a device, and the screens every tile and its section', () => {
+  const flows = [{ id: 'f1', name: 'Uit', kind: 'flow', startable: true } as const];
+  const gestures = { hold: { do: 'self' }, double: { do: 'rooms' }, screens: ['wall'] } as const;
+  const stored = board('d-1', [heroSection('hero:d-1'), ownSection('own:a', [
+    sensorTile('t-1', 's1', 'measure_temperature', { ...gestures, screens: ['wall'] }),
+    { ...flowTile('t-2', 'f1'), ...gestures, screens: ['phone'] },
+    tileLayout({ kind: 'widget', id: 't-3', size: 'single', widget: 'clock', settings: {} }, { ...gestures, screens: ['laptop'] }),
+    sensorTile('t-4', 's1', 'measure_humidity'),
+  ], { screens: ['phone', 'wall'] }), ownSection('own:b')]);
+  const view = boardFromLayout(stored, snapshot([climate], { flows: [...flows], scopes: ['homey'] }), 'nl');
+  const [sensor, flow, widget, plain] = section(view, 'own:a').tiles;
+  expect(sensor).toMatchObject(gestures);
+  expect([flow!.screens, widget!.screens]).toEqual([['phone'], ['laptop']]);
+  expect([flow, widget, plain].flatMap((tile) => ['hold', 'double'].filter((key) => Object.hasOwn(tile!, key)))).toEqual([]);
+  expect(Object.hasOwn(plain!, 'screens')).toBe(false);
+  expect(section(view, 'own:a').screens).toEqual(['phone', 'wall']);
+  expect(Object.hasOwn(section(view, 'own:b'), 'screens')).toBe(false);
+});
+
+test('the template of a tile reaches the tile spec as it stands, of a device and of a flow button, and an unknown one leaves the tile', () => {
+  const flows = [{ id: 'f1', name: 'Uit', kind: 'flow', startable: true } as const];
+  const template = { use: 'tpl-0000000000000042', slots: { outside: { deviceId: 'gone' } } };
+  const stored = board('d-1', [ownSection('own:a', [
+    sensorTile('t-1', 's1', 'measure_temperature', { template }),
+    sensorTile('t-2', 's1', 'measure_humidity', { template: { use: false } }),
+    { ...flowTile('t-3', 'f1'), template: { use: 'widget:ring' } },
+    sensorTile('t-4', 's1', 'measure_humidity'), flowTile('t-5', 'f1'),
+  ])]);
+  const tiles = section(boardFromLayout(stored, snapshot([climate], { flows: [...flows], scopes: ['homey'] }), 'nl'), 'own:a').tiles;
+  expect(tiles.map((tile) => tile.template)).toEqual([template, { use: false }, { use: 'widget:ring' }, undefined, undefined]);
+  expect(tiles.map((tile) => Object.hasOwn(tile, 'template'))).toEqual([true, true, true, false, false]);
+  // besides that each is the tile it was
+  const { template: _template, ...plain } = tiles[0]!;
+  expect(plain).toEqual(section(boardFromLayout(board('d-1', [ownSection('own:a', [sensorTile('t-1', 's1')])]), hub(climate), 'nl'), 'own:a').tiles[0]);
+});
+
 test('an own section without a name is called "Nieuwe sectie"', () => {
   const view = boardFromLayout(board('d-1', [ownSection('own:a', [], { name: null })]), hub(), 'nl');
   expect(section(view, 'own:a')).toMatchObject({ name: null, titleKey: 'section.own' });
@@ -130,9 +168,9 @@ test('an own hero shows the clean-water level with the wave and its own stats', 
   const view = heroView(hero, (id) => camperHub.devices[id], t);
   expect(view).toMatchObject({ title: 'Schoon water', icon: 'water_drop', number: { text: '64', unit: '%' }, line: '58 L', progress: 64, primaryDeviceId: 'w' });
   expect(view.stats).toEqual([
-    { role: 'value', icon: 'water_drop', value: '31%', label: 'Grijs water', deviceId: 'g' },
-    { role: 'value', icon: 'toggle_on', value: 'Aan', label: 'Waterpomp', deviceId: 'p' },
-    { role: 'value', icon: 'water_drop', value: '58 L', label: 'Inhoud', deviceId: 'w' },
+    { role: 'value', icon: 'water_drop', value: '31%', word: false, label: 'Grijs water', deviceId: 'g' },
+    { role: 'value', icon: 'toggle_on', value: 'Aan', word: false, label: 'Waterpomp', deviceId: 'p' },
+    { role: 'value', icon: 'water_drop', value: '58 L', word: false, label: 'Inhoud', deviceId: 'w' },
   ]);
 });
 
@@ -258,4 +296,58 @@ test('the Overzicht that fills itself takes the widths chosen on a phone beside 
   const chosen = boardFromDashboard(dashboard, 'overview', { 'l1:light': 'wide', 'p1:switch': 'wide', 'o1:multi': 'single' });
   // three values are always wide
   expect(phoneSizes(chosen)).toEqual({ 'l1:light': 'wide', 'p1:switch': 'wide', 'o1:multi': 'wide' });
+});
+
+test('a title with values, a counter that is off and the texts of a note go into the board', () => {
+  const values = { text: 'Binnen {in}', slots: { in: { deviceId: 's1' } } };
+  const title = { text: 'Klimaat {time}' };
+  const view = boardFromLayout(board('d-1', [ownSection('own:a', [noteTile('t-1', 'Binnen', values)], { title, counter: false }), ownSection('own:b')]), hub(climate), 'nl');
+  expect(section(view, 'own:a')).toMatchObject({ title, counter: false });
+  expect(section(view, 'own:a').tiles[0]).toMatchObject({ kind: 'widget', values });
+  for (const key of ['title', 'counter']) expect([key, key in section(view, 'own:b')]).toEqual([key, false]);
+});
+
+test('an own hero has its texts with values, when it has any', () => {
+  const nameText = { text: 'Binnen {time}' };
+  const lineText = { text: 'Vocht {line}' };
+  const choice: HeroChoice = { main: ref('s1', 'measure_temperature'), line: null, stats: [], name: 'Binnen' };
+  expect(heroFromChoice({ ...choice, nameText, lineText }, hub(climate), 'nl')).toMatchObject({ name: 'Binnen', nameText, lineText });
+  const plain = heroFromChoice(choice, hub(climate), 'nl')!;
+  for (const key of ['nameText', 'lineText']) expect([key, key in plain]).toEqual([key, false]);
+});
+
+test('a dashboard has its own greeting, otherwise that of the overview; so do the rooms and a room', () => {
+  const overviews = { text: 'Overzicht {time}' };
+  const own = { text: 'Buiten {time}' };
+  const layout = hubLayout([{ ...overview(null), greeting: overviews }, board('d-1', [], { greeting: own }), board('d-2', [])]);
+  expect(['overview', 'd-1', 'd-2', ROOMS_ID, roomBoardId('z-1')].map((id) => greetingOf(layout, id))).toEqual([overviews, own, overviews, overviews, overviews]);
+  const without = hubLayout([overview(null), board('d-1', [], { greeting: own }), board('d-2', [])]);
+  expect(['overview', 'd-1', 'd-2', ROOMS_ID].map((id) => greetingOf(without, id))).toEqual([null, own, null, null]);
+});
+
+test('a collapsed section says so on the board, and any other section says nothing of it', () => {
+  const view = boardFromLayout(board('d-1', [ownSection('own:a', [], { folded: true }), ownSection('own:b')]), hub(climate), 'nl');
+  expect(section(view, 'own:a').folded).toBe(true);
+  expect('folded' in section(view, 'own:b')).toBe(false);
+});
+
+test('a photo behind a section and one in the place of an icon go into the board; without one nothing is said of it', () => {
+  const photo = backdrop('tuin', { veil: 40, focus: [10, 90], phone: false });
+  const view = boardFromLayout(board('d-1', [
+    ownSection('own:a', [sensorTile('t-1', 's1', 'measure_temperature', { icon: 'park', photo: 'asset:hanglamp' }), sensorTile('t-2', 's1')], { backdrop: photo }),
+    ownSection('own:b'),
+  ]), hub(climate), 'nl');
+  expect(section(view, 'own:a').backdrop).toEqual(photo);
+  expect(section(view, 'own:a').tiles[0]).toMatchObject({ icon: 'park', photo: 'asset:hanglamp' });
+  expect('photo' in section(view, 'own:a').tiles[1]!).toBe(false);
+  expect('backdrop' in section(view, 'own:b')).toBe(false);
+});
+
+test('a panel says whether it takes the whole screen, and in which corner its button stands', () => {
+  const lamp = hub(plainLamp);
+  const panel = (arrangement: BoardArrangement) => boardFromLayout(board('d-p', [ownSection('own:p', [])], { arrangement }), lamp, 'nl').panel;
+  expect(panel({ kind: 'panel', full: true, corner: 'tl' })).toEqual({ hideHeader: false, full: true, corner: 'tl', sectionId: 'own:p', tile: null, missing: false });
+  expect(panel({ kind: 'panel', hideHeader: true, full: true })).toEqual({ hideHeader: true, full: true, corner: 'br', sectionId: 'own:p', tile: null, missing: false });
+  // one that does not is what it always was
+  expect(panel({ kind: 'panel' })).toEqual({ hideHeader: false, sectionId: 'own:p', tile: null, missing: false });
 });

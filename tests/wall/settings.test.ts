@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { offAtNight } from '../../src/wall/screen';
-import { defaultWall, emptyWallHub, normalizeWall, wallHubOf, withWallHub, type WallSettings } from '../../src/wall/settings';
+import { defaultFrame, defaultWall, emptyWallHub, FRAME_EVERY, normalizeWall, wallHubOf, withWallHub, type WallSettings } from '../../src/wall/settings';
 
 const hub = (n: number): string => String(n).padStart(24, 'a');
 const full = (): WallSettings => ({
@@ -130,4 +130,41 @@ test('kiosk mode is off until it is chosen, also for what was kept before there 
   expect(defaultWall().kiosk).toBe(false);
   expect(normalizeWall({ kiosk: true }).kiosk).toBe(true);
   expect(normalizeWall({ on: true, after: 5 }).kiosk).toBe(false);
+});
+
+// ----- the photo frame -----
+
+test('a photo frame is there only once it is chosen: without one, what is kept is to the letter what it was', () => {
+  const kept = `{"on":true,"after":5,"night":{"on":true,"from":"22:30","to":"07:30"},"lowBattery":true,"hubs":{"${hub(1)}":{"inside":null,"outside":{"deviceId":"d2","capabilityId":"measure_temperature"},"tanks":{"a":"low"}}},"screen":{"rest":"none","night":"none","off":false,"motion":false,"offTried":null},"kiosk":false}`;
+  expect(JSON.stringify(normalizeWall(JSON.parse(kept)))).toBe(kept);
+  expect([defaultWall(), normalizeWall({ on: true })].map((wall) => 'frame' in wall)).toEqual([false, false]);
+  expect([emptyWallHub(), wallHubOf(normalizeWall(full()), hub(1))].map((one) => 'album' in one)).toEqual([false, false]);
+});
+
+test('how the photos of an album follow each other, and which album, are read back', () => {
+  expect(defaultFrame()).toEqual({ every: 5, order: 'shuffle', name: true });
+  expect(FRAME_EVERY).toEqual([1, 5, 15, 60]);
+  const wall: WallSettings = { ...full(), frame: { every: 60, order: 'order', name: false }, hubs: { [hub(1)]: { ...emptyWallHub(), album: 'a-zomer' }, [hub(2)]: emptyWallHub() } };
+  expect(normalizeWall(JSON.parse(JSON.stringify(wall)))).toEqual(wall);
+  expect([wallHubOf(wall, hub(1)).album, wallHubOf(wall, hub(2)).album]).toEqual(['a-zomer', undefined]);
+  expect(wallHubOf(withWallHub(wall, hub(2), { ...emptyWallHub(), album: 'a-winter' }), hub(2)).album).toBe('a-winter');
+});
+
+test.each([
+  ['every', { every: 3 }, { every: 5 }],
+  ['every as text', { every: '15' }, { every: 5 }],
+  ['the order', { order: 'random' }, { order: 'shuffle' }],
+  ['the order of every object', { order: 'constructor' }, { order: 'shuffle' }],
+  ['the name', { name: 'ja' }, { name: true }],
+])('a wrong value of the photo frame is the default, the others stay: %s', (_name, wrong, expected) => {
+  const frame = { every: 60, order: 'order', name: false } as const;
+  expect(normalizeWall({ ...full(), frame: { ...frame, ...wrong, more: 1 } }).frame).toEqual({ ...frame, ...expected });
+});
+
+test.each([null, 'x', 7, true, [], ['order']])('a photo frame that is none falls away: %j', (wrong) => {
+  expect(normalizeWall({ ...full(), frame: wrong })).toStrictEqual(full());
+});
+
+test.each([null, '', 5, {}, 'x'.repeat(201)])('an album that is none falls away: %j', (wrong) => {
+  expect(normalizeWall({ hubs: { [hub(1)]: { album: wrong } } }).hubs).toStrictEqual({ [hub(1)]: emptyWallHub() });
 });

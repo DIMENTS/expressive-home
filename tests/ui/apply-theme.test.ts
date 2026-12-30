@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { expect, test } from 'vitest';
-import { applySectionTheme, applyThemeTo } from '../../src/ui/apply-theme';
+import { expect, test, vi } from 'vitest';
+import { applySectionTheme, applyThemeTo, applyTileShape } from '../../src/ui/apply-theme';
 import { colorTokens, sectionTokens } from '../../src/theme/engine';
 import { rustigExpressive } from '../../src/theme/rustig-expressive';
+import { shapeText } from '../../src/theme/shapes';
 
 test('the theme lands on the element as variables, with the resolved mode and the density as attributes', () => {
   const root = document.createElement('div');
@@ -75,4 +76,44 @@ test('another style lands on the page, and a section keeps that style in its own
   applyThemeTo(root, { seed: '#3b6939', mode: 'light', density: 'comfortable' }, false);
   expect(root.style.getPropertyValue('--tile-on-bg')).toBe('var(--c-primary-container)');
   expect(root.dataset['look']).toBe('rustig');
+});
+
+test('a look that was worked out beforehand lands on the page as it is, with the bar of a phone, the mode and the style', async () => {
+  const { computeLook } = await import('../../src/theme/styles');
+  const { RUSTIG_STYLE } = await import('../../src/ui/apply-theme');
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  document.head.append(meta);
+  const settings = { seed: '#3b6939', mode: 'auto', density: 'phone' } as const;
+  const ready = computeLook(RUSTIG_STYLE, settings, true, { seed: '#6750a4' });
+  applyThemeTo(document.documentElement, settings, true, RUSTIG_STYLE, ready);
+  const { style, dataset } = document.documentElement;
+  expect(style.getPropertyValue('--c-primary')).toBe(ready['--c-primary']);
+  expect(ready['--c-primary']).toBe(colorTokens('#6750a4', 'dark', 0)['--c-primary']);
+  expect([meta.content, dataset['mode'], dataset['density'], dataset['look']]).toEqual([ready['--c-surface-container'], 'dark', 'phone', 'rustig']);
+  // nothing else is worked out: what is not in it is not set
+  const root = document.createElement('div');
+  applyThemeTo(root, settings, true, RUSTIG_STYLE, { '--c-primary': '#123456' });
+  expect(root.style.length).toBe(1);
+  // and without it the fixed colours come back
+  applyThemeTo(document.documentElement, settings, true);
+  expect(style.getPropertyValue('--c-primary')).toBe(colorTokens('#3b6939', 'dark', 0)['--c-primary']);
+  meta.remove();
+});
+
+test('what tiles are cut to lands on the page as a shape or as a mask, never as both, and leaves nothing behind', () => {
+  const root = document.createElement('div');
+  const now = (): string[] => ['--shape-tile', '--shape-tile-mask'].map((name) => root.style.getPropertyValue(name));
+  applyTileShape(root, { name: 'pill', room: [1, 1, 1, 1], mask: null });
+  expect(now()).toEqual(['inset(0 round 999px)', '']);
+  applyTileShape(root, { name: 'cookie-12', room: [1, 1, 1, 1], mask: null });
+  expect(now()).toEqual([shapeText('cookie-12'), '']);
+  applyTileShape(root, { room: [1, 1, 1, 1], mask: 'data:image/svg+xml,%3Csvg%3E"\\' });
+  // nothing in the address ends the text it stands in
+  expect(now()).toEqual(['', 'url("data:image/svg+xml,%3Csvg%3E%22%5C")']);
+  const set = vi.spyOn(root.style, 'setProperty');
+  applyTileShape(root, { room: [2, 2, 2, 2], mask: 'data:image/svg+xml,%3Csvg%3E"\\' });
+  expect(set).not.toHaveBeenCalled();
+  applyTileShape(root, null);
+  expect([now(), root.style.length]).toEqual([['', ''], 0]);
 });

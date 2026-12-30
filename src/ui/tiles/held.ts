@@ -2,6 +2,7 @@ import { css, html, type TemplateResult } from 'lit';
 import { isDangerous, isGuarded } from '../../controls/danger';
 import type { CapabilityValue } from '../../homey/types';
 import type { Device } from '../../homey/types';
+import { FREES_FROM } from '../../theme/css/free-places';
 import type { UiContext } from '../app/context';
 import type { HeldCommand } from '../model/held-view';
 import { askDanger } from '../parts/ask-danger';
@@ -17,6 +18,12 @@ export function sendSafe(ctx: UiContext, device: Device, capabilityId: string, v
   else ctx.actions.setCapability(device.id, capabilityId, value);
 }
 
+/**
+ * Whether buttons of what is guarded keep the letters of the dashboard: letters that own CSS chose may be drawn as others.
+ * Only with CSS that can draw an inside, so that a theme from before that stays as it is.
+ */
+export const keepsLetters = (ctx: UiContext): boolean => (ctx.box?.version ?? 0) >= FREES_FROM;
+
 /** A button for something that is held when it cannot be undone; on a tile or at the top of a window. */
 export function heldButton(host: HTMLElement, ctx: UiContext, device: Device, command: HeldCommand, options: { large?: boolean; enabled?: boolean } = {}): TemplateResult {
   const go = (event: Event): void => {
@@ -25,7 +32,7 @@ export function heldButton(host: HTMLElement, ctx: UiContext, device: Device, co
     else ctx.actions.setCapability(device.id, command.capabilityId, command.value);
   };
   return html`<mh-hold-button text=${command.text} short=${command.short} label=${command.label} icon=${command.icon} ?guarded=${command.guarded}
-    ?busy=${ctx.busy(device.id) !== null} ?main=${command.main} ?large=${options.large ?? false} ?disabled=${options.enabled === false}
+    ?busy=${ctx.busy(device.id) !== null} ?main=${command.main} ?large=${options.large ?? false} ?disabled=${options.enabled === false} ?safe=${keepsLetters(ctx)}
     @go=${go} @ask=${(event: Event) => { event.stopPropagation(); askDanger(host, ctx, device.id, command.capabilityId, command.value); }}></mh-hold-button>`;
 }
 

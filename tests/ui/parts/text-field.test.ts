@@ -93,6 +93,13 @@ test('with keys of the page itself the keyboard of the device stays away', async
   expect(mode()).toBe('none');
 });
 
+test('a field for words helps with spelling and capitals; every other field leaves what is typed alone', async () => {
+  const words = await mount<MhTextField>('mh-text-field', { label: 'Tekst', words: true });
+  const said = (field: MhTextField) => ['spellcheck', 'autocapitalize', 'autocomplete'].map((name) => inside(field, 'input').getAttribute(name));
+  expect(said(words)).toEqual(['true', 'sentences', 'off']);
+  expect(said(await mount<MhTextField>('mh-text-field', { label: 'Adres' }))).toEqual(['false', 'off', 'off']);
+});
+
 const codeField = () => mount<MhTextField>('mh-text-field', { digits: true, maxlength: 6 });
 
 test('in a field for digits only the digits count for its limit, whatever stands between them', async () => {

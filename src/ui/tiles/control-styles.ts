@@ -8,12 +8,12 @@ export const controlStyles = css`
   .line { display: flex; align-items: center; gap: var(--control-gap); min-width: 0; }
   .b {
     all: unset; box-sizing: border-box; position: relative; flex: none; width: var(--control-height); height: var(--control-height); display: grid; place-items: center; cursor: pointer;
-    border-radius: var(--control-radius); background: var(--control-bg); touch-action: manipulation; user-select: none; -webkit-user-select: none;
+    border-radius: var(--control-radius); background: var(--_control, var(--control-bg)); box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-control-edge); touch-action: manipulation; user-select: none; -webkit-user-select: none;
     transition: background-color var(--motion-effects), border-radius var(--motion-spatial), opacity var(--motion-effects);
     --icon-size: var(--icon-m);
   }
-  .b.main { background: var(--control-main-bg); color: var(--control-main-fg); border-radius: var(--control-radius-pressed); }
-  .b:hover { background: color-mix(in srgb, currentColor var(--control-hover), transparent); }
+  .b.main { background: var(--control-main-bg); color: var(--control-main-fg); border-radius: var(--control-radius-pressed); box-shadow: none; }
+  .b:hover { background: color-mix(in srgb, currentColor var(--control-hover), var(--_control, transparent)); }
   .b.main:hover { background: color-mix(in srgb, var(--control-main-fg) var(--state-hover), var(--control-main-bg)); }
   .b:active { border-radius: var(--control-radius-pressed); }
   .b:disabled { cursor: default; opacity: var(--state-disabled-content); }

@@ -66,6 +66,23 @@ test('applyTokens sets every token', () => {
   expect(set.mock.calls).toEqual([['--a', '1'], ['--b', '2']]);
 });
 
+test('a token that has its value already is not written again: a look that is put on once more costs nothing', () => {
+  const held = new Map<string, string>();
+  const set = vi.fn((name: string, value: string) => { held.set(name, value); });
+  const root = { style: { setProperty: set, getPropertyValue: (name: string) => held.get(name) ?? '' } };
+  const tokens = { '--a': '1', '--b': 'var(--a)', '--c': '2px' };
+  applyTokens(root, tokens);
+  expect(set).toHaveBeenCalledTimes(3);
+  applyTokens(root, tokens);
+  expect(set).toHaveBeenCalledTimes(3);
+  // what was changed or taken away in between comes back
+  held.set('--a', '2');
+  held.delete('--b');
+  set.mockClear();
+  applyTokens(root, tokens);
+  expect(set.mock.calls).toEqual([['--a', '1'], ['--b', 'var(--a)']]);
+});
+
 test('the tokens some styles read: those names, what their values read in turn, and nothing else', () => {
   const tokens = { '--a': 'var(--b)', '--b': 'color-mix(in srgb, var(--c) 20%, var( --d, red))', '--c': '1px', '--d': 'blue', '--e': 'var(--a)', '--f': '2px' };
   expect(tokensRead(tokens, '.x { width: var(--a); } .y { height: var(--unknown, var(--f)); }')).toEqual({ '--a': 'var(--b)', '--b': 'color-mix(in srgb, var(--c) 20%, var( --d, red))', '--c': '1px', '--d': 'blue', '--f': '2px' });

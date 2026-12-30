@@ -1,0 +1,3239 @@
+===== theme: newspaper =====
+--- wide, dashboard
+mh-app::part(section){border-radius:0}
+mh-app::part(section-title){border-bottom:3px double #8a8172;padding-bottom:4px}
+mh-app::part(tile){border-bottom:1px solid #cfc4ae;border-radius:0}
+mh-app::part(hero-stat){border-radius:0}
+mh-app::part(greeting){letter-spacing:-1px}
+mh-app::part(section-title){font-style:italic}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(section){border-radius:0}
+mh-app::part(section-title){border-bottom:3px double #8a8172;padding-bottom:4px}
+mh-app::part(tile){border-bottom:1px solid #cfc4ae;border-radius:0}
+mh-app::part(hero-stat){border-radius:0}
+mh-app::part(greeting){letter-spacing:-1px}
+--- narrow, rest screen
+--- narrow, left out
+8 not-allowed "font-style"
+--- lines never: -
+--- lines not yet: 8
+--- a false alarm: by day no, by night no
+
+===== theme: terminal =====
+--- wide, dashboard
+mh-app::part(page){font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+mh-app::part(section-title){letter-spacing:1px}
+mh-app::part(tile-name){color:#e2fbe9}
+mh-app::part(tile on){border-color:#5ff28c}
+mh-app::part(greeting){color:#c9ffd9}
+mh-app::part(hero-number){text-shadow:0 0 8px #5ff28c}
+mh-app::part(tile-name on){text-shadow:0 0 6px #2f9e57}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(page){font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+mh-app::part(section-title){letter-spacing:1px}
+mh-app::part(tile-name){color:#e2fbe9}
+mh-app::part(tile on){border-color:#5ff28c}
+mh-app::part(greeting){color:#c9ffd9}
+--- narrow, rest screen
+--- narrow, left out
+8-9 not-allowed "text-shadow"
+--- lines never: -
+--- lines not yet: 8 9
+--- a false alarm: by day no, by night no
+
+===== theme: blueprint =====
+--- wide, dashboard
+mh-app::part(page){font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+mh-app::part(section){border-radius:2px}
+mh-app::part(section-title){letter-spacing:0.8px;text-transform:uppercase}
+mh-app::part(tile){border-radius:2px}
+mh-app::part(hero-stat){border-radius:2px;border:1px solid #4f86d1}
+mh-app::part(page){background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCI+PHBhdGggZD0iTTI0IDBIMHYyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utb3BhY2l0eT0iMC4xMiIgc3Ryb2tlLXdpZHRoPSIxIi8+PC9zdmc+")}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(page){font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+mh-app::part(section){border-radius:2px}
+mh-app::part(section-title){letter-spacing:0.8px;text-transform:uppercase}
+mh-app::part(tile){border-radius:2px}
+mh-app::part(hero-stat){border-radius:2px;border:1px solid #4f86d1}
+--- narrow, rest screen
+--- narrow, left out
+8 value "background-image"
+--- lines never: -
+--- lines not yet: 8
+--- a false alarm: by day no, by night no
+
+===== theme: studio =====
+--- wide, dashboard
+mh-app::part(section){border-radius:6px}
+mh-app::part(section-title){letter-spacing:0.6px;text-transform:uppercase}
+mh-app::part(tile){border-radius:6px}
+mh-app::part(hero-stat){border-radius:4px}
+mh-app::part(greeting){letter-spacing:-0.6px}
+mh-app::part(tile){box-shadow:inset 0 1px 0 rgba(255,255,255,0.22)}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(section){border-radius:6px}
+mh-app::part(section-title){letter-spacing:0.6px;text-transform:uppercase}
+mh-app::part(tile){border-radius:6px}
+mh-app::part(hero-stat){border-radius:4px}
+mh-app::part(greeting){letter-spacing:-0.6px}
+--- narrow, rest screen
+--- narrow, left out
+8 not-allowed "box-shadow"
+--- lines never: -
+--- lines not yet: 8
+--- a false alarm: by day no, by night no
+
+===== theme: as wide as the list goes =====
+--- wide, dashboard
+mh-app::part(page),mh-app::part(section),mh-app::part(tile),mh-app::part(tile-name),mh-app::part(tile-state),mh-app::part(tile-icon),mh-app::part(rail-item){background:#00ff00;color:#00ff00;box-shadow:inset 0 0 64px 16px #00ff00,inset 16px 16px 64px 16px #00ff00;text-shadow:16px 16px 64px #00ff00;letter-spacing:-4px}
+@media (prefers-reduced-motion:no-preference){mh-app::part(page),mh-app::part(section),mh-app::part(tile),mh-app::part(tile-name),mh-app::part(tile-state),mh-app::part(tile-icon),mh-app::part(rail-item){transition:background-color 2s,color 2s,box-shadow 2s}}
+--- wide, rest screen
+--- wide, left out
+2 not-allowed "border"
+4 not-allowed "padding"
+4 not-allowed "font-size"
+4 never "opacity"
+4 never "transform"
+4 never "display"
+4 never "position"
+4 never "z-index"
+4 never "margin"
+6 selector "::parttile)::before"
+7 never "--tile-alert-bg"
+7 never "--hold-step"
+7 never "--target-min"
+--- narrow, dashboard
+mh-app::part(page),mh-app::part(section),mh-app::part(tile),mh-app::part(tile-name),mh-app::part(tile-state),mh-app::part(tile-icon),mh-app::part(rail-item){background:#00ff00;color:#00ff00;letter-spacing:-4px}
+--- narrow, rest screen
+--- narrow, left out
+2 not-allowed "border"
+2 not-allowed "box-shadow"
+2 not-allowed "text-shadow"
+3 not-allowed "transition"
+4 not-allowed "padding"
+4 not-allowed "font-size"
+4 never "opacity"
+4 never "transform"
+4 never "display"
+4 never "position"
+4 never "z-index"
+4 never "margin"
+6 selector "::parttile)::before"
+7 not-allowed "--tile-alert-bg"
+7 not-allowed "--hold-step"
+7 not-allowed "--target-min"
+--- lines never: 2 4 6 7
+--- lines not yet: 3
+--- a false alarm: by day no, by night no
+
+===== theme: red tiles by day =====
+--- wide, dashboard
+mh-app::part(tile){background:#ffdad6}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(tile){background:#ffdad6}
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day yes, by night no
+
+===== theme: red tiles by night =====
+--- wide, dashboard
+mh-app::part(tile off){box-shadow:inset 0 0 0 16px #93000a}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+1 not-allowed "box-shadow"
+--- lines never: -
+--- lines not yet: 1
+--- a false alarm: by day no, by night yes
+
+===== property color =====
+--- wide, dashboard
+mh-app::part(chip){color:#abcdef;color:tomato;color:var(--c-primary);color:rgb(1 2 3 / 40%);color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "color"
+10-21 value "color"
+22 syntax "color"
+23 value "color"
+--- narrow, dashboard
+mh-app::part(chip){color:#abcdef;color:tomato;color:var(--c-primary);color:rgb(1 2 3 / 40%);color:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "color"
+10-21 value "color"
+22 syntax "color"
+23 value "color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property background-color =====
+--- wide, dashboard
+mh-app::part(chip){background-color:#abcdef;background-color:tomato;background-color:var(--c-primary);background-color:rgb(1 2 3 / 40%);background-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "background-color"
+10-21 value "background-color"
+22 syntax "background-color"
+23 value "background-color"
+--- narrow, dashboard
+mh-app::part(chip){background-color:#abcdef;background-color:tomato;background-color:var(--c-primary);background-color:rgb(1 2 3 / 40%);background-color:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "background-color"
+10-21 value "background-color"
+22 syntax "background-color"
+23 value "background-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property caret-color =====
+--- wide, dashboard
+mh-app::part(chip){caret-color:#abcdef;caret-color:tomato;caret-color:var(--c-primary);caret-color:rgb(1 2 3 / 40%);caret-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "caret-color"
+10-21 value "caret-color"
+22 syntax "caret-color"
+23 value "caret-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "caret-color"
+22 syntax "caret-color"
+23 not-allowed "caret-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property accent-color =====
+--- wide, dashboard
+mh-app::part(chip){accent-color:#abcdef;accent-color:tomato;accent-color:var(--c-primary);accent-color:rgb(1 2 3 / 40%);accent-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "accent-color"
+10-21 value "accent-color"
+22 syntax "accent-color"
+23 value "accent-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "accent-color"
+22 syntax "accent-color"
+23 not-allowed "accent-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property text-decoration-color =====
+--- wide, dashboard
+mh-app::part(chip){text-decoration-color:#abcdef;text-decoration-color:tomato;text-decoration-color:var(--c-primary);text-decoration-color:rgb(1 2 3 / 40%);text-decoration-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "text-decoration-color"
+10-21 value "text-decoration-color"
+22 syntax "text-decoration-color"
+23 value "text-decoration-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "text-decoration-color"
+22 syntax "text-decoration-color"
+23 not-allowed "text-decoration-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property outline-color =====
+--- wide, dashboard
+mh-app::part(chip){outline-color:#abcdef;outline-color:tomato;outline-color:var(--c-primary);outline-color:rgb(1 2 3 / 40%);outline-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "outline-color"
+10-21 value "outline-color"
+22 syntax "outline-color"
+23 value "outline-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "outline-color"
+22 syntax "outline-color"
+23 not-allowed "outline-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property background =====
+--- wide, dashboard
+mh-app::part(chip){background:#abcdef;background:tomato;background:var(--c-primary);background:rgb(1 2 3 / 40%);background:-2000px;background:2000px;background:-125rem;background:125rem;background:-100%;background:200%;background:none;background:no-repeat;background:repeat;background:repeat-x;background:repeat-y;background:round;background:space;background:cover;background:contain;background:center;background:top;background:bottom;background:left;background:right;background:auto;background:fixed;background:scroll;background:local;background:linear-gradient(90deg,#111111,#222222 50%);background:#123456 center / cover no-repeat;background:#abcdef tomato;background:1px / 1px}
+mh-app::part(page){background:url("data:image/png;base64,AAAA");background:url("data:image/png;base64,AAAA") no-repeat}
+--- wide, rest screen
+--- wide, left out
+6-8 value "background"
+11-12 value "background"
+15-16 value "background"
+19-20 value "background"
+40-42 value "background"
+45-56 value "background"
+57 syntax "background"
+63-64 value "background"
+67 value "background"
+--- narrow, dashboard
+mh-app::part(chip){background:#abcdef;background:tomato;background:var(--c-primary);background:rgb(1 2 3 / 40%);background:-2000px;background:2000px;background:-125rem;background:125rem;background:-100%;background:200%;background:none;background:no-repeat;background:repeat;background:repeat-x;background:repeat-y;background:round;background:space;background:cover;background:contain;background:center;background:top;background:bottom;background:left;background:right;background:auto;background:fixed;background:scroll;background:local;background:linear-gradient(90deg,#111111,#222222 50%);background:#123456 center / cover no-repeat;background:#abcdef tomato;background:1px / 1px}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "background"
+11-12 value "background"
+15-16 value "background"
+19-20 value "background"
+40-42 value "background"
+45-56 value "background"
+57 syntax "background"
+61-64 value "background"
+67 value "background"
+--- lines never: 6 7 8 11 12 15 16 19 20 40 41 42 45 46 47 48 49 50 51 52 53 54 55 56 57 63 64 67
+--- lines not yet: 61 62
+--- a false alarm: by day no, by night no
+
+===== property background-image =====
+--- wide, dashboard
+mh-app::part(chip){background-image:#abcdef;background-image:tomato;background-image:var(--c-primary);background-image:rgb(1 2 3 / 40%);background-image:-2000px;background-image:2000px;background-image:-125rem;background-image:125rem;background-image:-100%;background-image:200%;background-image:none;background-image:no-repeat;background-image:repeat;background-image:repeat-x;background-image:repeat-y;background-image:round;background-image:space;background-image:cover;background-image:contain;background-image:center;background-image:top;background-image:bottom;background-image:left;background-image:right;background-image:auto;background-image:fixed;background-image:scroll;background-image:local;background-image:linear-gradient(90deg,#111111,#222222 50%);background-image:#123456 center / cover no-repeat;background-image:#abcdef tomato;background-image:1px / 1px}
+mh-app::part(page){background-image:url("data:image/png;base64,AAAA");background-image:url("data:image/png;base64,AAAA") no-repeat}
+--- wide, rest screen
+--- wide, left out
+6-8 value "background-image"
+11-12 value "background-image"
+15-16 value "background-image"
+19-20 value "background-image"
+40-42 value "background-image"
+45-56 value "background-image"
+57 syntax "background-image"
+63-64 value "background-image"
+67 value "background-image"
+--- narrow, dashboard
+mh-app::part(chip){background-image:#abcdef;background-image:tomato;background-image:var(--c-primary);background-image:rgb(1 2 3 / 40%);background-image:-2000px;background-image:2000px;background-image:-125rem;background-image:125rem;background-image:-100%;background-image:200%;background-image:none;background-image:no-repeat;background-image:repeat;background-image:repeat-x;background-image:repeat-y;background-image:round;background-image:space;background-image:cover;background-image:contain;background-image:center;background-image:top;background-image:bottom;background-image:left;background-image:right;background-image:auto;background-image:fixed;background-image:scroll;background-image:local;background-image:linear-gradient(90deg,#111111,#222222 50%);background-image:#123456 center / cover no-repeat;background-image:#abcdef tomato;background-image:1px / 1px}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "background-image"
+11-12 value "background-image"
+15-16 value "background-image"
+19-20 value "background-image"
+40-42 value "background-image"
+45-56 value "background-image"
+57 syntax "background-image"
+61-64 value "background-image"
+67 value "background-image"
+--- lines never: 6 7 8 11 12 15 16 19 20 40 41 42 45 46 47 48 49 50 51 52 53 54 55 56 57 63 64 67
+--- lines not yet: 61 62
+--- a false alarm: by day no, by night no
+
+===== property background-size =====
+--- wide, dashboard
+mh-app::part(chip){background-size:#abcdef;background-size:tomato;background-size:var(--c-primary);background-size:rgb(1 2 3 / 40%);background-size:-2000px;background-size:2000px;background-size:-125rem;background-size:125rem;background-size:-100%;background-size:200%;background-size:none;background-size:no-repeat;background-size:repeat;background-size:repeat-x;background-size:repeat-y;background-size:round;background-size:space;background-size:cover;background-size:contain;background-size:center;background-size:top;background-size:bottom;background-size:left;background-size:right;background-size:auto;background-size:fixed;background-size:scroll;background-size:local;background-size:linear-gradient(90deg,#111111,#222222 50%);background-size:#123456 center / cover no-repeat;background-size:#abcdef tomato;background-size:1px / 1px}
+mh-app::part(page){background-size:url("data:image/png;base64,AAAA");background-size:url("data:image/png;base64,AAAA") no-repeat}
+--- wide, rest screen
+--- wide, left out
+6-8 value "background-size"
+11-12 value "background-size"
+15-16 value "background-size"
+19-20 value "background-size"
+40-42 value "background-size"
+45-56 value "background-size"
+57 syntax "background-size"
+63-64 value "background-size"
+67 value "background-size"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-56 not-allowed "background-size"
+57 syntax "background-size"
+58 not-allowed "background-size"
+61-64 not-allowed "background-size"
+67 not-allowed "background-size"
+--- lines never: 6 7 8 11 12 15 16 19 20 40 41 42 45 46 47 48 49 50 51 52 53 54 55 56 57 63 64 67
+--- lines not yet: 2 3 4 5 9 10 13 14 17 18 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 43 44 58 61 62
+--- a false alarm: by day no, by night no
+
+===== property background-position =====
+--- wide, dashboard
+mh-app::part(chip){background-position:#abcdef;background-position:tomato;background-position:var(--c-primary);background-position:rgb(1 2 3 / 40%);background-position:-2000px;background-position:2000px;background-position:-125rem;background-position:125rem;background-position:-100%;background-position:200%;background-position:none;background-position:no-repeat;background-position:repeat;background-position:repeat-x;background-position:repeat-y;background-position:round;background-position:space;background-position:cover;background-position:contain;background-position:center;background-position:top;background-position:bottom;background-position:left;background-position:right;background-position:auto;background-position:fixed;background-position:scroll;background-position:local;background-position:linear-gradient(90deg,#111111,#222222 50%);background-position:#123456 center / cover no-repeat;background-position:#abcdef tomato;background-position:1px / 1px}
+mh-app::part(page){background-position:url("data:image/png;base64,AAAA");background-position:url("data:image/png;base64,AAAA") no-repeat}
+--- wide, rest screen
+--- wide, left out
+6-8 value "background-position"
+11-12 value "background-position"
+15-16 value "background-position"
+19-20 value "background-position"
+40-42 value "background-position"
+45-56 value "background-position"
+57 syntax "background-position"
+63-64 value "background-position"
+67 value "background-position"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-56 not-allowed "background-position"
+57 syntax "background-position"
+58 not-allowed "background-position"
+61-64 not-allowed "background-position"
+67 not-allowed "background-position"
+--- lines never: 6 7 8 11 12 15 16 19 20 40 41 42 45 46 47 48 49 50 51 52 53 54 55 56 57 63 64 67
+--- lines not yet: 2 3 4 5 9 10 13 14 17 18 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 43 44 58 61 62
+--- a false alarm: by day no, by night no
+
+===== property background-repeat =====
+--- wide, dashboard
+mh-app::part(chip){background-repeat:#abcdef;background-repeat:tomato;background-repeat:var(--c-primary);background-repeat:rgb(1 2 3 / 40%);background-repeat:-2000px;background-repeat:2000px;background-repeat:-125rem;background-repeat:125rem;background-repeat:-100%;background-repeat:200%;background-repeat:none;background-repeat:no-repeat;background-repeat:repeat;background-repeat:repeat-x;background-repeat:repeat-y;background-repeat:round;background-repeat:space;background-repeat:cover;background-repeat:contain;background-repeat:center;background-repeat:top;background-repeat:bottom;background-repeat:left;background-repeat:right;background-repeat:auto;background-repeat:fixed;background-repeat:scroll;background-repeat:local;background-repeat:linear-gradient(90deg,#111111,#222222 50%);background-repeat:#123456 center / cover no-repeat;background-repeat:#abcdef tomato;background-repeat:1px / 1px}
+mh-app::part(page){background-repeat:url("data:image/png;base64,AAAA");background-repeat:url("data:image/png;base64,AAAA") no-repeat}
+--- wide, rest screen
+--- wide, left out
+6-8 value "background-repeat"
+11-12 value "background-repeat"
+15-16 value "background-repeat"
+19-20 value "background-repeat"
+40-42 value "background-repeat"
+45-56 value "background-repeat"
+57 syntax "background-repeat"
+63-64 value "background-repeat"
+67 value "background-repeat"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-56 not-allowed "background-repeat"
+57 syntax "background-repeat"
+58 not-allowed "background-repeat"
+61-64 not-allowed "background-repeat"
+67 not-allowed "background-repeat"
+--- lines never: 6 7 8 11 12 15 16 19 20 40 41 42 45 46 47 48 49 50 51 52 53 54 55 56 57 63 64 67
+--- lines not yet: 2 3 4 5 9 10 13 14 17 18 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 43 44 58 61 62
+--- a false alarm: by day no, by night no
+
+===== property border =====
+--- wide, dashboard
+mh-app::part(chip){border:#abcdef;border:tomato;border:var(--c-primary);border:rgb(1 2 3 / 40%);border:0px;border:16px;border:0rem;border:1rem;border:none;border:solid;border:dashed;border:dotted;border:double;border:groove;border:ridge;border:inset;border:outset;border:thin;border:medium;border:thick;border:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border"
+11-12 value "border"
+15-16 value "border"
+30-41 value "border"
+42 syntax "border"
+43 value "border"
+--- narrow, dashboard
+mh-app::part(chip){border:#abcdef;border:tomato;border:var(--c-primary);border:rgb(1 2 3 / 40%);border:0px;border:16px;border:0rem;border:1rem;border:none;border:solid;border:dashed;border:dotted;border:double;border:groove;border:ridge;border:inset;border:outset;border:thin;border:medium;border:thick;border:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "border"
+11-12 value "border"
+15-16 value "border"
+30-41 value "border"
+42 syntax "border"
+43 value "border"
+--- lines never: 6 7 8 11 12 15 16 30 31 32 33 34 35 36 37 38 39 40 41 42 43
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-top =====
+--- wide, dashboard
+mh-app::part(chip){border-top:#abcdef;border-top:tomato;border-top:var(--c-primary);border-top:rgb(1 2 3 / 40%);border-top:0px;border-top:16px;border-top:0rem;border-top:1rem;border-top:none;border-top:solid;border-top:dashed;border-top:dotted;border-top:double;border-top:groove;border-top:ridge;border-top:inset;border-top:outset;border-top:thin;border-top:medium;border-top:thick;border-top:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-top"
+11-12 value "border-top"
+15-16 value "border-top"
+30-41 value "border-top"
+42 syntax "border-top"
+43 value "border-top"
+--- narrow, dashboard
+mh-app::part(chip){border-top:#abcdef;border-top:tomato;border-top:var(--c-primary);border-top:rgb(1 2 3 / 40%);border-top:0px;border-top:16px;border-top:0rem;border-top:1rem;border-top:none;border-top:solid;border-top:dashed;border-top:dotted;border-top:double;border-top:groove;border-top:ridge;border-top:inset;border-top:outset;border-top:thin;border-top:medium;border-top:thick;border-top:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "border-top"
+11-12 value "border-top"
+15-16 value "border-top"
+30-41 value "border-top"
+42 syntax "border-top"
+43 value "border-top"
+--- lines never: 6 7 8 11 12 15 16 30 31 32 33 34 35 36 37 38 39 40 41 42 43
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-right =====
+--- wide, dashboard
+mh-app::part(chip){border-right:#abcdef;border-right:tomato;border-right:var(--c-primary);border-right:rgb(1 2 3 / 40%);border-right:0px;border-right:16px;border-right:0rem;border-right:1rem;border-right:none;border-right:solid;border-right:dashed;border-right:dotted;border-right:double;border-right:groove;border-right:ridge;border-right:inset;border-right:outset;border-right:thin;border-right:medium;border-right:thick;border-right:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-right"
+11-12 value "border-right"
+15-16 value "border-right"
+30-41 value "border-right"
+42 syntax "border-right"
+43 value "border-right"
+--- narrow, dashboard
+mh-app::part(chip){border-right:#abcdef;border-right:tomato;border-right:var(--c-primary);border-right:rgb(1 2 3 / 40%);border-right:0px;border-right:16px;border-right:0rem;border-right:1rem;border-right:none;border-right:solid;border-right:dashed;border-right:dotted;border-right:double;border-right:groove;border-right:ridge;border-right:inset;border-right:outset;border-right:thin;border-right:medium;border-right:thick;border-right:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "border-right"
+11-12 value "border-right"
+15-16 value "border-right"
+30-41 value "border-right"
+42 syntax "border-right"
+43 value "border-right"
+--- lines never: 6 7 8 11 12 15 16 30 31 32 33 34 35 36 37 38 39 40 41 42 43
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-bottom =====
+--- wide, dashboard
+mh-app::part(chip){border-bottom:#abcdef;border-bottom:tomato;border-bottom:var(--c-primary);border-bottom:rgb(1 2 3 / 40%);border-bottom:0px;border-bottom:16px;border-bottom:0rem;border-bottom:1rem;border-bottom:none;border-bottom:solid;border-bottom:dashed;border-bottom:dotted;border-bottom:double;border-bottom:groove;border-bottom:ridge;border-bottom:inset;border-bottom:outset;border-bottom:thin;border-bottom:medium;border-bottom:thick;border-bottom:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-bottom"
+11-12 value "border-bottom"
+15-16 value "border-bottom"
+30-41 value "border-bottom"
+42 syntax "border-bottom"
+43 value "border-bottom"
+--- narrow, dashboard
+mh-app::part(chip){border-bottom:#abcdef;border-bottom:tomato;border-bottom:var(--c-primary);border-bottom:rgb(1 2 3 / 40%);border-bottom:0px;border-bottom:16px;border-bottom:0rem;border-bottom:1rem;border-bottom:none;border-bottom:solid;border-bottom:dashed;border-bottom:dotted;border-bottom:double;border-bottom:groove;border-bottom:ridge;border-bottom:inset;border-bottom:outset;border-bottom:thin;border-bottom:medium;border-bottom:thick;border-bottom:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "border-bottom"
+11-12 value "border-bottom"
+15-16 value "border-bottom"
+30-41 value "border-bottom"
+42 syntax "border-bottom"
+43 value "border-bottom"
+--- lines never: 6 7 8 11 12 15 16 30 31 32 33 34 35 36 37 38 39 40 41 42 43
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-left =====
+--- wide, dashboard
+mh-app::part(chip){border-left:#abcdef;border-left:tomato;border-left:var(--c-primary);border-left:rgb(1 2 3 / 40%);border-left:0px;border-left:16px;border-left:0rem;border-left:1rem;border-left:none;border-left:solid;border-left:dashed;border-left:dotted;border-left:double;border-left:groove;border-left:ridge;border-left:inset;border-left:outset;border-left:thin;border-left:medium;border-left:thick;border-left:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-left"
+11-12 value "border-left"
+15-16 value "border-left"
+30-41 value "border-left"
+42 syntax "border-left"
+43 value "border-left"
+--- narrow, dashboard
+mh-app::part(chip){border-left:#abcdef;border-left:tomato;border-left:var(--c-primary);border-left:rgb(1 2 3 / 40%);border-left:0px;border-left:16px;border-left:0rem;border-left:1rem;border-left:none;border-left:solid;border-left:dashed;border-left:dotted;border-left:double;border-left:groove;border-left:ridge;border-left:inset;border-left:outset;border-left:thin;border-left:medium;border-left:thick;border-left:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "border-left"
+11-12 value "border-left"
+15-16 value "border-left"
+30-41 value "border-left"
+42 syntax "border-left"
+43 value "border-left"
+--- lines never: 6 7 8 11 12 15 16 30 31 32 33 34 35 36 37 38 39 40 41 42 43
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-color =====
+--- wide, dashboard
+mh-app::part(chip){border-color:#abcdef;border-color:tomato;border-color:var(--c-primary);border-color:rgb(1 2 3 / 40%);border-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-color"
+10-21 value "border-color"
+22 syntax "border-color"
+23 value "border-color"
+--- narrow, dashboard
+mh-app::part(chip){border-color:#abcdef;border-color:tomato;border-color:var(--c-primary);border-color:rgb(1 2 3 / 40%);border-color:#abcdef tomato}
+--- narrow, rest screen
+--- narrow, left out
+6-8 value "border-color"
+10-21 value "border-color"
+22 syntax "border-color"
+23 value "border-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-top-color =====
+--- wide, dashboard
+mh-app::part(chip){border-top-color:#abcdef;border-top-color:tomato;border-top-color:var(--c-primary);border-top-color:rgb(1 2 3 / 40%);border-top-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-top-color"
+10-21 value "border-top-color"
+22 syntax "border-top-color"
+23 value "border-top-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "border-top-color"
+22 syntax "border-top-color"
+23 not-allowed "border-top-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property border-right-color =====
+--- wide, dashboard
+mh-app::part(chip){border-right-color:#abcdef;border-right-color:tomato;border-right-color:var(--c-primary);border-right-color:rgb(1 2 3 / 40%);border-right-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-right-color"
+10-21 value "border-right-color"
+22 syntax "border-right-color"
+23 value "border-right-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "border-right-color"
+22 syntax "border-right-color"
+23 not-allowed "border-right-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property border-bottom-color =====
+--- wide, dashboard
+mh-app::part(chip){border-bottom-color:#abcdef;border-bottom-color:tomato;border-bottom-color:var(--c-primary);border-bottom-color:rgb(1 2 3 / 40%);border-bottom-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-bottom-color"
+10-21 value "border-bottom-color"
+22 syntax "border-bottom-color"
+23 value "border-bottom-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "border-bottom-color"
+22 syntax "border-bottom-color"
+23 not-allowed "border-bottom-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property border-left-color =====
+--- wide, dashboard
+mh-app::part(chip){border-left-color:#abcdef;border-left-color:tomato;border-left-color:var(--c-primary);border-left-color:rgb(1 2 3 / 40%);border-left-color:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "border-left-color"
+10-21 value "border-left-color"
+22 syntax "border-left-color"
+23 value "border-left-color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "border-left-color"
+22 syntax "border-left-color"
+23 not-allowed "border-left-color"
+--- lines never: 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 9
+--- a false alarm: by day no, by night no
+
+===== property border-style =====
+--- wide, dashboard
+mh-app::part(chip){border-style:none;border-style:solid;border-style:dashed;border-style:dotted;border-style:double;border-style:groove;border-style:ridge;border-style:inset;border-style:outset;border-style:none solid}
+--- wide, rest screen
+--- wide, left out
+12-23 value "border-style"
+24 syntax "border-style"
+25 value "border-style"
+--- narrow, dashboard
+mh-app::part(chip){border-style:none;border-style:solid;border-style:dashed;border-style:dotted;border-style:double;border-style:groove;border-style:ridge;border-style:inset;border-style:outset;border-style:none solid}
+--- narrow, rest screen
+--- narrow, left out
+12-23 value "border-style"
+24 syntax "border-style"
+25 value "border-style"
+--- lines never: 12 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-width =====
+--- wide, dashboard
+mh-app::part(chip){border-width:0px;border-width:16px;border-width:0rem;border-width:1rem;border-width:0px 16px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "border-width"
+8-9 value "border-width"
+11-22 value "border-width"
+23 syntax "border-width"
+24 value "border-width"
+--- narrow, dashboard
+mh-app::part(chip){border-width:0px;border-width:16px;border-width:0rem;border-width:1rem;border-width:0px 16px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "border-width"
+8-9 value "border-width"
+11-22 value "border-width"
+23 syntax "border-width"
+24 value "border-width"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-radius =====
+--- wide, dashboard
+mh-app::part(chip){border-radius:0px;border-radius:999px;border-radius:0rem;border-radius:0%;border-radius:50%;border-radius:0px 999px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "border-radius"
+7-9 value "border-radius"
+12-13 value "border-radius"
+15-26 value "border-radius"
+27 syntax "border-radius"
+28 value "border-radius"
+--- narrow, dashboard
+mh-app::part(chip){border-radius:0px;border-radius:999px;border-radius:0rem;border-radius:0%;border-radius:50%;border-radius:0px 999px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "border-radius"
+7-9 value "border-radius"
+12-13 value "border-radius"
+15-26 value "border-radius"
+27 syntax "border-radius"
+28 value "border-radius"
+--- lines never: 4 5 7 8 9 12 13 15 16 17 18 19 20 21 22 23 24 25 26 27 28
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-top-left-radius =====
+--- wide, dashboard
+mh-app::part(chip){border-top-left-radius:0px;border-top-left-radius:999px;border-top-left-radius:0rem;border-top-left-radius:0%;border-top-left-radius:50%;border-top-left-radius:0px 999px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "border-top-left-radius"
+7-9 value "border-top-left-radius"
+12-13 value "border-top-left-radius"
+15-26 value "border-top-left-radius"
+27 syntax "border-top-left-radius"
+28 value "border-top-left-radius"
+--- narrow, dashboard
+mh-app::part(chip){border-top-left-radius:0px;border-top-left-radius:999px;border-top-left-radius:0rem;border-top-left-radius:0%;border-top-left-radius:50%;border-top-left-radius:0px 999px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "border-top-left-radius"
+7-9 value "border-top-left-radius"
+12-13 value "border-top-left-radius"
+15-26 value "border-top-left-radius"
+27 syntax "border-top-left-radius"
+28 value "border-top-left-radius"
+--- lines never: 4 5 7 8 9 12 13 15 16 17 18 19 20 21 22 23 24 25 26 27 28
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-top-right-radius =====
+--- wide, dashboard
+mh-app::part(chip){border-top-right-radius:0px;border-top-right-radius:999px;border-top-right-radius:0rem;border-top-right-radius:0%;border-top-right-radius:50%;border-top-right-radius:0px 999px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "border-top-right-radius"
+7-9 value "border-top-right-radius"
+12-13 value "border-top-right-radius"
+15-26 value "border-top-right-radius"
+27 syntax "border-top-right-radius"
+28 value "border-top-right-radius"
+--- narrow, dashboard
+mh-app::part(chip){border-top-right-radius:0px;border-top-right-radius:999px;border-top-right-radius:0rem;border-top-right-radius:0%;border-top-right-radius:50%;border-top-right-radius:0px 999px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "border-top-right-radius"
+7-9 value "border-top-right-radius"
+12-13 value "border-top-right-radius"
+15-26 value "border-top-right-radius"
+27 syntax "border-top-right-radius"
+28 value "border-top-right-radius"
+--- lines never: 4 5 7 8 9 12 13 15 16 17 18 19 20 21 22 23 24 25 26 27 28
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-bottom-left-radius =====
+--- wide, dashboard
+mh-app::part(chip){border-bottom-left-radius:0px;border-bottom-left-radius:999px;border-bottom-left-radius:0rem;border-bottom-left-radius:0%;border-bottom-left-radius:50%;border-bottom-left-radius:0px 999px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "border-bottom-left-radius"
+7-9 value "border-bottom-left-radius"
+12-13 value "border-bottom-left-radius"
+15-26 value "border-bottom-left-radius"
+27 syntax "border-bottom-left-radius"
+28 value "border-bottom-left-radius"
+--- narrow, dashboard
+mh-app::part(chip){border-bottom-left-radius:0px;border-bottom-left-radius:999px;border-bottom-left-radius:0rem;border-bottom-left-radius:0%;border-bottom-left-radius:50%;border-bottom-left-radius:0px 999px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "border-bottom-left-radius"
+7-9 value "border-bottom-left-radius"
+12-13 value "border-bottom-left-radius"
+15-26 value "border-bottom-left-radius"
+27 syntax "border-bottom-left-radius"
+28 value "border-bottom-left-radius"
+--- lines never: 4 5 7 8 9 12 13 15 16 17 18 19 20 21 22 23 24 25 26 27 28
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property border-bottom-right-radius =====
+--- wide, dashboard
+mh-app::part(chip){border-bottom-right-radius:0px;border-bottom-right-radius:999px;border-bottom-right-radius:0rem;border-bottom-right-radius:0%;border-bottom-right-radius:50%;border-bottom-right-radius:0px 999px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "border-bottom-right-radius"
+7-9 value "border-bottom-right-radius"
+12-13 value "border-bottom-right-radius"
+15-26 value "border-bottom-right-radius"
+27 syntax "border-bottom-right-radius"
+28 value "border-bottom-right-radius"
+--- narrow, dashboard
+mh-app::part(chip){border-bottom-right-radius:0px;border-bottom-right-radius:999px;border-bottom-right-radius:0rem;border-bottom-right-radius:0%;border-bottom-right-radius:50%;border-bottom-right-radius:0px 999px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "border-bottom-right-radius"
+7-9 value "border-bottom-right-radius"
+12-13 value "border-bottom-right-radius"
+15-26 value "border-bottom-right-radius"
+27 syntax "border-bottom-right-radius"
+28 value "border-bottom-right-radius"
+--- lines never: 4 5 7 8 9 12 13 15 16 17 18 19 20 21 22 23 24 25 26 27 28
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property outline =====
+--- wide, dashboard
+mh-app::part(chip){outline:#abcdef;outline:tomato;outline:var(--c-primary);outline:rgb(1 2 3 / 40%);outline:0px;outline:8px;outline:0rem;outline:0.5rem;outline:none;outline:solid;outline:dashed;outline:dotted;outline:double;outline:groove;outline:ridge;outline:inset;outline:outset;outline:thin;outline:medium;outline:thick;outline:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "outline"
+11-12 value "outline"
+15-16 value "outline"
+30-41 value "outline"
+42 syntax "outline"
+43 value "outline"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-41 not-allowed "outline"
+42 syntax "outline"
+43 not-allowed "outline"
+--- lines never: 6 7 8 11 12 15 16 30 31 32 33 34 35 36 37 38 39 40 41 42 43
+--- lines not yet: 2 3 4 5 9 10 13 14 17 18 19 20 21 22 23 24 25 26 27 28 29
+--- a false alarm: by day no, by night no
+
+===== property outline-style =====
+--- wide, dashboard
+mh-app::part(chip){outline-style:none;outline-style:solid;outline-style:dashed;outline-style:dotted;outline-style:double;outline-style:groove;outline-style:ridge;outline-style:inset;outline-style:outset;outline-style:none solid}
+--- wide, rest screen
+--- wide, left out
+12-23 value "outline-style"
+24 syntax "outline-style"
+25 value "outline-style"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-23 not-allowed "outline-style"
+24 syntax "outline-style"
+25 not-allowed "outline-style"
+--- lines never: 12 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: 2 3 4 5 6 7 8 9 10 11
+--- a false alarm: by day no, by night no
+
+===== property outline-width =====
+--- wide, dashboard
+mh-app::part(chip){outline-width:0px;outline-width:8px;outline-width:0rem;outline-width:0.5rem;outline-width:0px 8px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "outline-width"
+8-9 value "outline-width"
+11-22 value "outline-width"
+23 syntax "outline-width"
+24 value "outline-width"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-22 not-allowed "outline-width"
+23 syntax "outline-width"
+24 not-allowed "outline-width"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: 2 3 6 7 10
+--- a false alarm: by day no, by night no
+
+===== property box-shadow =====
+--- wide, dashboard
+mh-app::part(chip){box-shadow:none;box-shadow:0 0 #123456;box-shadow:16px 16px 64px #123456;box-shadow:-16px -16px 0 var(--c-primary);box-shadow:1em 1em 4em #123456;box-shadow:1px 1px #111111,2px 2px #222222;box-shadow:inset 0 0 64px 16px #123456;box-shadow:0 0 0 -16px #123456}
+--- wide, rest screen
+--- wide, left out
+10-32 value "box-shadow"
+33 syntax "box-shadow"
+34 value "box-shadow"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-32 not-allowed "box-shadow"
+33 syntax "box-shadow"
+34 not-allowed "box-shadow"
+--- lines never: 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34
+--- lines not yet: 2 3 4 5 6 7 8 9
+--- a false alarm: by day no, by night no
+
+===== property text-shadow =====
+--- wide, dashboard
+mh-app::part(chip){text-shadow:none;text-shadow:0 0 #123456;text-shadow:16px 16px 64px #123456;text-shadow:-16px -16px 0 var(--c-primary);text-shadow:1em 1em 4em #123456;text-shadow:1px 1px #111111,2px 2px #222222}
+--- wide, rest screen
+--- wide, left out
+8-32 value "text-shadow"
+33 syntax "text-shadow"
+34 value "text-shadow"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-32 not-allowed "text-shadow"
+33 syntax "text-shadow"
+34 not-allowed "text-shadow"
+--- lines never: 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34
+--- lines not yet: 2 3 4 5 6 7
+--- a false alarm: by day no, by night no
+
+===== property font-family =====
+--- wide, dashboard
+mh-app::part(chip){font-family:serif;font-family:"Some Face";font-family:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";font-family:[a x 400];font-family:serif "Some Face";font-family:serif,"Some Face";font-family:inherit;font-family:nonsense}
+--- wide, rest screen
+--- wide, left out
+5 value "font-family"
+7-9 value "font-family"
+12 value "font-family"
+15-22 value "font-family"
+23 syntax "font-family"
+24 value "font-family"
+--- narrow, dashboard
+mh-app::part(chip){font-family:serif;font-family:"Some Face";font-family:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";font-family:[a x 400];font-family:serif "Some Face";font-family:serif,"Some Face";font-family:inherit;font-family:nonsense}
+--- narrow, rest screen
+--- narrow, left out
+5 value "font-family"
+7-9 value "font-family"
+12 value "font-family"
+15-22 value "font-family"
+23 syntax "font-family"
+24 value "font-family"
+--- lines never: 5 7 8 9 12 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property font-weight =====
+--- wide, dashboard
+mh-app::part(chip){font-weight:100;font-weight:900;font-weight:normal;font-weight:bold;font-weight:lighter;font-weight:bolder;font-weight:100 900}
+--- wide, rest screen
+--- wide, left out
+4-5 value "font-weight"
+11-22 value "font-weight"
+23 syntax "font-weight"
+24 value "font-weight"
+--- narrow, dashboard
+mh-app::part(chip){font-weight:100;font-weight:900;font-weight:normal;font-weight:bold;font-weight:lighter;font-weight:bolder;font-weight:100 900}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "font-weight"
+11-22 value "font-weight"
+23 syntax "font-weight"
+24 value "font-weight"
+--- lines never: 4 5 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property font-style =====
+--- wide, dashboard
+mh-app::part(chip){font-style:normal;font-style:italic;font-style:oblique;font-style:normal italic}
+--- wide, rest screen
+--- wide, left out
+6-17 value "font-style"
+18 syntax "font-style"
+19 value "font-style"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-17 not-allowed "font-style"
+18 syntax "font-style"
+19 not-allowed "font-style"
+--- lines never: 6 7 8 9 10 11 12 13 14 15 16 17 18 19
+--- lines not yet: 2 3 4 5
+--- a false alarm: by day no, by night no
+
+===== property font-variant =====
+--- wide, dashboard
+mh-app::part(chip){font-variant:normal;font-variant:small-caps;font-variant:all-small-caps;font-variant:tabular-nums;font-variant:proportional-nums;font-variant:oldstyle-nums;font-variant:lining-nums;font-variant:normal small-caps}
+--- wide, rest screen
+--- wide, left out
+10-21 value "font-variant"
+22 syntax "font-variant"
+23 value "font-variant"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "font-variant"
+22 syntax "font-variant"
+23 not-allowed "font-variant"
+--- lines never: 10 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 6 7 8 9
+--- a false alarm: by day no, by night no
+
+===== property font-variant-numeric =====
+--- wide, dashboard
+mh-app::part(chip){font-variant-numeric:normal;font-variant-numeric:tabular-nums;font-variant-numeric:proportional-nums;font-variant-numeric:oldstyle-nums;font-variant-numeric:lining-nums;font-variant-numeric:slashed-zero;font-variant-numeric:normal tabular-nums}
+--- wide, rest screen
+--- wide, left out
+9-20 value "font-variant-numeric"
+21 syntax "font-variant-numeric"
+22 value "font-variant-numeric"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-20 not-allowed "font-variant-numeric"
+21 syntax "font-variant-numeric"
+22 not-allowed "font-variant-numeric"
+--- lines never: 9 10 11 12 13 14 15 16 17 18 19 20 21 22
+--- lines not yet: 2 3 4 5 6 7 8
+--- a false alarm: by day no, by night no
+
+===== property font-size =====
+--- wide, dashboard
+mh-app::part(chip){font-size:0.75em;font-size:2em;font-size:75%;font-size:200%;font-size:0.75em 2em}
+--- wide, rest screen
+--- wide, left out
+4-5 value "font-size"
+8-9 value "font-size"
+11-22 value "font-size"
+23 syntax "font-size"
+24 value "font-size"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-22 not-allowed "font-size"
+23 syntax "font-size"
+24 not-allowed "font-size"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: 2 3 6 7 10
+--- a false alarm: by day no, by night no
+
+===== property letter-spacing =====
+--- wide, dashboard
+mh-app::part(chip){letter-spacing:-4px;letter-spacing:16px;letter-spacing:-0.25rem;letter-spacing:1rem;letter-spacing:normal;letter-spacing:-4px 16px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "letter-spacing"
+8-9 value "letter-spacing"
+12-23 value "letter-spacing"
+24 syntax "letter-spacing"
+25 value "letter-spacing"
+--- narrow, dashboard
+mh-app::part(chip){letter-spacing:-4px;letter-spacing:16px;letter-spacing:-0.25rem;letter-spacing:1rem;letter-spacing:normal;letter-spacing:-4px 16px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "letter-spacing"
+8-9 value "letter-spacing"
+12-23 value "letter-spacing"
+24 syntax "letter-spacing"
+25 value "letter-spacing"
+--- lines never: 4 5 8 9 12 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property word-spacing =====
+--- wide, dashboard
+mh-app::part(chip){word-spacing:-4px;word-spacing:32px;word-spacing:-0.25rem;word-spacing:2rem;word-spacing:normal;word-spacing:-4px 32px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "word-spacing"
+8-9 value "word-spacing"
+12-23 value "word-spacing"
+24 syntax "word-spacing"
+25 value "word-spacing"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-23 not-allowed "word-spacing"
+24 syntax "word-spacing"
+25 not-allowed "word-spacing"
+--- lines never: 4 5 8 9 12 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: 2 3 6 7 10 11
+--- a false alarm: by day no, by night no
+
+===== property line-height =====
+--- wide, dashboard
+mh-app::part(chip){line-height:0.8;line-height:3;line-height:normal;line-height:0.8 3}
+--- wide, rest screen
+--- wide, left out
+4-5 value "line-height"
+8-19 value "line-height"
+20 syntax "line-height"
+21 value "line-height"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-19 not-allowed "line-height"
+20 syntax "line-height"
+21 not-allowed "line-height"
+--- lines never: 4 5 8 9 10 11 12 13 14 15 16 17 18 19 20 21
+--- lines not yet: 2 3 6 7
+--- a false alarm: by day no, by night no
+
+===== property text-transform =====
+--- wide, dashboard
+mh-app::part(chip){text-transform:none;text-transform:uppercase;text-transform:lowercase;text-transform:capitalize;text-transform:none uppercase}
+--- wide, rest screen
+--- wide, left out
+7-18 value "text-transform"
+19 syntax "text-transform"
+20 value "text-transform"
+--- narrow, dashboard
+mh-app::part(chip){text-transform:none;text-transform:uppercase;text-transform:lowercase;text-transform:capitalize;text-transform:none uppercase}
+--- narrow, rest screen
+--- narrow, left out
+7-18 value "text-transform"
+19 syntax "text-transform"
+20 value "text-transform"
+--- lines never: 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property text-decoration =====
+--- wide, dashboard
+mh-app::part(chip){text-decoration:#abcdef;text-decoration:tomato;text-decoration:var(--c-primary);text-decoration:rgb(1 2 3 / 40%);text-decoration:0px;text-decoration:8px;text-decoration:0rem;text-decoration:0.5rem;text-decoration:none;text-decoration:underline;text-decoration:overline;text-decoration:line-through;text-decoration:none;text-decoration:solid;text-decoration:dashed;text-decoration:dotted;text-decoration:double;text-decoration:groove;text-decoration:ridge;text-decoration:inset;text-decoration:outset;text-decoration:wavy;text-decoration:#abcdef tomato}
+--- wide, rest screen
+--- wide, left out
+6-8 value "text-decoration"
+11-12 value "text-decoration"
+15-16 value "text-decoration"
+32-43 value "text-decoration"
+44 syntax "text-decoration"
+45 value "text-decoration"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-43 not-allowed "text-decoration"
+44 syntax "text-decoration"
+45 not-allowed "text-decoration"
+--- lines never: 6 7 8 11 12 15 16 32 33 34 35 36 37 38 39 40 41 42 43 44 45
+--- lines not yet: 2 3 4 5 9 10 13 14 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+--- a false alarm: by day no, by night no
+
+===== property text-decoration-line =====
+--- wide, dashboard
+mh-app::part(chip){text-decoration-line:none;text-decoration-line:underline;text-decoration-line:overline;text-decoration-line:line-through;text-decoration-line:none underline}
+--- wide, rest screen
+--- wide, left out
+7-18 value "text-decoration-line"
+19 syntax "text-decoration-line"
+20 value "text-decoration-line"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-18 not-allowed "text-decoration-line"
+19 syntax "text-decoration-line"
+20 not-allowed "text-decoration-line"
+--- lines never: 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+--- lines not yet: 2 3 4 5 6
+--- a false alarm: by day no, by night no
+
+===== property text-decoration-style =====
+--- wide, dashboard
+mh-app::part(chip){text-decoration-style:none;text-decoration-style:solid;text-decoration-style:dashed;text-decoration-style:dotted;text-decoration-style:double;text-decoration-style:groove;text-decoration-style:ridge;text-decoration-style:inset;text-decoration-style:outset;text-decoration-style:wavy;text-decoration-style:none solid}
+--- wide, rest screen
+--- wide, left out
+13-24 value "text-decoration-style"
+25 syntax "text-decoration-style"
+26 value "text-decoration-style"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-24 not-allowed "text-decoration-style"
+25 syntax "text-decoration-style"
+26 not-allowed "text-decoration-style"
+--- lines never: 13 14 15 16 17 18 19 20 21 22 23 24 25 26
+--- lines not yet: 2 3 4 5 6 7 8 9 10 11 12
+--- a false alarm: by day no, by night no
+
+===== property text-align =====
+--- wide, dashboard
+mh-app::part(chip){text-align:left;text-align:right;text-align:center;text-align:start;text-align:end;text-align:justify;text-align:left right}
+--- wide, rest screen
+--- wide, left out
+9-20 value "text-align"
+21 syntax "text-align"
+22 value "text-align"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-20 not-allowed "text-align"
+21 syntax "text-align"
+22 not-allowed "text-align"
+--- lines never: 9 10 11 12 13 14 15 16 17 18 19 20 21 22
+--- lines not yet: 2 3 4 5 6 7 8
+--- a false alarm: by day no, by night no
+
+===== property padding =====
+--- wide, dashboard
+mh-app::part(chip){padding:0px;padding:64px;padding:0rem;padding:4rem;padding:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding"
+8-9 value "padding"
+11-22 value "padding"
+23 syntax "padding"
+24 value "padding"
+--- narrow, dashboard
+mh-app::part(chip){padding:0px;padding:64px;padding:0rem;padding:4rem;padding:0px 64px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "padding"
+8-9 value "padding"
+11-22 value "padding"
+23 syntax "padding"
+24 value "padding"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property padding-top =====
+--- wide, dashboard
+mh-app::part(chip){padding-top:0px;padding-top:64px;padding-top:0rem;padding-top:4rem;padding-top:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding-top"
+8-9 value "padding-top"
+11-22 value "padding-top"
+23 syntax "padding-top"
+24 value "padding-top"
+--- narrow, dashboard
+mh-app::part(chip){padding-top:0px;padding-top:64px;padding-top:0rem;padding-top:4rem;padding-top:0px 64px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "padding-top"
+8-9 value "padding-top"
+11-22 value "padding-top"
+23 syntax "padding-top"
+24 value "padding-top"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property padding-right =====
+--- wide, dashboard
+mh-app::part(chip){padding-right:0px;padding-right:64px;padding-right:0rem;padding-right:4rem;padding-right:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding-right"
+8-9 value "padding-right"
+11-22 value "padding-right"
+23 syntax "padding-right"
+24 value "padding-right"
+--- narrow, dashboard
+mh-app::part(chip){padding-right:0px;padding-right:64px;padding-right:0rem;padding-right:4rem;padding-right:0px 64px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "padding-right"
+8-9 value "padding-right"
+11-22 value "padding-right"
+23 syntax "padding-right"
+24 value "padding-right"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property padding-bottom =====
+--- wide, dashboard
+mh-app::part(chip){padding-bottom:0px;padding-bottom:64px;padding-bottom:0rem;padding-bottom:4rem;padding-bottom:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding-bottom"
+8-9 value "padding-bottom"
+11-22 value "padding-bottom"
+23 syntax "padding-bottom"
+24 value "padding-bottom"
+--- narrow, dashboard
+mh-app::part(chip){padding-bottom:0px;padding-bottom:64px;padding-bottom:0rem;padding-bottom:4rem;padding-bottom:0px 64px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "padding-bottom"
+8-9 value "padding-bottom"
+11-22 value "padding-bottom"
+23 syntax "padding-bottom"
+24 value "padding-bottom"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property padding-left =====
+--- wide, dashboard
+mh-app::part(chip){padding-left:0px;padding-left:64px;padding-left:0rem;padding-left:4rem;padding-left:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding-left"
+8-9 value "padding-left"
+11-22 value "padding-left"
+23 syntax "padding-left"
+24 value "padding-left"
+--- narrow, dashboard
+mh-app::part(chip){padding-left:0px;padding-left:64px;padding-left:0rem;padding-left:4rem;padding-left:0px 64px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "padding-left"
+8-9 value "padding-left"
+11-22 value "padding-left"
+23 syntax "padding-left"
+24 value "padding-left"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property padding-inline =====
+--- wide, dashboard
+mh-app::part(chip){padding-inline:0px;padding-inline:64px;padding-inline:0rem;padding-inline:4rem;padding-inline:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding-inline"
+8-9 value "padding-inline"
+11-22 value "padding-inline"
+23 syntax "padding-inline"
+24 value "padding-inline"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-22 not-allowed "padding-inline"
+23 syntax "padding-inline"
+24 not-allowed "padding-inline"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: 2 3 6 7 10
+--- a false alarm: by day no, by night no
+
+===== property padding-block =====
+--- wide, dashboard
+mh-app::part(chip){padding-block:0px;padding-block:64px;padding-block:0rem;padding-block:4rem;padding-block:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "padding-block"
+8-9 value "padding-block"
+11-22 value "padding-block"
+23 syntax "padding-block"
+24 value "padding-block"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-22 not-allowed "padding-block"
+23 syntax "padding-block"
+24 not-allowed "padding-block"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: 2 3 6 7 10
+--- a false alarm: by day no, by night no
+
+===== property gap =====
+--- wide, dashboard
+mh-app::part(chip){gap:0px;gap:64px;gap:0rem;gap:4rem;gap:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "gap"
+8-9 value "gap"
+11-22 value "gap"
+23 syntax "gap"
+24 value "gap"
+--- narrow, dashboard
+mh-app::part(chip){gap:0px;gap:64px;gap:0rem;gap:4rem;gap:0px 64px}
+--- narrow, rest screen
+--- narrow, left out
+4-5 value "gap"
+8-9 value "gap"
+11-22 value "gap"
+23 syntax "gap"
+24 value "gap"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== property row-gap =====
+--- wide, dashboard
+mh-app::part(chip){row-gap:0px;row-gap:64px;row-gap:0rem;row-gap:4rem;row-gap:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "row-gap"
+8-9 value "row-gap"
+11-22 value "row-gap"
+23 syntax "row-gap"
+24 value "row-gap"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-22 not-allowed "row-gap"
+23 syntax "row-gap"
+24 not-allowed "row-gap"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: 2 3 6 7 10
+--- a false alarm: by day no, by night no
+
+===== property column-gap =====
+--- wide, dashboard
+mh-app::part(chip){column-gap:0px;column-gap:64px;column-gap:0rem;column-gap:4rem;column-gap:0px 64px}
+--- wide, rest screen
+--- wide, left out
+4-5 value "column-gap"
+8-9 value "column-gap"
+11-22 value "column-gap"
+23 syntax "column-gap"
+24 value "column-gap"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-22 not-allowed "column-gap"
+23 syntax "column-gap"
+24 not-allowed "column-gap"
+--- lines never: 4 5 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24
+--- lines not yet: 2 3 6 7 10
+--- a false alarm: by day no, by night no
+
+===== property content =====
+--- wide, dashboard
+mh-app::part(chip){content:"";content:""}
+--- wide, rest screen
+--- wide, left out
+4-18 value "content"
+19 syntax "content"
+20 value "content"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-18 not-allowed "content"
+19 syntax "content"
+20 not-allowed "content"
+--- lines never: 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20
+--- lines not yet: 2 3
+--- a false alarm: by day no, by night no
+
+===== property animation =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation:0;animation:1000;animation:0ms;animation:60000ms;animation:0s;animation:60s;animation:1s 1s;animation:linear;animation:ease;animation:ease-in;animation:ease-out;animation:ease-in-out;animation:step-start;animation:step-end;animation:infinite;animation:normal;animation:reverse;animation:alternate;animation:alternate-reverse;animation:none;animation:forwards;animation:backwards;animation:both;animation:running;animation:paused;animation:k-glow;animation:0 1000;animation:0,1000}}
+@keyframes k-glow{from{color:#111111}to{color:#222222}}
+--- wide, rest screen
+--- wide, left out
+4-5 value "animation"
+8-9 value "animation"
+12-13 value "animation"
+34 value "animation"
+37-47 value "animation"
+48 syntax "animation"
+49 value "animation"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-47 not-allowed "animation"
+48 syntax "animation"
+49 not-allowed "animation"
+51 at-rule "@keyframes"
+--- lines never: 4 5 8 9 12 13 34 37 38 39 40 41 42 43 44 45 46 47 48 49
+--- lines not yet: 2 3 6 7 10 11 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 35 36 51
+--- a false alarm: by day no, by night no
+
+===== property animation-name =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation-name:none;animation-name:k-glow;animation-name:none k-glow;animation-name:none,k-glow}}
+@keyframes k-glow{from{color:#111111}to{color:#222222}}
+--- wide, rest screen
+--- wide, left out
+4 value "animation-name"
+7-17 value "animation-name"
+18 syntax "animation-name"
+19 value "animation-name"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-17 not-allowed "animation-name"
+18 syntax "animation-name"
+19 not-allowed "animation-name"
+21 at-rule "@keyframes"
+--- lines never: 4 7 8 9 10 11 12 13 14 15 16 17 18 19
+--- lines not yet: 2 3 5 6 21
+--- a false alarm: by day no, by night no
+
+===== property animation-duration =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation-duration:0ms;animation-duration:60000ms;animation-duration:0s;animation-duration:60s;animation-duration:1s 1s;animation-duration:0ms 60000ms;animation-duration:0ms,60000ms}}
+--- wide, rest screen
+--- wide, left out
+4-5 value "animation-duration"
+8-9 value "animation-duration"
+13-23 value "animation-duration"
+24 syntax "animation-duration"
+25 value "animation-duration"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-23 not-allowed "animation-duration"
+24 syntax "animation-duration"
+25 not-allowed "animation-duration"
+--- lines never: 4 5 8 9 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: 2 3 6 7 10 11 12
+--- a false alarm: by day no, by night no
+
+===== property animation-delay =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation-delay:0ms;animation-delay:60000ms;animation-delay:0s;animation-delay:60s;animation-delay:1s 1s;animation-delay:0ms 60000ms;animation-delay:0ms,60000ms}}
+--- wide, rest screen
+--- wide, left out
+4-5 value "animation-delay"
+8-9 value "animation-delay"
+13-23 value "animation-delay"
+24 syntax "animation-delay"
+25 value "animation-delay"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-23 not-allowed "animation-delay"
+24 syntax "animation-delay"
+25 not-allowed "animation-delay"
+--- lines never: 4 5 8 9 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: 2 3 6 7 10 11 12
+--- a false alarm: by day no, by night no
+
+===== property animation-timing-function =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation-timing-function:linear;animation-timing-function:ease;animation-timing-function:ease-in;animation-timing-function:ease-out;animation-timing-function:ease-in-out;animation-timing-function:step-start;animation-timing-function:step-end;animation-timing-function:linear ease;animation-timing-function:linear,ease}}
+--- wide, rest screen
+--- wide, left out
+11-21 value "animation-timing-function"
+22 syntax "animation-timing-function"
+23 value "animation-timing-function"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "animation-timing-function"
+22 syntax "animation-timing-function"
+23 not-allowed "animation-timing-function"
+--- lines never: 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 6 7 8 9 10
+--- a false alarm: by day no, by night no
+
+===== property animation-iteration-count =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation-iteration-count:0;animation-iteration-count:1000;animation-iteration-count:infinite;animation-iteration-count:0 1000;animation-iteration-count:0,1000}}
+--- wide, rest screen
+--- wide, left out
+4-5 value "animation-iteration-count"
+9-19 value "animation-iteration-count"
+20 syntax "animation-iteration-count"
+21 value "animation-iteration-count"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-19 not-allowed "animation-iteration-count"
+20 syntax "animation-iteration-count"
+21 not-allowed "animation-iteration-count"
+--- lines never: 4 5 9 10 11 12 13 14 15 16 17 18 19 20 21
+--- lines not yet: 2 3 6 7 8
+--- a false alarm: by day no, by night no
+
+===== property animation-direction =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation-direction:normal;animation-direction:reverse;animation-direction:alternate;animation-direction:alternate-reverse;animation-direction:normal reverse;animation-direction:normal,reverse}}
+--- wide, rest screen
+--- wide, left out
+8-18 value "animation-direction"
+19 syntax "animation-direction"
+20 value "animation-direction"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-18 not-allowed "animation-direction"
+19 syntax "animation-direction"
+20 not-allowed "animation-direction"
+--- lines never: 8 9 10 11 12 13 14 15 16 17 18 19 20
+--- lines not yet: 2 3 4 5 6 7
+--- a false alarm: by day no, by night no
+
+===== property transition =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){transition:0ms;transition:2000ms;transition:0s;transition:2s;transition:linear;transition:ease;transition:ease-in;transition:ease-out;transition:ease-in-out;transition:step-start;transition:step-end;transition:color;transition:background;transition:background-color;transition:background-image;transition:background-position;transition:box-shadow;transition:text-shadow;transition:border-color;transition:outline-color;transition:border-top-color;transition:border-right-color;transition:border-bottom-color;transition:border-left-color;transition:text-decoration-color;transition:0ms,2000ms}}
+--- wide, rest screen
+--- wide, left out
+4-5 value "transition"
+8-10 value "transition"
+32-35 value "transition"
+37-47 value "transition"
+48 syntax "transition"
+49 value "transition"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-47 not-allowed "transition"
+48 syntax "transition"
+49 not-allowed "transition"
+--- lines never: 4 5 8 9 10 32 33 34 35 37 38 39 40 41 42 43 44 45 46 47 48 49
+--- lines not yet: 2 3 6 7 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 36
+--- a false alarm: by day no, by night no
+
+===== property transition-property =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){transition-property:color;transition-property:background;transition-property:background-color;transition-property:background-image;transition-property:background-position;transition-property:box-shadow;transition-property:text-shadow;transition-property:border-color;transition-property:outline-color;transition-property:border-top-color;transition-property:border-right-color;transition-property:border-bottom-color;transition-property:border-left-color;transition-property:text-decoration-color;transition-property:color background;transition-property:color,background}}
+--- wide, rest screen
+--- wide, left out
+16-18 value "transition-property"
+21-31 value "transition-property"
+32 syntax "transition-property"
+33 value "transition-property"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-31 not-allowed "transition-property"
+32 syntax "transition-property"
+33 not-allowed "transition-property"
+--- lines never: 16 17 18 21 22 23 24 25 26 27 28 29 30 31 32 33
+--- lines not yet: 2 3 4 5 6 7 8 9 10 11 12 13 14 15 19 20
+--- a false alarm: by day no, by night no
+
+===== property transition-duration =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){transition-duration:0ms;transition-duration:2000ms;transition-duration:0s;transition-duration:2s;transition-duration:0ms,2000ms}}
+--- wide, rest screen
+--- wide, left out
+4-5 value "transition-duration"
+8-11 value "transition-duration"
+13-23 value "transition-duration"
+24 syntax "transition-duration"
+25 value "transition-duration"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-23 not-allowed "transition-duration"
+24 syntax "transition-duration"
+25 not-allowed "transition-duration"
+--- lines never: 4 5 8 9 10 11 13 14 15 16 17 18 19 20 21 22 23 24 25
+--- lines not yet: 2 3 6 7 12
+--- a false alarm: by day no, by night no
+
+===== property transition-timing-function =====
+--- wide, dashboard
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){transition-timing-function:linear;transition-timing-function:ease;transition-timing-function:ease-in;transition-timing-function:ease-out;transition-timing-function:ease-in-out;transition-timing-function:step-start;transition-timing-function:step-end;transition-timing-function:linear ease;transition-timing-function:linear,ease}}
+--- wide, rest screen
+--- wide, left out
+11-21 value "transition-timing-function"
+22 syntax "transition-timing-function"
+23 value "transition-timing-function"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-21 not-allowed "transition-timing-function"
+22 syntax "transition-timing-function"
+23 not-allowed "transition-timing-function"
+--- lines never: 11 12 13 14 15 16 17 18 19 20 21 22 23
+--- lines not yet: 2 3 4 5 6 7 8 9 10
+--- a false alarm: by day no, by night no
+
+===== every property on every kind of part =====
+--- wide, dashboard
+mh-app::part(page){color:#abcdef;background-color:#abcdef;caret-color:#abcdef;accent-color:#abcdef;text-decoration-color:#abcdef;outline-color:#abcdef;background:#abcdef;background-image:#abcdef;background-size:#abcdef;background-position:#abcdef;background-repeat:#abcdef;border-color:#abcdef;border-top-color:#abcdef;border-right-color:#abcdef;border-bottom-color:#abcdef;border-left-color:#abcdef;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;outline:#abcdef;outline-style:none;outline-width:0px;box-shadow:none;text-shadow:none;font-family:serif;font-weight:100;font-style:normal;font-variant:normal;font-variant-numeric:normal;letter-spacing:-4px;word-spacing:-4px;line-height:0.8;text-transform:none;text-decoration:#abcdef;text-decoration-line:none;text-decoration-style:none;text-align:left;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;padding-inline:0px;padding-block:0px;content:""}
+@media (prefers-reduced-motion:no-preference){mh-app::part(page){animation:0;animation-name:none;animation-duration:0ms;animation-delay:0ms;animation-timing-function:linear;animation-iteration-count:0;animation-direction:normal;transition:0ms;transition-property:color;transition-duration:0ms;transition-timing-function:linear}}
+mh-app::part(tile){color:#abcdef;background-color:#abcdef;caret-color:#abcdef;accent-color:#abcdef;text-decoration-color:#abcdef;outline-color:#abcdef;background:#abcdef;background-image:#abcdef;background-size:#abcdef;background-position:#abcdef;background-repeat:#abcdef;border:#abcdef;border-top:#abcdef;border-right:#abcdef;border-bottom:#abcdef;border-left:#abcdef;border-color:#abcdef;border-top-color:#abcdef;border-right-color:#abcdef;border-bottom-color:#abcdef;border-left-color:#abcdef;border-style:none;border-width:0px;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;outline:#abcdef;outline-style:none;outline-width:0px;box-shadow:none;text-shadow:none;font-family:serif;font-weight:100;font-style:normal;font-variant:normal;font-variant-numeric:normal;letter-spacing:-4px;word-spacing:-4px;line-height:0.8;text-transform:none;text-decoration:#abcdef;text-decoration-line:none;text-decoration-style:none;text-align:left;padding:0px;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;padding-inline:0px;padding-block:0px;gap:0px;row-gap:0px;column-gap:0px;content:""}
+@media (prefers-reduced-motion:no-preference){mh-app::part(tile){animation:0;animation-name:none;animation-duration:0ms;animation-delay:0ms;animation-timing-function:linear;animation-iteration-count:0;animation-direction:normal;transition:0ms;transition-property:color;transition-duration:0ms;transition-timing-function:linear}}
+mh-app::part(section){color:#abcdef;background-color:#abcdef;caret-color:#abcdef;accent-color:#abcdef;text-decoration-color:#abcdef;outline-color:#abcdef;background:#abcdef;background-image:#abcdef;background-size:#abcdef;background-position:#abcdef;background-repeat:#abcdef;border-color:#abcdef;border-top-color:#abcdef;border-right-color:#abcdef;border-bottom-color:#abcdef;border-left-color:#abcdef;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;outline:#abcdef;outline-style:none;outline-width:0px;box-shadow:none;text-shadow:none;font-family:serif;font-weight:100;font-style:normal;font-variant:normal;font-variant-numeric:normal;letter-spacing:-4px;word-spacing:-4px;line-height:0.8;text-transform:none;text-decoration:#abcdef;text-decoration-line:none;text-decoration-style:none;text-align:left;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;padding-inline:0px;padding-block:0px;content:""}
+@media (prefers-reduced-motion:no-preference){mh-app::part(section){animation:0;animation-name:none;animation-duration:0ms;animation-delay:0ms;animation-timing-function:linear;animation-iteration-count:0;animation-direction:normal;transition:0ms;transition-property:color;transition-duration:0ms;transition-timing-function:linear}}
+mh-app::part(chip){color:#abcdef;background-color:#abcdef;caret-color:#abcdef;accent-color:#abcdef;text-decoration-color:#abcdef;outline-color:#abcdef;background:#abcdef;background-image:#abcdef;background-size:#abcdef;background-position:#abcdef;background-repeat:#abcdef;border:#abcdef;border-top:#abcdef;border-right:#abcdef;border-bottom:#abcdef;border-left:#abcdef;border-color:#abcdef;border-top-color:#abcdef;border-right-color:#abcdef;border-bottom-color:#abcdef;border-left-color:#abcdef;border-style:none;border-width:0px;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;outline:#abcdef;outline-style:none;outline-width:0px;box-shadow:none;text-shadow:none;font-family:serif;font-weight:100;font-style:normal;font-variant:normal;font-variant-numeric:normal;font-size:0.75em;letter-spacing:-4px;word-spacing:-4px;line-height:0.8;text-transform:none;text-decoration:#abcdef;text-decoration-line:none;text-decoration-style:none;text-align:left;padding:0px;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;padding-inline:0px;padding-block:0px;gap:0px;row-gap:0px;column-gap:0px;content:""}
+@media (prefers-reduced-motion:no-preference){mh-app::part(chip){animation:0;animation-name:none;animation-duration:0ms;animation-delay:0ms;animation-timing-function:linear;animation-iteration-count:0;animation-direction:normal;transition:0ms;transition-property:color;transition-duration:0ms;transition-timing-function:linear}}
+--- wide, rest screen
+mh-app::part(rest){color:#abcdef;background-color:#abcdef;caret-color:#abcdef;accent-color:#abcdef;text-decoration-color:#abcdef;outline-color:#abcdef;background:#abcdef;background-image:#abcdef;background-size:#abcdef;background-position:#abcdef;background-repeat:#abcdef;border-color:#abcdef;border-top-color:#abcdef;border-right-color:#abcdef;border-bottom-color:#abcdef;border-left-color:#abcdef;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;outline:#abcdef;outline-style:none;outline-width:0px;box-shadow:none;text-shadow:none;font-family:serif;font-weight:100;font-style:normal;font-variant:normal;font-variant-numeric:normal;letter-spacing:-4px;word-spacing:-4px;line-height:0.8;text-transform:none;text-decoration:#abcdef;text-decoration-line:none;text-decoration-style:none;text-align:left;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;padding-inline:0px;padding-block:0px;content:""}
+@media (prefers-reduced-motion:no-preference){mh-app::part(rest){animation:0;animation-name:none;animation-duration:0ms;animation-delay:0ms;animation-timing-function:linear;animation-iteration-count:0;animation-direction:normal;transition:0ms;transition-property:color;transition-duration:0ms;transition-timing-function:linear}}
+mh-app::part(rest-clock){color:#abcdef;background-color:#abcdef;caret-color:#abcdef;accent-color:#abcdef;text-decoration-color:#abcdef;outline-color:#abcdef;background:#abcdef;background-image:#abcdef;background-size:#abcdef;background-position:#abcdef;background-repeat:#abcdef;border:#abcdef;border-top:#abcdef;border-right:#abcdef;border-bottom:#abcdef;border-left:#abcdef;border-color:#abcdef;border-top-color:#abcdef;border-right-color:#abcdef;border-bottom-color:#abcdef;border-left-color:#abcdef;border-style:none;border-width:0px;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;outline:#abcdef;outline-style:none;outline-width:0px;box-shadow:none;text-shadow:none;font-family:serif;font-weight:100;font-style:normal;font-variant:normal;font-variant-numeric:normal;font-size:0.75em;letter-spacing:-4px;word-spacing:-4px;line-height:0.8;text-transform:none;text-decoration:#abcdef;text-decoration-line:none;text-decoration-style:none;text-align:left;padding:0px;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;padding-inline:0px;padding-block:0px;gap:0px;row-gap:0px;column-gap:0px;content:""}
+@media (prefers-reduced-motion:no-preference){mh-app::part(rest-clock){animation:0;animation-name:none;animation-duration:0ms;animation-delay:0ms;animation-timing-function:linear;animation-iteration-count:0;animation-direction:normal;transition:0ms;transition-property:color;transition-duration:0ms;transition-timing-function:linear}}
+--- wide, left out
+13 not-allowed "border"
+14 not-allowed "border-top"
+15 not-allowed "border-right"
+16 not-allowed "border-bottom"
+17 not-allowed "border-left"
+23 not-allowed "border-style"
+24 not-allowed "border-width"
+40 not-allowed "font-size"
+49 not-allowed "padding"
+56 not-allowed "gap"
+57 not-allowed "row-gap"
+58 not-allowed "column-gap"
+111 not-allowed "font-size"
+155 not-allowed "border"
+156 not-allowed "border-top"
+157 not-allowed "border-right"
+158 not-allowed "border-bottom"
+159 not-allowed "border-left"
+165 not-allowed "border-style"
+166 not-allowed "border-width"
+182 not-allowed "font-size"
+191 not-allowed "padding"
+198 not-allowed "gap"
+199 not-allowed "row-gap"
+200 not-allowed "column-gap"
+297 not-allowed "border"
+298 not-allowed "border-top"
+299 not-allowed "border-right"
+300 not-allowed "border-bottom"
+301 not-allowed "border-left"
+307 not-allowed "border-style"
+308 not-allowed "border-width"
+324 not-allowed "font-size"
+333 not-allowed "padding"
+340 not-allowed "gap"
+341 not-allowed "row-gap"
+342 not-allowed "column-gap"
+--- narrow, dashboard
+mh-app::part(page){color:#abcdef;background-color:#abcdef;background:#abcdef;background-image:#abcdef;border-color:#abcdef;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;font-family:serif;font-weight:100;letter-spacing:-4px;text-transform:none;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px}
+mh-app::part(tile){color:#abcdef;background-color:#abcdef;background:#abcdef;background-image:#abcdef;border:#abcdef;border-top:#abcdef;border-right:#abcdef;border-bottom:#abcdef;border-left:#abcdef;border-color:#abcdef;border-style:none;border-width:0px;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;font-family:serif;font-weight:100;letter-spacing:-4px;text-transform:none;padding:0px;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;gap:0px}
+mh-app::part(section){color:#abcdef;background-color:#abcdef;background:#abcdef;background-image:#abcdef;border-color:#abcdef;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;font-family:serif;font-weight:100;letter-spacing:-4px;text-transform:none;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px}
+mh-app::part(chip){color:#abcdef;background-color:#abcdef;background:#abcdef;background-image:#abcdef;border:#abcdef;border-top:#abcdef;border-right:#abcdef;border-bottom:#abcdef;border-left:#abcdef;border-color:#abcdef;border-style:none;border-width:0px;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;font-family:serif;font-weight:100;letter-spacing:-4px;text-transform:none;padding:0px;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;gap:0px}
+--- narrow, rest screen
+mh-app::part(rest){color:#abcdef;background-color:#abcdef;background:#abcdef;background-image:#abcdef;border-color:#abcdef;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;font-family:serif;font-weight:100;letter-spacing:-4px;text-transform:none;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px}
+mh-app::part(rest-clock){color:#abcdef;background-color:#abcdef;background:#abcdef;background-image:#abcdef;border:#abcdef;border-top:#abcdef;border-right:#abcdef;border-bottom:#abcdef;border-left:#abcdef;border-color:#abcdef;border-style:none;border-width:0px;border-radius:0px;border-top-left-radius:0px;border-top-right-radius:0px;border-bottom-left-radius:0px;border-bottom-right-radius:0px;font-family:serif;font-weight:100;letter-spacing:-4px;text-transform:none;padding:0px;padding-top:0px;padding-right:0px;padding-bottom:0px;padding-left:0px;gap:0px}
+--- narrow, left out
+4 not-allowed "caret-color"
+5 not-allowed "accent-color"
+6 not-allowed "text-decoration-color"
+7 not-allowed "outline-color"
+10 not-allowed "background-size"
+11 not-allowed "background-position"
+12 not-allowed "background-repeat"
+13 not-allowed "border"
+14 not-allowed "border-top"
+15 not-allowed "border-right"
+16 not-allowed "border-bottom"
+17 not-allowed "border-left"
+19 not-allowed "border-top-color"
+20 not-allowed "border-right-color"
+21 not-allowed "border-bottom-color"
+22 not-allowed "border-left-color"
+23 not-allowed "border-style"
+24 not-allowed "border-width"
+30 not-allowed "outline"
+31 not-allowed "outline-style"
+32 not-allowed "outline-width"
+33 not-allowed "box-shadow"
+34 not-allowed "text-shadow"
+37 not-allowed "font-style"
+38 not-allowed "font-variant"
+39 not-allowed "font-variant-numeric"
+40 not-allowed "font-size"
+42 not-allowed "word-spacing"
+43 not-allowed "line-height"
+45 not-allowed "text-decoration"
+46 not-allowed "text-decoration-line"
+47 not-allowed "text-decoration-style"
+48 not-allowed "text-align"
+49 not-allowed "padding"
+54 not-allowed "padding-inline"
+55 not-allowed "padding-block"
+56 not-allowed "gap"
+57 not-allowed "row-gap"
+58 not-allowed "column-gap"
+59 not-allowed "content"
+60 not-allowed "animation"
+61 not-allowed "animation-name"
+62 not-allowed "animation-duration"
+63 not-allowed "animation-delay"
+64 not-allowed "animation-timing-function"
+65 not-allowed "animation-iteration-count"
+66 not-allowed "animation-direction"
+67 not-allowed "transition"
+68 not-allowed "transition-property"
+69 not-allowed "transition-duration"
+70 not-allowed "transition-timing-function"
+75 not-allowed "caret-color"
+76 not-allowed "accent-color"
+77 not-allowed "text-decoration-color"
+78 not-allowed "outline-color"
+81 not-allowed "background-size"
+82 not-allowed "background-position"
+83 not-allowed "background-repeat"
+90 not-allowed "border-top-color"
+91 not-allowed "border-right-color"
+92 not-allowed "border-bottom-color"
+93 not-allowed "border-left-color"
+101 not-allowed "outline"
+102 not-allowed "outline-style"
+103 not-allowed "outline-width"
+104 not-allowed "box-shadow"
+105 not-allowed "text-shadow"
+108 not-allowed "font-style"
+109 not-allowed "font-variant"
+110 not-allowed "font-variant-numeric"
+111 not-allowed "font-size"
+113 not-allowed "word-spacing"
+114 not-allowed "line-height"
+116 not-allowed "text-decoration"
+117 not-allowed "text-decoration-line"
+118 not-allowed "text-decoration-style"
+119 not-allowed "text-align"
+125 not-allowed "padding-inline"
+126 not-allowed "padding-block"
+128 not-allowed "row-gap"
+129 not-allowed "column-gap"
+130 not-allowed "content"
+131 not-allowed "animation"
+132 not-allowed "animation-name"
+133 not-allowed "animation-duration"
+134 not-allowed "animation-delay"
+135 not-allowed "animation-timing-function"
+136 not-allowed "animation-iteration-count"
+137 not-allowed "animation-direction"
+138 not-allowed "transition"
+139 not-allowed "transition-property"
+140 not-allowed "transition-duration"
+141 not-allowed "transition-timing-function"
+146 not-allowed "caret-color"
+147 not-allowed "accent-color"
+148 not-allowed "text-decoration-color"
+149 not-allowed "outline-color"
+152 not-allowed "background-size"
+153 not-allowed "background-position"
+154 not-allowed "background-repeat"
+155 not-allowed "border"
+156 not-allowed "border-top"
+157 not-allowed "border-right"
+158 not-allowed "border-bottom"
+159 not-allowed "border-left"
+161 not-allowed "border-top-color"
+162 not-allowed "border-right-color"
+163 not-allowed "border-bottom-color"
+164 not-allowed "border-left-color"
+165 not-allowed "border-style"
+166 not-allowed "border-width"
+172 not-allowed "outline"
+173 not-allowed "outline-style"
+174 not-allowed "outline-width"
+175 not-allowed "box-shadow"
+176 not-allowed "text-shadow"
+179 not-allowed "font-style"
+180 not-allowed "font-variant"
+181 not-allowed "font-variant-numeric"
+182 not-allowed "font-size"
+184 not-allowed "word-spacing"
+185 not-allowed "line-height"
+187 not-allowed "text-decoration"
+188 not-allowed "text-decoration-line"
+189 not-allowed "text-decoration-style"
+190 not-allowed "text-align"
+191 not-allowed "padding"
+196 not-allowed "padding-inline"
+197 not-allowed "padding-block"
+198 not-allowed "gap"
+199 not-allowed "row-gap"
+200 not-allowed "column-gap"
+201 not-allowed "content"
+202 not-allowed "animation"
+203 not-allowed "animation-name"
+204 not-allowed "animation-duration"
+205 not-allowed "animation-delay"
+206 not-allowed "animation-timing-function"
+207 not-allowed "animation-iteration-count"
+208 not-allowed "animation-direction"
+209 not-allowed "transition"
+210 not-allowed "transition-property"
+211 not-allowed "transition-duration"
+212 not-allowed "transition-timing-function"
+217 not-allowed "caret-color"
+218 not-allowed "accent-color"
+219 not-allowed "text-decoration-color"
+220 not-allowed "outline-color"
+223 not-allowed "background-size"
+224 not-allowed "background-position"
+225 not-allowed "background-repeat"
+232 not-allowed "border-top-color"
+233 not-allowed "border-right-color"
+234 not-allowed "border-bottom-color"
+235 not-allowed "border-left-color"
+243 not-allowed "outline"
+244 not-allowed "outline-style"
+245 not-allowed "outline-width"
+246 not-allowed "box-shadow"
+247 not-allowed "text-shadow"
+250 not-allowed "font-style"
+251 not-allowed "font-variant"
+252 not-allowed "font-variant-numeric"
+253 not-allowed "font-size"
+255 not-allowed "word-spacing"
+256 not-allowed "line-height"
+258 not-allowed "text-decoration"
+259 not-allowed "text-decoration-line"
+260 not-allowed "text-decoration-style"
+261 not-allowed "text-align"
+267 not-allowed "padding-inline"
+268 not-allowed "padding-block"
+270 not-allowed "row-gap"
+271 not-allowed "column-gap"
+272 not-allowed "content"
+273 not-allowed "animation"
+274 not-allowed "animation-name"
+275 not-allowed "animation-duration"
+276 not-allowed "animation-delay"
+277 not-allowed "animation-timing-function"
+278 not-allowed "animation-iteration-count"
+279 not-allowed "animation-direction"
+280 not-allowed "transition"
+281 not-allowed "transition-property"
+282 not-allowed "transition-duration"
+283 not-allowed "transition-timing-function"
+288 not-allowed "caret-color"
+289 not-allowed "accent-color"
+290 not-allowed "text-decoration-color"
+291 not-allowed "outline-color"
+294 not-allowed "background-size"
+295 not-allowed "background-position"
+296 not-allowed "background-repeat"
+297 not-allowed "border"
+298 not-allowed "border-top"
+299 not-allowed "border-right"
+300 not-allowed "border-bottom"
+301 not-allowed "border-left"
+303 not-allowed "border-top-color"
+304 not-allowed "border-right-color"
+305 not-allowed "border-bottom-color"
+306 not-allowed "border-left-color"
+307 not-allowed "border-style"
+308 not-allowed "border-width"
+314 not-allowed "outline"
+315 not-allowed "outline-style"
+316 not-allowed "outline-width"
+317 not-allowed "box-shadow"
+318 not-allowed "text-shadow"
+321 not-allowed "font-style"
+322 not-allowed "font-variant"
+323 not-allowed "font-variant-numeric"
+324 not-allowed "font-size"
+326 not-allowed "word-spacing"
+327 not-allowed "line-height"
+329 not-allowed "text-decoration"
+330 not-allowed "text-decoration-line"
+331 not-allowed "text-decoration-style"
+332 not-allowed "text-align"
+333 not-allowed "padding"
+338 not-allowed "padding-inline"
+339 not-allowed "padding-block"
+340 not-allowed "gap"
+341 not-allowed "row-gap"
+342 not-allowed "column-gap"
+343 not-allowed "content"
+344 not-allowed "animation"
+345 not-allowed "animation-name"
+346 not-allowed "animation-duration"
+347 not-allowed "animation-delay"
+348 not-allowed "animation-timing-function"
+349 not-allowed "animation-iteration-count"
+350 not-allowed "animation-direction"
+351 not-allowed "transition"
+352 not-allowed "transition-property"
+353 not-allowed "transition-duration"
+354 not-allowed "transition-timing-function"
+359 not-allowed "caret-color"
+360 not-allowed "accent-color"
+361 not-allowed "text-decoration-color"
+362 not-allowed "outline-color"
+365 not-allowed "background-size"
+366 not-allowed "background-position"
+367 not-allowed "background-repeat"
+374 not-allowed "border-top-color"
+375 not-allowed "border-right-color"
+376 not-allowed "border-bottom-color"
+377 not-allowed "border-left-color"
+385 not-allowed "outline"
+386 not-allowed "outline-style"
+387 not-allowed "outline-width"
+388 not-allowed "box-shadow"
+389 not-allowed "text-shadow"
+392 not-allowed "font-style"
+393 not-allowed "font-variant"
+394 not-allowed "font-variant-numeric"
+395 not-allowed "font-size"
+397 not-allowed "word-spacing"
+398 not-allowed "line-height"
+400 not-allowed "text-decoration"
+401 not-allowed "text-decoration-line"
+402 not-allowed "text-decoration-style"
+403 not-allowed "text-align"
+409 not-allowed "padding-inline"
+410 not-allowed "padding-block"
+412 not-allowed "row-gap"
+413 not-allowed "column-gap"
+414 not-allowed "content"
+415 not-allowed "animation"
+416 not-allowed "animation-name"
+417 not-allowed "animation-duration"
+418 not-allowed "animation-delay"
+419 not-allowed "animation-timing-function"
+420 not-allowed "animation-iteration-count"
+421 not-allowed "animation-direction"
+422 not-allowed "transition"
+423 not-allowed "transition-property"
+424 not-allowed "transition-duration"
+425 not-allowed "transition-timing-function"
+--- lines never: 13 14 15 16 17 23 24 40 49 56 57 58 111 155 156 157 158 159 165 166 182 191 198 199 200 297 298 299 300 301 307 308 324 333 340 341 342
+--- lines not yet: 4 5 6 7 10 11 12 19 20 21 22 30 31 32 33 34 37 38 39 42 43 45 46 47 48 54 55 59 60 61 62 63 64 65 66 67 68 69 70 75 76 77 78 81 82 83 90 91 92 93 101 102 103 104 105 108 109 110 113 114 116 117 118 119 125 126 128 129 130 131 132 133 134 135 136 137 138 139 140 141 146 147 148 149 152 153 154 161 162 163 164 172 173 174 175 176 179 180 181 184 185 187 188 189 190 196 197 201 202 203 204 205 206 207 208 209 210 211 212 217 218 219 220 223 224 225 232 233 234 235 243 244 245 246 247 250 251 252 253 255 256 258 259 260 261 267 268 270 271 272 273 274 275 276 277 278 279 280 281 282 283 288 289 290 291 294 295 296 303 304 305 306 314 315 316 317 318 321 322 323 326 327 329 330 331 332 338 339 343 344 345 346 347 348 349 350 351 352 353 354 359 360 361 362 365 366 367 374 375 376 377 385 386 387 388 389 392 393 394 395 397 398 400 401 402 403 409 410 412 413 414 415 416 417 418 419 420 421 422 423 424 425
+--- a false alarm: by day no, by night no
+
+===== properties that are on no list =====
+--- wide, dashboard
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+--- wide, rest screen
+--- wide, left out
+2 never "opacity"
+4 never "display"
+5 never "visibility"
+6 never "filter"
+7 never "transform"
+8 never "position"
+9 never "inset"
+10 never "z-index"
+11 never "margin"
+12 never "order"
+13 never "width"
+14 never "height"
+15 never "overflow"
+16 never "pointer-events"
+17 never "clip-path"
+18 never "mask-image"
+19 never "mix-blend-mode"
+20 never "backdrop-filter"
+21 never "grid-area"
+22 never "grid-template-columns"
+23 never "align-self"
+24 never "container-type"
+25 never "outline-offset"
+26 never "transition-delay"
+27 never "animation-fill-mode"
+28 never "-webkit-text-fill-color"
+29 never "behavior"
+--- narrow, dashboard
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+mh-app::part(tile-name){color:#123456}
+--- narrow, rest screen
+--- narrow, left out
+2 never "opacity"
+4 never "display"
+5 never "visibility"
+6 never "filter"
+7 never "transform"
+8 never "position"
+9 never "inset"
+10 never "z-index"
+11 never "margin"
+12 never "order"
+13 never "width"
+14 never "height"
+15 never "overflow"
+16 never "pointer-events"
+17 never "clip-path"
+18 never "mask-image"
+19 never "mix-blend-mode"
+20 never "backdrop-filter"
+21 never "grid-area"
+22 never "grid-template-columns"
+23 never "align-self"
+24 never "container-type"
+25 never "outline-offset"
+26 never "transition-delay"
+27 never "animation-fill-mode"
+28 never "-webkit-text-fill-color"
+29 never "behavior"
+--- lines never: 2 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== every part =====
+--- wide, dashboard
+mh-app::part(page){color:#123456;background-image:url("data:image/png;base64,AAAA")}
+mh-app::part(rail){color:#123456}
+mh-app::part(rail-item){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(rail-item):hover::before{content:""}
+mh-app::part(nav-bar){color:#123456}
+mh-app::part(nav-item){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(nav-item):hover::before{content:""}
+mh-app::part(header){color:#123456}
+mh-app::part(greeting){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(greeting):hover::before{content:""}
+mh-app::part(date){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(date):hover::before{content:""}
+mh-app::part(chip){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(chip):hover::before{content:""}
+mh-app::part(section){color:#123456;background-image:url("data:image/png;base64,AAAA")}
+mh-app::part(section-title){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(section-title):hover::before{content:""}
+mh-app::part(section-count){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(section-count):hover::before{content:""}
+mh-app::part(hero){color:#123456;background-image:url("data:image/png;base64,AAAA")}
+mh-app::part(hero-title){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(hero-title):hover::before{content:""}
+mh-app::part(hero-number){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(hero-number):hover::before{content:""}
+mh-app::part(hero-unit){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(hero-unit):hover::before{content:""}
+mh-app::part(hero-line){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(hero-line):hover::before{content:""}
+mh-app::part(hero-stat){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(hero-stat):hover::before{content:""}
+mh-app::part(tile){color:#123456;padding:8px}
+mh-app::part(tile-icon){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(tile-icon):hover::before{content:""}
+mh-app::part(tile-name){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(tile-name):hover::before{content:""}
+mh-app::part(tile-state){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(tile-state):hover::before{content:""}
+mh-app::part(tile-value){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(tile-value):hover::before{content:""}
+mh-app::part(slider){color:#123456}
+mh-app::part(slider-fill){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(slider-fill):hover::before{content:""}
+mh-app::part(slider-track){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(slider-track):hover::before{content:""}
+mh-app::part(flow){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(flow):hover::before{content:""}
+mh-app::part(chart){color:#123456}
+mh-app::part(chart-line){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(chart-line):hover::before{content:""}
+mh-app::part(chart-area){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(chart-area):hover::before{content:""}
+mh-app::part(mood){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(mood):hover::before{content:""}
+mh-app::part(person){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(person):hover::before{content:""}
+mh-app::part(variable){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(variable):hover::before{content:""}
+mh-app::part(timeline-item){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(timeline-item):hover::before{content:""}
+mh-app::part(chart-strip){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(chart-strip):hover::before{content:""}
+mh-app::part(kiosk-lock){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(kiosk-lock):hover::before{content:""}
+mh-app::part(wall-message){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(wall-message):hover::before{content:""}
+mh-app::part(camera){color:#123456}
+mh-app::part(camera-badge){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(camera-badge):hover::before{content:""}
+mh-app::part(camera-meta){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(camera-meta):hover::before{content:""}
+--- wide, rest screen
+mh-app::part(rest){color:#123456;background-image:url("data:image/png;base64,AAAA")}
+mh-app::part(rest-clock){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(rest-clock):hover::before{content:""}
+mh-app::part(rest-date){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(rest-date):hover::before{content:""}
+mh-app::part(rest-weather){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(rest-weather):hover::before{content:""}
+mh-app::part(rest-stat){color:#123456;font-size:1.5em;padding:8px}
+mh-app::part(rest-stat):hover::before{content:""}
+--- wide, left out
+1 not-allowed "font-size"
+1 not-allowed "padding"
+2 selector "::partpage):hover::before"
+3 not-allowed "font-size"
+3 not-allowed "padding"
+3 value "background-image"
+4 selector "::partrail):hover::before"
+5 value "background-image"
+7 not-allowed "font-size"
+7 not-allowed "padding"
+7 value "background-image"
+8 selector "::partnav-bar):hover::before"
+9 value "background-image"
+11 not-allowed "font-size"
+11 not-allowed "padding"
+11 value "background-image"
+12 selector "::partheader):hover::before"
+13 value "background-image"
+15 value "background-image"
+17 value "background-image"
+19 not-allowed "font-size"
+19 not-allowed "padding"
+20 selector "::partsection):hover::before"
+21 value "background-image"
+23 value "background-image"
+25 not-allowed "font-size"
+25 not-allowed "padding"
+26 selector "::parthero):hover::before"
+27 value "background-image"
+29 value "background-image"
+31 value "background-image"
+33 value "background-image"
+35 value "background-image"
+37 not-allowed "font-size"
+37 value "background-image"
+38 selector "::parttile):hover::before"
+39 value "background-image"
+41 value "background-image"
+43 value "background-image"
+45 value "background-image"
+47 not-allowed "font-size"
+47 not-allowed "padding"
+47 value "background-image"
+48 selector "::partslider):hover::before"
+49 value "background-image"
+51 value "background-image"
+53 value "background-image"
+55 not-allowed "font-size"
+55 not-allowed "padding"
+55 value "background-image"
+56 selector "::partchart):hover::before"
+57 value "background-image"
+59 value "background-image"
+61 value "background-image"
+63 value "background-image"
+65 value "background-image"
+67 value "background-image"
+69 value "background-image"
+71 not-allowed "font-size"
+71 not-allowed "padding"
+72 selector "::partrest):hover::before"
+73 value "background-image"
+75 value "background-image"
+77 value "background-image"
+79 value "background-image"
+81 value "background-image"
+83 value "background-image"
+85 not-allowed "font-size"
+85 not-allowed "padding"
+85 value "background-image"
+86 selector "::partcamera):hover::before"
+87 value "background-image"
+89 value "background-image"
+--- narrow, dashboard
+mh-app::part(page){color:#123456}
+mh-app::part(rail){color:#123456}
+mh-app::part(rail-item){color:#123456;padding:8px}
+mh-app::part(nav-bar){color:#123456}
+mh-app::part(nav-item){color:#123456;padding:8px}
+mh-app::part(header){color:#123456}
+mh-app::part(greeting){color:#123456;padding:8px}
+mh-app::part(date){color:#123456;padding:8px}
+mh-app::part(chip){color:#123456;padding:8px}
+mh-app::part(section){color:#123456}
+mh-app::part(section-title){color:#123456;padding:8px}
+mh-app::part(section-count){color:#123456;padding:8px}
+mh-app::part(hero){color:#123456}
+mh-app::part(hero-title){color:#123456;padding:8px}
+mh-app::part(hero-number){color:#123456;padding:8px}
+mh-app::part(hero-unit){color:#123456;padding:8px}
+mh-app::part(hero-line){color:#123456;padding:8px}
+mh-app::part(hero-stat){color:#123456;padding:8px}
+mh-app::part(tile){color:#123456;padding:8px}
+mh-app::part(tile-icon){color:#123456;padding:8px}
+mh-app::part(tile-name){color:#123456;padding:8px}
+mh-app::part(tile-state){color:#123456;padding:8px}
+mh-app::part(tile-value){color:#123456;padding:8px}
+mh-app::part(slider){color:#123456}
+mh-app::part(slider-fill){color:#123456;padding:8px}
+mh-app::part(slider-track){color:#123456;padding:8px}
+mh-app::part(flow){color:#123456;padding:8px}
+mh-app::part(chart){color:#123456}
+mh-app::part(chart-line){color:#123456;padding:8px}
+mh-app::part(chart-area){color:#123456;padding:8px}
+mh-app::part(mood){color:#123456;padding:8px}
+mh-app::part(person){color:#123456;padding:8px}
+mh-app::part(variable){color:#123456;padding:8px}
+mh-app::part(timeline-item){color:#123456;padding:8px}
+mh-app::part(chart-strip){color:#123456;padding:8px}
+mh-app::part(kiosk-lock){color:#123456;padding:8px}
+mh-app::part(wall-message){color:#123456;padding:8px}
+mh-app::part(camera){color:#123456}
+mh-app::part(camera-badge){color:#123456;padding:8px}
+mh-app::part(camera-meta){color:#123456;padding:8px}
+--- narrow, rest screen
+mh-app::part(rest){color:#123456}
+mh-app::part(rest-clock){color:#123456;padding:8px}
+mh-app::part(rest-date){color:#123456;padding:8px}
+mh-app::part(rest-weather){color:#123456;padding:8px}
+mh-app::part(rest-stat){color:#123456;padding:8px}
+--- narrow, left out
+1 not-allowed "font-size"
+1 not-allowed "padding"
+1 value "background-image"
+2 selector "::partpage):hover::before"
+3 not-allowed "font-size"
+3 not-allowed "padding"
+3 value "background-image"
+4 selector "::partrail):hover::before"
+5 not-allowed "font-size"
+5 value "background-image"
+6 not-allowed "content"
+7 not-allowed "font-size"
+7 not-allowed "padding"
+7 value "background-image"
+8 selector "::partnav-bar):hover::before"
+9 not-allowed "font-size"
+9 value "background-image"
+10 not-allowed "content"
+11 not-allowed "font-size"
+11 not-allowed "padding"
+11 value "background-image"
+12 selector "::partheader):hover::before"
+13 not-allowed "font-size"
+13 value "background-image"
+14 not-allowed "content"
+15 not-allowed "font-size"
+15 value "background-image"
+16 not-allowed "content"
+17 not-allowed "font-size"
+17 value "background-image"
+18 not-allowed "content"
+19 not-allowed "font-size"
+19 not-allowed "padding"
+19 value "background-image"
+20 selector "::partsection):hover::before"
+21 not-allowed "font-size"
+21 value "background-image"
+22 not-allowed "content"
+23 not-allowed "font-size"
+23 value "background-image"
+24 not-allowed "content"
+25 not-allowed "font-size"
+25 not-allowed "padding"
+25 value "background-image"
+26 selector "::parthero):hover::before"
+27 not-allowed "font-size"
+27 value "background-image"
+28 not-allowed "content"
+29 not-allowed "font-size"
+29 value "background-image"
+30 not-allowed "content"
+31 not-allowed "font-size"
+31 value "background-image"
+32 not-allowed "content"
+33 not-allowed "font-size"
+33 value "background-image"
+34 not-allowed "content"
+35 not-allowed "font-size"
+35 value "background-image"
+36 not-allowed "content"
+37 not-allowed "font-size"
+37 value "background-image"
+38 selector "::parttile):hover::before"
+39 not-allowed "font-size"
+39 value "background-image"
+40 not-allowed "content"
+41 not-allowed "font-size"
+41 value "background-image"
+42 not-allowed "content"
+43 not-allowed "font-size"
+43 value "background-image"
+44 not-allowed "content"
+45 not-allowed "font-size"
+45 value "background-image"
+46 not-allowed "content"
+47 not-allowed "font-size"
+47 not-allowed "padding"
+47 value "background-image"
+48 selector "::partslider):hover::before"
+49 not-allowed "font-size"
+49 value "background-image"
+50 not-allowed "content"
+51 not-allowed "font-size"
+51 value "background-image"
+52 not-allowed "content"
+53 not-allowed "font-size"
+53 value "background-image"
+54 not-allowed "content"
+55 not-allowed "font-size"
+55 not-allowed "padding"
+55 value "background-image"
+56 selector "::partchart):hover::before"
+57 not-allowed "font-size"
+57 value "background-image"
+58 not-allowed "content"
+59 not-allowed "font-size"
+59 value "background-image"
+60 not-allowed "content"
+61 not-allowed "font-size"
+61 value "background-image"
+62 not-allowed "content"
+63 not-allowed "font-size"
+63 value "background-image"
+64 not-allowed "content"
+65 not-allowed "font-size"
+65 value "background-image"
+66 not-allowed "content"
+67 not-allowed "font-size"
+67 value "background-image"
+68 not-allowed "content"
+69 not-allowed "font-size"
+69 value "background-image"
+70 not-allowed "content"
+71 not-allowed "font-size"
+71 not-allowed "padding"
+71 value "background-image"
+72 selector "::partrest):hover::before"
+73 not-allowed "font-size"
+73 value "background-image"
+74 not-allowed "content"
+75 not-allowed "font-size"
+75 value "background-image"
+76 not-allowed "content"
+77 not-allowed "font-size"
+77 value "background-image"
+78 not-allowed "content"
+79 not-allowed "font-size"
+79 value "background-image"
+80 not-allowed "content"
+81 not-allowed "font-size"
+81 value "background-image"
+82 not-allowed "content"
+83 not-allowed "font-size"
+83 value "background-image"
+84 not-allowed "content"
+85 not-allowed "font-size"
+85 not-allowed "padding"
+85 value "background-image"
+86 selector "::partcamera):hover::before"
+87 not-allowed "font-size"
+87 value "background-image"
+88 not-allowed "content"
+89 not-allowed "font-size"
+89 value "background-image"
+90 not-allowed "content"
+--- lines never: 1 2 3 4 5 7 8 9 11 12 13 15 17 19 20 21 23 25 26 27 29 31 33 35 37 38 39 41 43 45 47 48 49 51 53 55 56 57 59 61 63 65 67 69 71 72 73 75 77 79 81 83 85 86 87 89
+--- lines not yet: 6 10 14 16 18 22 24 28 30 32 34 36 40 42 44 46 50 52 54 58 60 62 64 66 68 70 74 76 78 80 82 84 88 90
+--- a false alarm: by day no, by night no
+
+===== every state =====
+--- wide, dashboard
+mh-app::part(page on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rail on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rail-item on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(nav-bar on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(nav-item on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(header on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(greeting on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(date on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chip on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(section on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(section-title on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(section-count on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-title on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-number on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-unit on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-line on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-stat on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-icon on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-name on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-state on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-value on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(slider on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(slider-fill on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(slider-track on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(flow on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart-line on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart-area on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(mood on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(person on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(variable on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(timeline-item on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart-strip on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(kiosk-lock on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(wall-message on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(camera on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(camera-badge on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(camera-meta on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile on),mh-app::part(on tile),mh-app::part(tile off),mh-app::part(off tile),mh-app::part(tile alert),mh-app::part(alert tile),mh-app::part(tile warn),mh-app::part(warn tile),mh-app::part(tile unavailable),mh-app::part(unavailable tile),mh-app::part(tile wide),mh-app::part(wide tile),mh-app::part(tile active),mh-app::part(active tile),mh-app::part(tile own-colour),mh-app::part(own-colour tile),mh-app::part(tile night),mh-app::part(night tile),mh-app::part(tile frameless),mh-app::part(frameless tile),mh-app::part(tile panel),mh-app::part(panel tile){color:#123456}
+mh-app::part(section on),mh-app::part(on section),mh-app::part(section off),mh-app::part(off section),mh-app::part(section alert),mh-app::part(alert section),mh-app::part(section warn),mh-app::part(warn section),mh-app::part(section unavailable),mh-app::part(unavailable section),mh-app::part(section wide),mh-app::part(wide section),mh-app::part(section active),mh-app::part(active section),mh-app::part(section own-colour),mh-app::part(own-colour section),mh-app::part(section night),mh-app::part(night section),mh-app::part(section frameless),mh-app::part(frameless section),mh-app::part(section panel),mh-app::part(panel section){color:#123456}
+--- wide, rest screen
+mh-app::part(rest on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-clock on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-date on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-weather on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-stat on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest on),mh-app::part(on rest),mh-app::part(rest off),mh-app::part(off rest),mh-app::part(rest alert),mh-app::part(alert rest),mh-app::part(rest warn),mh-app::part(warn rest),mh-app::part(rest unavailable),mh-app::part(unavailable rest),mh-app::part(rest wide),mh-app::part(wide rest),mh-app::part(rest active),mh-app::part(active rest),mh-app::part(rest own-colour),mh-app::part(own-colour rest),mh-app::part(rest night),mh-app::part(night rest),mh-app::part(rest frameless),mh-app::part(frameless rest),mh-app::part(rest panel),mh-app::part(panel rest){color:#123456}
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(page on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rail on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rail-item on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(nav-bar on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(nav-item on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(header on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(greeting on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(date on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chip on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(section on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(section-title on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(section-count on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-title on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-number on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-unit on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-line on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(hero-stat on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-icon on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-name on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-state on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile-value on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(slider on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(slider-fill on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(slider-track on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(flow on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart-line on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart-area on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(mood on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(person on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(variable on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(timeline-item on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(chart-strip on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(kiosk-lock on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(wall-message on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(camera on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(camera-badge on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(camera-meta on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(tile on),mh-app::part(on tile),mh-app::part(tile off),mh-app::part(off tile),mh-app::part(tile alert),mh-app::part(alert tile),mh-app::part(tile warn),mh-app::part(warn tile),mh-app::part(tile unavailable),mh-app::part(unavailable tile),mh-app::part(tile wide),mh-app::part(wide tile),mh-app::part(tile active),mh-app::part(active tile),mh-app::part(tile own-colour),mh-app::part(own-colour tile),mh-app::part(tile night),mh-app::part(night tile),mh-app::part(tile frameless),mh-app::part(frameless tile),mh-app::part(tile panel),mh-app::part(panel tile){color:#123456}
+mh-app::part(section on),mh-app::part(on section),mh-app::part(section off),mh-app::part(off section),mh-app::part(section alert),mh-app::part(alert section),mh-app::part(section warn),mh-app::part(warn section),mh-app::part(section unavailable),mh-app::part(unavailable section),mh-app::part(section wide),mh-app::part(wide section),mh-app::part(section active),mh-app::part(active section),mh-app::part(section own-colour),mh-app::part(own-colour section),mh-app::part(section night),mh-app::part(night section),mh-app::part(section frameless),mh-app::part(frameless section),mh-app::part(section panel),mh-app::part(panel section){color:#123456}
+--- narrow, rest screen
+mh-app::part(rest on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-clock on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-date on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-weather on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest-stat on off alert warn unavailable wide active own-colour night frameless panel){color:#123456}
+mh-app::part(rest on),mh-app::part(on rest),mh-app::part(rest off),mh-app::part(off rest),mh-app::part(rest alert),mh-app::part(alert rest),mh-app::part(rest warn),mh-app::part(warn rest),mh-app::part(rest unavailable),mh-app::part(unavailable rest),mh-app::part(rest wide),mh-app::part(wide rest),mh-app::part(rest active),mh-app::part(active rest),mh-app::part(rest own-colour),mh-app::part(own-colour rest),mh-app::part(rest night),mh-app::part(night rest),mh-app::part(rest frameless),mh-app::part(frameless rest),mh-app::part(rest panel),mh-app::part(panel rest){color:#123456}
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== selectors =====
+--- wide, dashboard
+mh-app::part(tile):hover{color:#123456;padding:8px}
+mh-app::part(tile):active{color:#123456;padding:8px}
+mh-app::part(tile):focus-visible{color:#123456;padding:8px}
+mh-app::part(tile-icon)::before{color:#123456;padding:8px}
+mh-app::part(tile-icon)::after{color:#123456;padding:8px}
+mh-app::part(tile-icon on):active::after{color:#123456;padding:8px}
+mh-app::part(tile on):hover{color:#123456;padding:8px}
+mh-app::part(tile){color:#123456;padding:8px}
+mh-app::part(tile){color:#123456;padding:8px}
+mh-app::part(tile),mh-app::part(chip){color:#123456;padding:8px}
+mh-app::part(tile),mh-app::part(section),mh-app::part(page){color:#123456}
+--- wide, rest screen
+mh-app::part(rest-clock){color:#123456;padding:8px}
+--- wide, left out
+10 selector "::partnope)"
+11 not-allowed "padding"
+12 selector "::parttile):focus"
+13 selector "::parttile):visited"
+14 selector "::parttile):not.x)"
+15 selector "::parttile):hover:active"
+16 selector "::parttile):before"
+17 selector "::parttile-icon)::marker"
+18 selector "::parttile-icon)::before:hover"
+19 selector "::parttile)::before"
+20 selector "::part)"
+21 selector "::parton)"
+22 selector "::parttile tile-name)"
+23 selector "::parttile unknown)"
+24 selector "::parttile, chip)"
+25 selector "::partnope)"
+26 selector "::parttile-head)"
+27 selector "::parttile free)"
+28 selector "::parttile kind-light)"
+29 selector "::parttile-inside)"
+30 selector ":parttile)"
+31 selector "::slottedx)"
+32 selector "*"
+33 selector "body"
+34 selector ":host"
+35 selector ":root"
+36 selector "mh-app"
+37 selector "mh-app::parttile)"
+38 selector ".tile"
+39 selector "tile"
+40 selector "[part=tile]"
+41 selector "::parttile) div"
+42 selector "div ::parttile)"
+43 selector "::parttile) > a"
+44 selector "::parttile) + ::parttile)"
+45 selector "&"
+46 selector ""
+--- narrow, dashboard
+mh-app::part(tile):hover{color:#123456;padding:8px}
+mh-app::part(tile):active{color:#123456;padding:8px}
+mh-app::part(tile):focus-visible{color:#123456;padding:8px}
+mh-app::part(tile-icon)::before{color:#123456;padding:8px}
+mh-app::part(tile-icon)::after{color:#123456;padding:8px}
+mh-app::part(tile-icon on):active::after{color:#123456;padding:8px}
+mh-app::part(tile on):hover{color:#123456;padding:8px}
+mh-app::part(tile){color:#123456;padding:8px}
+mh-app::part(tile){color:#123456;padding:8px}
+mh-app::part(tile),mh-app::part(chip){color:#123456;padding:8px}
+mh-app::part(tile),mh-app::part(section),mh-app::part(page){color:#123456}
+--- narrow, rest screen
+mh-app::part(rest-clock){color:#123456;padding:8px}
+--- narrow, left out
+10 selector "::partnope)"
+11 not-allowed "padding"
+12 selector "::parttile):focus"
+13 selector "::parttile):visited"
+14 selector "::parttile):not.x)"
+15 selector "::parttile):hover:active"
+16 selector "::parttile):before"
+17 selector "::parttile-icon)::marker"
+18 selector "::parttile-icon)::before:hover"
+19 selector "::parttile)::before"
+20 selector "::part)"
+21 selector "::parton)"
+22 selector "::parttile tile-name)"
+23 selector "::parttile unknown)"
+24 selector "::parttile, chip)"
+25 selector "::partnope)"
+26 selector "::parttile-head)"
+27 selector "::parttile free)"
+28 selector "::parttile kind-light)"
+29 selector "::parttile-inside)"
+30 selector ":parttile)"
+31 selector "::slottedx)"
+32 selector "*"
+33 selector "body"
+34 selector ":host"
+35 selector ":root"
+36 selector "mh-app"
+37 selector "mh-app::parttile)"
+38 selector ".tile"
+39 selector "tile"
+40 selector "[part=tile]"
+41 selector "::parttile) div"
+42 selector "div ::parttile)"
+43 selector "::parttile) > a"
+44 selector "::parttile) + ::parttile)"
+45 selector "&"
+46 selector ""
+--- lines never: 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== colours =====
+--- wide, dashboard
+mh-app::part(chip){color:#fff;color:#ffff;color:#ffffff;color:#ffffff80;color:white;color:currentColor;color:transparent;color:rebeccapurple;color:rgb(1,2,3);color:rgba(1,2,3,.5);color:rgb(10% 20% 30%);color:hsl(120deg 50% 50%);color:hsla(.5turn,50%,50%,1);color:hwb(1rad 0% 0%);color:lab(50% 1 1);color:lch(50% 1 none);color:oklab(.5 .1 .1);color:oklch(.5 .1 120);color:color-mix(in srgb,#fff 20%,var(--c-surface));color:color-mix(in oklch longer hue,red,blue 0%);color:color-mix(in srgb,color-mix(in srgb,color-mix(in srgb,red,blue),blue),blue);color:var(--c-primary);color:var(--tile-bg);color:red blue;color:red;color:red}
+--- wide, rest screen
+--- wide, left out
+6-7 value "color"
+12-13 value "color"
+24-28 value "color"
+31-33 value "color"
+35 value "color"
+38-42 value "color"
+44-45 important "color"
+46 value "color"
+--- narrow, dashboard
+mh-app::part(chip){color:#fff;color:#ffff;color:#ffffff;color:#ffffff80;color:white;color:currentColor;color:transparent;color:rebeccapurple;color:rgb(1,2,3);color:rgba(1,2,3,.5);color:rgb(10% 20% 30%);color:hsl(120deg 50% 50%);color:hsla(.5turn,50%,50%,1);color:hwb(1rad 0% 0%);color:lab(50% 1 1);color:lch(50% 1 none);color:oklab(.5 .1 .1);color:oklch(.5 .1 120);color:color-mix(in srgb,#fff 20%,var(--c-surface));color:color-mix(in oklch longer hue,red,blue 0%);color:color-mix(in srgb,color-mix(in srgb,color-mix(in srgb,red,blue),blue),blue);color:var(--c-primary);color:var(--tile-bg);color:red blue;color:red;color:red}
+--- narrow, rest screen
+--- narrow, left out
+6-7 value "color"
+12-13 value "color"
+24-28 value "color"
+31-33 value "color"
+35 value "color"
+38-42 value "color"
+44-45 important "color"
+46 value "color"
+--- lines never: 6 7 12 13 24 25 26 27 28 31 32 33 35 38 39 40 41 42 46
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== gradients =====
+--- wide, dashboard
+mh-app::part(page){background-image:linear-gradient(red,blue);background-image:linear-gradient(to top right,red 0,blue 100%);background-image:linear-gradient(in oklch longer hue,red,blue);background-image:repeating-linear-gradient(.25turn,red 0 2px,transparent 2px 4em);background-image:radial-gradient(circle closest-side at 10% 20px,red,color-mix(in srgb,red,blue) 40%);background-image:repeating-radial-gradient(red,blue 8px);background-image:conic-gradient(from 90deg at center,red 0deg,blue 1turn);background-image:repeating-conic-gradient(red 0 25%,blue 0 50%);background-image:linear-gradient(red -2000px,blue 2000px)}
+--- wide, rest screen
+--- wide, left out
+10-12 value "background-image"
+14-17 value "background-image"
+--- narrow, dashboard
+mh-app::part(page){background-image:linear-gradient(red,blue);background-image:linear-gradient(to top right,red 0,blue 100%);background-image:linear-gradient(in oklch longer hue,red,blue);background-image:repeating-linear-gradient(.25turn,red 0 2px,transparent 2px 4em);background-image:radial-gradient(circle closest-side at 10% 20px,red,color-mix(in srgb,red,blue) 40%);background-image:repeating-radial-gradient(red,blue 8px);background-image:conic-gradient(from 90deg at center,red 0deg,blue 1turn);background-image:repeating-conic-gradient(red 0 25%,blue 0 50%);background-image:linear-gradient(red -2000px,blue 2000px)}
+--- narrow, rest screen
+--- narrow, left out
+10-12 value "background-image"
+14-17 value "background-image"
+--- lines never: 10 11 12 14 15 16 17
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== pictures =====
+--- wide, dashboard
+mh-app::part(page){background-image:url("data:image/svg+xml,%3Csvg%3E");background-image:url("data:image/webp;base64,AAAA");background-image:url("data:image/avif;base64,AA==");background-image:url("data:image/png;base64,[A x 32739]")}
+mh-app::part(page),mh-app::part(hero){background:url("data:image/png;base64,AAAA") center / cover}
+mh-app::part(page),mh-app::part(tile){color:#123456}
+--- wide, rest screen
+--- wide, left out
+5-12 value "background-image"
+14 value "background-image"
+17 value "background"
+--- narrow, dashboard
+mh-app::part(page),mh-app::part(tile){color:#123456}
+--- narrow, rest screen
+--- narrow, left out
+2-14 value "background-image"
+16-17 value "background"
+--- lines never: 5 6 7 8 9 10 11 12 14 17
+--- lines not yet: 2 3 4 13 16
+--- a false alarm: by day no, by night no
+
+===== own values =====
+--- wide, dashboard
+mh-app::part(section){--tile-bg:#ffffff;--tile-bg:var(--c-surface);--c-primary:#123456;--tile-radius:12px;--tile-outline-width:2px;--press-scale:1;--weight-strong:700;--motion-effects:200ms;--tile-bg:#123456}
+mh-app::part(tile alert){--tile-bg:#ffffff;--tile-bg:var(--c-surface);--c-primary:#123456;--tile-radius:12px;--tile-outline-width:2px;--press-scale:1;--weight-strong:700;--motion-effects:200ms;--tile-bg:#123456}
+--- wide, rest screen
+--- wide, left out
+10-11 value "--tile-bg"
+12 value "--tile-radius"
+13 value "--tile-outline-width"
+14 never "--tile-alert-bg"
+15 never "--c-error"
+16 never "--hold-step"
+17 never "--target-min"
+18 never "--nope"
+19 never "--"
+31-32 value "--tile-bg"
+33 value "--tile-radius"
+34 value "--tile-outline-width"
+35 never "--tile-alert-bg"
+36 never "--c-error"
+37 never "--hold-step"
+38 never "--target-min"
+39 never "--nope"
+40 never "--"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+2-3 not-allowed "--tile-bg"
+4 not-allowed "--c-primary"
+5 not-allowed "--tile-radius"
+6 not-allowed "--tile-outline-width"
+7 not-allowed "--press-scale"
+8 not-allowed "--weight-strong"
+9 not-allowed "--motion-effects"
+10-11 not-allowed "--tile-bg"
+12 not-allowed "--tile-radius"
+13 not-allowed "--tile-outline-width"
+14 not-allowed "--tile-alert-bg"
+15 not-allowed "--c-error"
+16 not-allowed "--hold-step"
+17 not-allowed "--target-min"
+18 not-allowed "--nope"
+19 not-allowed "--"
+20 not-allowed "--tile-bg"
+23-24 not-allowed "--tile-bg"
+25 not-allowed "--c-primary"
+26 not-allowed "--tile-radius"
+27 not-allowed "--tile-outline-width"
+28 not-allowed "--press-scale"
+29 not-allowed "--weight-strong"
+30 not-allowed "--motion-effects"
+31-32 not-allowed "--tile-bg"
+33 not-allowed "--tile-radius"
+34 not-allowed "--tile-outline-width"
+35 not-allowed "--tile-alert-bg"
+36 not-allowed "--c-error"
+37 not-allowed "--hold-step"
+38 not-allowed "--target-min"
+39 not-allowed "--nope"
+40 not-allowed "--"
+41 not-allowed "--tile-bg"
+--- lines never: 10 11 12 13 14 15 16 17 18 19 31 32 33 34 35 36 37 38 39 40
+--- lines not yet: 2 3 4 5 6 7 8 9 20 23 24 25 26 27 28 29 30 41
+--- a false alarm: by day no, by night no
+
+===== media =====
+--- wide, dashboard
+@media (prefers-color-scheme:dark){mh-app::part(tile){color:#123456}}
+@media (prefers-color-scheme:light) and (min-width:600px){mh-app::part(tile){color:#123456}}
+@media screen and (max-width:40em), (orientation:landscape){mh-app::part(tile){color:#123456}}
+@media not all and (hover:none){mh-app::part(tile){color:#123456}}
+@media (prefers-contrast:more){mh-app::part(tile){color:#123456}}
+@media (pointer:coarse){mh-app::part(tile){color:#123456}}
+@media screen{mh-app::part(tile){color:#123456}}
+@media screen{@media (prefers-reduced-motion:no-preference){mh-app::part(tile){animation:k-glow 1s}}}
+@keyframes k-glow{from{color:#111111}to{color:#222222}}
+--- wide, rest screen
+@media (prefers-color-scheme:dark){mh-app::part(rest){color:#654321}}
+@media (prefers-color-scheme:light) and (min-width:600px){mh-app::part(rest){color:#654321}}
+@media screen and (max-width:40em), (orientation:landscape){mh-app::part(rest){color:#654321}}
+@media not all and (hover:none){mh-app::part(rest){color:#654321}}
+@media (prefers-contrast:more){mh-app::part(rest){color:#654321}}
+@media (pointer:coarse){mh-app::part(rest){color:#654321}}
+@media screen{mh-app::part(rest){color:#654321}}
+@keyframes k-glow{from{color:#111111}to{color:#222222}}
+--- wide, left out
+5 at-rule "@media"
+8-16 at-rule "@media"
+16 at-rule "@supports"
+17 selector "::partnope)"
+18 at-rule "@media"
+--- narrow, dashboard
+@media (prefers-color-scheme:dark){mh-app::part(tile){color:#123456}}
+@media (prefers-color-scheme:light) and (min-width:600px){mh-app::part(tile){color:#123456}}
+@media screen and (max-width:40em), (orientation:landscape){mh-app::part(tile){color:#123456}}
+@media not all and (hover:none){mh-app::part(tile){color:#123456}}
+@media (prefers-contrast:more){mh-app::part(tile){color:#123456}}
+@media (pointer:coarse){mh-app::part(tile){color:#123456}}
+@media screen{mh-app::part(tile){color:#123456}}
+--- narrow, rest screen
+@media (prefers-color-scheme:dark){mh-app::part(rest){color:#654321}}
+@media (prefers-color-scheme:light) and (min-width:600px){mh-app::part(rest){color:#654321}}
+@media screen and (max-width:40em), (orientation:landscape){mh-app::part(rest){color:#654321}}
+@media not all and (hover:none){mh-app::part(rest){color:#654321}}
+@media (prefers-contrast:more){mh-app::part(rest){color:#654321}}
+@media (pointer:coarse){mh-app::part(rest){color:#654321}}
+@media screen{mh-app::part(rest){color:#654321}}
+--- narrow, left out
+5 at-rule "@media"
+8-16 at-rule "@media"
+16 at-rule "@supports"
+17 not-allowed "animation"
+17 selector "::partnope)"
+18 at-rule "@media"
+19 at-rule "@keyframes"
+--- lines never: 5 8 9 10 11 12 13 14 15 16 17 18
+--- lines not yet: 19
+--- a false alarm: by day no, by night no
+
+===== other rules that hold rules =====
+--- wide, dashboard
+mh-app::part(tile){color:#123456}
+--- wide, rest screen
+mh-app::part(rest){color:#654321}
+--- wide, left out
+1 at-rule "@supports"
+2-3 at-rule "@container"
+4-5 at-rule "@layer"
+6 at-rule "@scope"
+7 at-rule "@starting-style"
+8-9 at-rule "@import"
+10 at-rule "@charset"
+11 at-rule "@namespace"
+12 at-rule "@font-face"
+13 at-rule "@property"
+14 at-rule "@page"
+15 at-rule "@counter-style"
+16 at-rule "@view-transition"
+--- narrow, dashboard
+mh-app::part(tile){color:#123456}
+--- narrow, rest screen
+mh-app::part(rest){color:#654321}
+--- narrow, left out
+1 at-rule "@supports"
+2-3 at-rule "@container"
+4-5 at-rule "@layer"
+6 at-rule "@scope"
+7 at-rule "@starting-style"
+8-9 at-rule "@import"
+10 at-rule "@charset"
+11 at-rule "@namespace"
+12 at-rule "@font-face"
+13 at-rule "@property"
+14 at-rule "@page"
+15 at-rule "@counter-style"
+16 at-rule "@view-transition"
+--- lines never: 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== keyframes =====
+--- wide, dashboard
+@keyframes k-glow{from{box-shadow:0 0 2px #33ff33}50%{color:red}to{background-position:10px 0}}
+@keyframes k-pulse{0%,100%{border-color:#123456}}
+@keyframes k-empty{}
+@keyframes k-glow{to{background:linear-gradient(red,blue)}}
+mh-app::part(tile){color:#123456}
+@media (prefers-reduced-motion:no-preference){mh-app::part(tile){animation:k-glow 2s infinite alternate,k-pulse 1s ease-in-out 3}}
+@media (prefers-reduced-motion:no-preference){mh-app::part(tile-icon){animation-name:k-pulse;animation-duration:3s;animation-delay:100ms;animation-timing-function:linear;animation-iteration-count:infinite;animation-direction:reverse}}
+--- wide, rest screen
+@keyframes k-glow{from{box-shadow:0 0 2px #33ff33}50%{color:red}to{background-position:10px 0}}
+@keyframes k-pulse{0%,100%{border-color:#123456}}
+@keyframes k-empty{}
+@keyframes k-glow{to{background:linear-gradient(red,blue)}}
+@media (prefers-reduced-motion:no-preference){mh-app::part(rest-clock){animation:k-empty 1s;transition:color .2s ease,background-color 2s}}
+--- wide, left out
+1 never "opacity"
+1 never "transform"
+1 never "font-size"
+2 syntax "@keyframes"
+2 syntax "@keyframes"
+2 syntax "@keyframes"
+2 value "--tile-bg"
+2 never "padding"
+4-5 at-rule "@keyframes"
+6 value "background-image"
+10 value "animation"
+--- narrow, dashboard
+mh-app::part(tile){color:#123456}
+--- narrow, rest screen
+--- narrow, left out
+1-6 at-rule "@keyframes"
+7 not-allowed "animation"
+8 not-allowed "animation-name"
+8 not-allowed "animation-duration"
+8 not-allowed "animation-delay"
+8 not-allowed "animation-timing-function"
+8 not-allowed "animation-iteration-count"
+8 not-allowed "animation-direction"
+9 not-allowed "animation"
+9 not-allowed "transition"
+10 not-allowed "animation"
+--- lines never: 1 2 4 5 6 10
+--- lines not yet: 3 7 8 9
+--- a false alarm: by day no, by night no
+
+===== only keyframes =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+2 never "opacity"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+1 at-rule "@keyframes"
+2 never "opacity"
+--- lines never: 2
+--- lines not yet: 1
+--- a false alarm: by day no, by night no
+
+===== broken: nothing =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: only space =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: only a comment =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: a comment without an end =====
+--- wide, dashboard
+mh-app::part(tile){color:red}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(tile){color:red}
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: a rule without an end =====
+--- wide, dashboard
+mh-app::part(tile){color:red;padding:8px}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(tile){color:red;padding:8px}
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: a rule without a block =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: ends of rules without a beginning =====
+--- wide, dashboard
+mh-app::part(tile){color:red}
+mh-app::part(chip){color:red}
+--- wide, rest screen
+--- wide, left out
+1 syntax "}"
+1 syntax "}"
+1 syntax "}"
+--- narrow, dashboard
+mh-app::part(tile){color:red}
+mh-app::part(chip){color:red}
+--- narrow, rest screen
+--- narrow, left out
+1 syntax "}"
+1 syntax "}"
+1 syntax "}"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: a rule within a rule =====
+--- wide, dashboard
+mh-app::part(tile){color:red}
+mh-app::part(chip){color:blue}
+--- wide, rest screen
+--- wide, left out
+1 syntax "&"
+--- narrow, dashboard
+mh-app::part(tile){color:red}
+mh-app::part(chip){color:blue}
+--- narrow, rest screen
+--- narrow, left out
+1 syntax "&"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: declarations that are none =====
+--- wide, dashboard
+mh-app::part(chip){color:red;color:red;color:red}
+--- wide, rest screen
+--- wide, left out
+1 syntax "color"
+1 syntax ":"
+1 value "color"
+1 value "color"
+1 syntax "12px"
+1 syntax "color"
+1 syntax "co"
+--- narrow, dashboard
+mh-app::part(chip){color:red;color:red;color:red}
+--- narrow, rest screen
+--- narrow, left out
+1 syntax "color"
+1 syntax ":"
+1 value "color"
+1 value "color"
+1 syntax "12px"
+1 syntax "color"
+1 syntax "co"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: a string without an end =====
+--- wide, dashboard
+mh-app::part(tile){color:red}
+--- wide, rest screen
+--- wide, left out
+1 value "font-family"
+--- narrow, dashboard
+mh-app::part(tile){color:red}
+--- narrow, rest screen
+--- narrow, left out
+1 value "font-family"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: an address without an end =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+1 syntax "background"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+1 syntax "background"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: brackets that do not match =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+1 syntax "color"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+1 syntax "color"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: marks of a page =====
+--- wide, dashboard
+--- wide, rest screen
+--- wide, left out
+1 selector "<!-- ::parttile)"
+1 selector "--> </style><script>::partchip)"
+2 selector "</script>"
+--- narrow, dashboard
+--- narrow, rest screen
+--- narrow, left out
+1 selector "<!-- ::parttile)"
+1 selector "--> </style><script>::partchip)"
+2 selector "</script>"
+--- lines never: 1 2
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: lines as other systems end them =====
+--- wide, dashboard
+mh-app::part(tile){color:red}
+--- wide, rest screen
+--- wide, left out
+2-4 selector "::partnope)"
+--- narrow, dashboard
+mh-app::part(tile){color:red}
+--- narrow, rest screen
+--- narrow, left out
+2-4 selector "::partnope)"
+--- lines never: 2 3 4
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: important =====
+--- wide, dashboard
+mh-app::part(chip){color:red;font-weight:700}
+--- wide, rest screen
+--- wide, left out
+1 important "color"
+1 important "opacity"
+1 never "opacity"
+1 important "padding"
+1 value "padding"
+1 important "font-weight"
+--- narrow, dashboard
+mh-app::part(chip){color:red;font-weight:700}
+--- narrow, rest screen
+--- narrow, left out
+1 important "color"
+1 important "opacity"
+1 never "opacity"
+1 important "padding"
+1 value "padding"
+1 important "font-weight"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: letters of other languages =====
+--- wide, dashboard
+mh-app::part(chip){color:red}
+--- wide, rest screen
+--- wide, left out
+1 selector "::parttíle)"
+1 value "font-family"
+1 value "content"
+--- narrow, dashboard
+mh-app::part(chip){color:red}
+--- narrow, rest screen
+--- narrow, left out
+1 selector "::parttíle)"
+1 value "font-family"
+1 not-allowed "content"
+--- lines never: 1
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== broken: the same twice =====
+--- wide, dashboard
+mh-app::part(chip){color:red;color:blue}
+mh-app::part(chip){color:red}
+--- wide, rest screen
+--- wide, left out
+--- narrow, dashboard
+mh-app::part(chip){color:red;color:blue}
+mh-app::part(chip){color:red}
+--- narrow, rest screen
+--- narrow, left out
+--- lines never: -
+--- lines not yet: -
+--- a false alarm: by day no, by night no
+
+===== more than 400 rules =====
+--- wide, dashboard
+@media screen{mh-app::part(tile){color:red}mh-app::part(tile){color:red}mh-app::part(tile){color:red}}
+mh-app::part(chip){color:#400400}
+--- wide, rest screen
+--- wide, left out
+401 too-many "400"
+--- narrow, dashboard
+@media screen{mh-app::part(tile){color:red}mh-app::part(tile){color:red}mh-app::part(tile){color:red}}
+mh-app::part(chip){color:#400400}
+--- narrow, rest screen
+--- narrow, left out
+401 too-many "400"
+--- lines never: 401
+--- lines not yet: -
+--- a false alarm: by day no, by night no

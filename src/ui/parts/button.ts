@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { PHONE_MAX_PX } from '../breakpoints';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './loader';
 
 export type ButtonVariant = 'filled' | 'tonal' | 'text' | 'danger' | 'icon';
@@ -56,11 +56,11 @@ export class MhButton extends LitElement {
     button {
       all: unset; box-sizing: border-box; cursor: pointer; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8);
       min-height: var(--button-height); padding: 0 var(--space-24); border-radius: var(--button-radius);
-      font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); font-weight: var(--weight-strong); white-space: nowrap;
+      font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); font-weight: var(--weight-strong); white-space: nowrap; ${keptLetters}
       transition: border-radius var(--motion-spatial), transform var(--motion-spatial), background-color var(--motion-effects), opacity var(--motion-effects);
       --icon-size: var(--icon-m);
     }
-    button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+    button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); box-shadow: 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
     button:not(:disabled):active { border-radius: var(--button-radius-pressed); transform: scale(var(--press-scale)); }
     button:disabled { cursor: default; opacity: var(--state-disabled-content); }
     :host([busy]) button { cursor: progress; }

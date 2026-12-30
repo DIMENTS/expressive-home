@@ -3,13 +3,14 @@ import { carUnlocked, fridgeOpen, isBusy, isCharging } from '../../controls/doin
 import { isCar } from '../../controls/car';
 import { guardOf, guardState } from '../../controls/guard';
 import { mediaOf, mediaState } from '../../controls/media';
-import { isDeviceTile, SECTION_ORDER, type Section, type SectionKind, type SectionLayoutKind } from '../../dashboard/types';
+import { isDeviceTile, SECTION_ORDER, type DeviceTileSpec, type Section, type SectionKind, type SectionLayoutKind, type TileSpec } from '../../dashboard/types';
 import { roomTemperature } from '../../rooms/rooms';
 import type { Device } from '../../homey/types';
 import type { MessageKey, Translate } from '../../i18n/index';
+import type { SectionCounts } from '../../value-text/scope';
 import type { IconName } from '../icons/icons';
 import { isLibraryIcon } from '../icons/library';
-import { degrees, tileView } from './tile-view';
+import { degrees, tileView, type TileState } from './tile-view';
 
 const LEFT: readonly SectionLayoutKind[] = ['lights', 'switches'];
 /** A kind of section the app puts in the left column. */
@@ -61,8 +62,9 @@ export function splitColumns(sections: Section[], hasHero: boolean): { left: Sec
   return { left, right, single: false };
 }
 
+const isLampOrSwitch = (spec: TileSpec): spec is DeviceTileSpec => spec.kind === 'light' || spec.kind === 'switch';
 /** True for a section with a lamp or switch in it: it counts what is on. */
-export const countsOn = (section: Section): boolean => section.tiles.some((spec) => spec.kind === 'light' || spec.kind === 'switch');
+export const countsOn = (section: Section): boolean => section.tiles.some(isLampOrSwitch);
 
 /** "2 open · 1 speelt": what is open, plays or is unlocked; nothing when that is nothing. */
 export function houseCount(devices: readonly (Device | undefined)[], t: Translate): string {
@@ -90,6 +92,10 @@ export function houseCount(devices: readonly (Device | undefined)[], t: Translat
     .filter((text): text is string => typeof text === 'string').reduce((a, b) => (a === '' ? b : t('tile.join', { a, b })), '');
 }
 
+/** The tiles that are in this state now by what their device says. */
+const inState = (state: TileState, tiles: readonly DeviceTileSpec[], getDevice: (id: string) => Device | undefined, t: Translate): DeviceTileSpec[] =>
+  tiles.filter((spec) => tileView(spec, getDevice(spec.deviceId), t).state === state);
+
 const HOUSE: readonly string[] = ['cover', 'media', 'guard', 'vacuum', 'appliance', 'charger', 'car', 'mower', 'fridge', 'cooking'];
 
 /** Whether the head of a section says something that changes with its devices. */
@@ -103,8 +109,25 @@ export function sectionCount(section: Section, getDevice: (id: string) => Device
   const temperature = section.zone === undefined ? null : roomTemperature(inRoom);
   if (temperature) return degrees(temperature.value, t);
   if (!countsOn(section)) return houseCount(section.tiles.flatMap((spec) => (HOUSE.includes(spec.kind) && isDeviceTile(spec) ? [getDevice(spec.deviceId)] : [])), t);
-  const on = section.tiles.filter((spec) => (spec.kind === 'light' || spec.kind === 'switch') && isDeviceTile(spec) && tileView(spec, getDevice(spec.deviceId), t).state === 'on').length;
+  const on = inState('on', section.tiles.filter(isLampOrSwitch), getDevice, t).length;
   return on === 0 ? t('count.allOff') : t('count.on', { n: on });
+}
+
+/** The tiles of which the title of a section can say how many are on: its lamps and switches when it has those, as the count beside it does, otherwise every device. */
+export function countedTiles(section: Section): DeviceTileSpec[] {
+  const tiles = section.tiles.filter(isDeviceTile);
+  return countsOn(section) ? tiles.filter(isLampOrSwitch) : tiles;
+}
+
+/**
+ * What the title of a section can say of its tiles: how many are on and how many there are, of those that are counted; and
+ * how many have an alarm, of all of them. `alarmed` says which tiles are red for a limit of the owner.
+ */
+export function sectionCounts(section: Section, getDevice: (id: string) => Device | undefined, t: Translate, alarmed: (tileId: string) => boolean = () => false): SectionCounts {
+  const tiles = section.tiles.filter(isDeviceTile);
+  const counted = countedTiles(section);
+  const red = new Set([...inState('danger', tiles, getDevice, t), ...tiles.filter((spec) => alarmed(spec.id))]);
+  return { on: inState('on', counted, getDevice, t).length, count: counted.length, alarm: red.size };
 }
 
 const SECTION_ICONS: Record<SectionLayoutKind, IconName> = {

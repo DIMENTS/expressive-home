@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import '../../../src/ui/tiles/index';
 import '../../../src/ui/screens/section';
 import '../../../src/ui/screens/hero';
@@ -7,6 +7,7 @@ import '../../../src/ui/screens/dashboard-screen';
 import type { MhSection } from '../../../src/ui/screens/section';
 import type { MhHero } from '../../../src/ui/screens/hero';
 import type { MhDashboard } from '../../../src/ui/screens/dashboard-screen';
+import type { MhMenu } from '../../../src/ui/parts/menu';
 import type { Section, TileSpec, WidgetTileSpec } from '../../../src/dashboard/types';
 import type { HomeySnapshot } from '../../../src/homey/types';
 import { boardFromLayout, type BoardView } from '../../../src/layout/board';
@@ -15,11 +16,15 @@ import { OVERVIEW_ID, type DashboardLayout, type HubLayout } from '../../../src/
 import { createLayouts } from '../../../src/ui/app/layouts';
 import { createDefaultConfig } from '../../../src/storage/config';
 import { createTranslate } from '../../../src/i18n';
+import { parseWidgetFile, type WidgetFile } from '../../../src/widgets/widget-file';
+import { createSmartClock, HOLD_MS } from '../../../src/smart/clock';
+import type { ScreenKind } from '../../../src/smart/screens';
 import { camper } from '../../helpers/camper';
-import { cap, device } from '../../helpers/build';
+import { cap, device, snapshot as snapshotOf } from '../../helpers/build';
 import { board, flowTile, heroSection, ownSection, sensorTile, tileLayout } from '../../helpers/layout';
 import { deepText } from '../../helpers/deep';
 import { inside, mount, record, settle } from '../../helpers/mount';
+import { fakeContext } from '../../helpers/ui-context';
 
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -366,8 +371,11 @@ test('panel mode handles empty, missing and smart-hidden states, plus edit bar a
   el.ctx = {
     ...fake.ctx,
     smart: {
-      tile: (id: string) => (id === 't-1' ? { hidden: true, level: null, levels: {} } : undefined),
+      tile: (id: string) => (id === 't-1' ? { hidden: true, elsewhere: false, level: null, levels: {} } : undefined),
       sectionHidden: () => false,
+      sectionElsewhere: () => false,
+      sectionOnly: () => null,
+      refresh: () => {},
       pastLimits: () => [],
       subscribe: () => () => {},
       watch: () => {},
@@ -376,6 +384,70 @@ test('panel mode handles empty, missing and smart-hidden states, plus edit bar a
   };
   await settle(el);
   expect(deepText(el)).toContain('Nu verborgen door een voorwaarde');
+});
+
+test('a tile that fills a panel and does not belong on this screen says so, and is there while arranging and in alarm', async () => {
+  const fake = camper();
+  const layout: DashboardLayout = { ...board('d-p', [ownSection('own:panel:d-p', [sensorTile('t-1', 'device-13')])]), arrangement: { kind: 'panel' } };
+  const view = viewOf(layout, fake.snapshot);
+  let screen: ScreenKind = 'laptop';
+  const smart = createSmartClock({ store: fake.store, t: () => fake.ctx.t, screen: () => screen });
+  const spec = view.panel!.tile!;
+  const watch = (more: Partial<TileSpec>) => { smart.watch({ tiles: [{ spec: { ...spec, screens: ['phone'], ...more } as TileSpec, sectionId: 'own:panel:d-p' }], sections: [] }); };
+  watch({});
+  const el = await mount<MhDashboard>('mh-dashboard', { ctx: { ...fake.ctx, smart }, board: view, phase: 'ready', emptyReason: 'none', banner: 'none', density: 'comfortable' });
+  const tile = () => el.shadowRoot!.querySelector('.panel-stage [data-tile-id]');
+  const said = () => inside(el, '.panel-stage mh-empty-state');
+  expect([tile(), said().getAttribute('heading'), said().textContent]).toEqual([null, 'Niet op dit apparaat', 'Hier is nu niets te zien.']);
+  el.editing = true;
+  await settle(el);
+  expect(tile()).not.toBeNull();
+  el.editing = false;
+  screen = 'phone';
+  smart.refresh();
+  await settle(el);
+  expect(tile()).not.toBeNull();
+  // a limit that is an alarm is on every screen
+  screen = 'laptop';
+  watch({ limits: { measure_temperature: { alarm: { above: -100 } } } } as Partial<TileSpec>);
+  await settle(el);
+  expect(tile()).not.toBeNull();
+  smart.dispose();
+});
+
+test('a tile that fills a panel is there again when its condition holds again, with what its device says by then', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    const house = [
+      device({ id: 'air', name: 'Lucht', caps: [cap('measure_co2', { title: 'CO₂', units: 'ppm', value: 1200 })] }),
+      device({ id: 'temp', name: 'Buiten', caps: [cap('measure_temperature', { title: 'Temperatuur', units: '°C', value: 20 })] }),
+    ];
+    const fake = fakeContext(house);
+    const stored = sensorTile('t-1', 'temp');
+    stored.show = [{ value: { deviceId: 'air', capabilityId: 'measure_co2' }, above: 1000 }];
+    const view = viewOf({ ...board('d-p', [ownSection('own:panel:d-p', [stored])]), arrangement: { kind: 'panel' } }, snapshotOf(house));
+    fake.smart.watch({ tiles: [{ spec: view.panel!.tile!, sectionId: 'own:panel:d-p' }], sections: [] });
+    const el = await mount<MhDashboard>('mh-dashboard', { ctx: fake.ctx, board: view, phase: 'ready', emptyReason: 'none', banner: 'none', density: 'comfortable' });
+    const tile = () => el.shadowRoot!.querySelector<HTMLElement & { updateComplete: Promise<unknown> }>('.panel-stage [data-tile-id]');
+    const report = async (deviceId: string, capabilityId: string, value: number) => {
+      fake.store.apply({ type: 'capability', deviceId, capabilityId, value, at: null });
+      fake.flush();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      await settle(el);
+      await tile()?.updateComplete;
+    };
+    const seen = () => { const there = tile(); return there && !there.hidden ? there.shadowRoot!.querySelector('.value')!.textContent!.replace(/\s+/g, ' ').trim() : null; };
+    expect(seen()).toContain('20');
+    for (const outside of [25, 31]) {
+      await report('air', 'measure_co2', 900);
+      expect([tile(), inside(el, '.panel-stage mh-empty-state').getAttribute('heading')]).toEqual([null, 'Nu verborgen door een voorwaarde']);
+      await report('temp', 'measure_temperature', outside);
+      await report('air', 'measure_co2', 1200);
+      expect(seen()).toContain(String(outside));
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // ----- layouts.ts: resetOverview & placeNew -----
@@ -442,6 +514,30 @@ test('dashboard-screen tile menu emits cols:3, cols:4 and cols:auto patches', as
     { type: 'set-tile', dashboardId: 'd-1', tileId: 't-1', patch: { cols: 4 } },
     { type: 'set-tile', dashboardId: 'd-1', tileId: 't-2', patch: { cols: null } },
   ]);
+});
+
+test('the menu of a tile keeps to the sizes that the file of its own widget names; a file of version 1 names none', async () => {
+  const read = (raw: Record<string, unknown>): WidgetFile => {
+    const parsed = parseWidgetFile({ format: 'expressive-home-widget', name: 'Card', html: '', css: '', js: '', permissions: [], ...raw });
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return parsed.widget;
+  };
+  const files = [read({ version: 2, id: 'new', sizes: { cols: [2, 3] } }), read({ version: 1, id: 'old', sizes: ['single'] })];
+  const fake = camper();
+  fake.ctx.widgets = { boards: () => [], openBoard: () => {}, own: () => files };
+  const tile = (id: string, widget: string) => tileLayout({ kind: 'widget', id, size: 'wide', widget, settings: {} });
+  const layout = board('d-1', [ownSection('own:a', [tile('t-new', 'own:new'), tile('t-old', 'own:old'), tile('t-gone', 'own:gone'), tile('t-clock', 'clock')])]);
+  const el = await mount<MhDashboard>('mh-dashboard', {
+    ctx: fake.ctx, board: viewOf(layout, fake.snapshot), phase: 'ready', emptyReason: 'none', banner: 'none', density: 'comfortable', editing: true,
+  });
+  const off = async (tileId: string): Promise<string[]> => {
+    inside(el, '.cols').dispatchEvent(new CustomEvent('tile-menu', { detail: { tileId }, bubbles: true, composed: true }));
+    await settle(el);
+    const size = inside<MhMenu>(el, 'mh-menu.tile-menu').groups.find((group) => group.id === 'size');
+    return size?.kind === 'items' ? size.items.filter((item) => item.disabled).map((item) => item.id) : ['no sizes'];
+  };
+  expect(await off('t-new')).toEqual(['single', 'cols:4']);
+  expect([await off('t-old'), await off('t-gone'), await off('t-clock')]).toEqual([[], [], []]);
 });
 
 test('panel shows missing state when own widget or target board no longer exists', async () => {

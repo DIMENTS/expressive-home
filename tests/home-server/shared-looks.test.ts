@@ -2,6 +2,9 @@ import { expect, test } from 'vitest';
 import { createSharedLooks } from '../../src/home-server/shared-looks';
 import type { ThemeFile } from '../../src/theme/look';
 import { emptyLooksDoc, type LooksDoc } from '../../src/theme/looks-doc';
+import { LIVE_LIMITS } from '../../src/theme/live-file';
+import { liveBytes } from '../../src/theme/live-doc';
+import { BY_LAMP, BY_SKY, EVERYTHING_LIVE, PAGE_BY_SKY } from '../helpers/live-themes';
 
 const A = 't-aaaaaaaaaaaaaaaa';
 const theme = (id: string, name = id): ThemeFile => ({ format: 1, id, name, maker: '', base: 'glas', seed: null, userSeed: true, knobs: {}, app: '' });
@@ -60,4 +63,39 @@ test('the rescue puts the house and every dashboard in Rustig, keeps the themes,
   expect(looks.get().rescue).toBe(2);
   expect(bed(looks.get()).looks.get().rescue).toBe(2);
   expect(bed({ ...looks.get(), rescue: -1 }).looks.get().rescue).toBe(0);
+});
+
+test('what the house and a theme follow is a change like any other, and is there after a restart', () => {
+  const { looks, saved, heard } = bed();
+  looks.apply([{ save: theme(A) }, { liveTheme: { id: A, live: PAGE_BY_SKY } }, { house: { theme: A } }]);
+  looks.apply([{ liveTheme: { id: A, live: PAGE_BY_SKY } }]);
+  looks.apply([{ liveHouse: { seed: BY_LAMP } }]);
+  expect(heard).toEqual([[1, false], [2, false]]);
+  expect(saved.at(-1)!.live).toEqual({ house: { seed: BY_LAMP }, themes: { [A]: PAGE_BY_SKY } });
+  expect(bed(saved.at(-1)).looks.get()).toEqual(looks.get());
+});
+
+test('the rescue takes away what the house follows, and leaves what the themes do', () => {
+  const { looks } = bed();
+  looks.apply([{ save: theme(A) }, { liveTheme: { id: A, live: PAGE_BY_SKY } }, { liveHouse: { seed: BY_SKY } }]);
+  expect(looks.reset().live).toEqual({ themes: { [A]: PAGE_BY_SKY } });
+  looks.apply([{ liveTheme: { id: A, live: null } }, { liveHouse: { seed: BY_SKY } }]);
+  expect(looks.reset()).not.toHaveProperty('live');
+  // where on earth the house is has nothing to do with how it looks
+  looks.apply([{ liveHouse: { seed: BY_SKY, south: true } }]);
+  expect(looks.reset().live).toEqual({ house: { south: true } });
+});
+
+test('more than may follow something does not fit; what makes it smaller always does', () => {
+  const id = (i: number): string => `t-${String(i).padStart(16, '0')}`;
+  const { looks } = bed();
+  const more = (i: number) => [{ save: theme(id(i)) }, { liveTheme: { id: id(i), live: EVERYTHING_LIVE } }];
+  let count = 0;
+  while (count < 50 && looks.fits(more(count))) looks.apply(more(count++));
+  expect(count).toBeGreaterThan(5);
+  expect(count).toBeLessThan(50);
+  expect(liveBytes(looks.get().live)).toBeLessThanOrEqual(LIVE_LIMITS.docBytes);
+  expect(looks.fits([{ liveHouse: { seed: BY_SKY } }])).toBe(true);
+  expect(looks.fits([{ remove: id(0) }, ...more(count)])).toBe(true);
+  expect(looks.fits([{ liveTheme: { id: id(0), live: null } }])).toBe(true);
 });

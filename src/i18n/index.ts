@@ -1,4 +1,3 @@
-import { en } from './en';
 import { nl } from './nl';
 
 export type MessageKey = keyof typeof nl;
@@ -12,7 +11,29 @@ export interface Translate {
   readonly locale: string;
 }
 
-const DICTIONARIES: Record<Language, Record<MessageKey, string>> = { nl, en };
+type Messages = Record<MessageKey, string>;
+
+/**
+ * Dutch is always there; English is a file of its own, so that nobody opens the dashboard with texts they do not read.
+ * What needs it right away (the hub, a window that shows both) imports './english'; the app waits for `fetchLanguage`.
+ */
+const DICTIONARIES: { nl: Messages; en?: Messages } = { nl };
+
+/** For './english' alone. */
+export function addEnglish(messages: Messages): void {
+  DICTIONARIES.en = messages;
+}
+
+/** Whether the texts of a language are there now. */
+export const hasLanguage = (language: Language): boolean => DICTIONARIES[language] !== undefined;
+
+/** Fetches the texts of a language where they are not there yet; rejects when they cannot be had. */
+export async function fetchLanguage(language: Language): Promise<void> {
+  if (!hasLanguage(language)) addEnglish((await import('./en')).en);
+}
+
+/** The texts of a language; Dutch while they are not there, never a bare key. */
+const messagesOf = (language: Language): Messages => DICTIONARIES[language] ?? nl;
 const LOCALES: Record<Language, string> = { nl: 'nl-NL', en: 'en-GB' };
 
 /** A text with its placeholders filled; a placeholder without a value stays visible. */
@@ -24,14 +45,14 @@ function fill(messages: Record<MessageKey, string>, key: MessageKey, params?: Re
 
 /** A translate function for one language. */
 export function createTranslate(language: Language): Translate {
-  const translate = (key: MessageKey, params?: Record<string, string | number>) => fill(DICTIONARIES[language], key, params);
+  const translate = (key: MessageKey, params?: Record<string, string | number>) => fill(messagesOf(language), key, params);
   return Object.assign(translate, { language, locale: LOCALES[language] });
 }
 
 /** A translate function whose language can change; the app passes it everywhere and calls setLanguage. */
 export function createSwitchableTranslate(initial: Language): Translate & { setLanguage(language: Language): void } {
   let current = initial;
-  const translate = (key: MessageKey, params?: Record<string, string | number>) => fill(DICTIONARIES[current], key, params);
+  const translate = (key: MessageKey, params?: Record<string, string | number>) => fill(messagesOf(current), key, params);
   return Object.defineProperties(translate, {
     language: { get: () => current, enumerable: true },
     locale: { get: () => LOCALES[current], enumerable: true },

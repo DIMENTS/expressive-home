@@ -142,6 +142,18 @@ test('a flow shows the doorbell on a wall tablet, over the dashboard and on the 
   await card.getByRole('button', { name: 'Sluiten' }).click();
   await expect(card).toBeHidden();
 
+  // one on the mains is live: a fresh picture time and again, apart from those of the tiles, and closed none any more
+  const live: string[] = [];
+  page.on('request', (request) => { if (/fresh=1&priority=high/.test(request.url())) live.push(request.url()); });
+  expect(await control('/wall', { name: 'Keukentablet', action: { ...door, deviceId: 'cam-driveway' } })).toEqual({ ok: true });
+  await expect(card.locator('.name')).toHaveText('Oprit');
+  await expect.poll(() => live.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  await card.getByRole('button', { name: 'Sluiten' }).click();
+  await expect(card).toBeHidden();
+  live.length = 0;
+  await page.waitForTimeout(5000);
+  expect(live).toEqual([]);
+
   // on the rest screen it stands in it, and a touch on it is its own
   await page.evaluate(() => (document.querySelector('mh-app') as unknown as { wall: { restNow(): void } }).wall.restNow());
   const rest = page.locator('mh-rest-screen');
@@ -161,6 +173,68 @@ test('a flow shows the doorbell on a wall tablet, over the dashboard and on the 
   expect(await control('/wall', { name: 'Keukentablet', action: door })).toEqual({ ok: false, why: 'no-camera-access' });
   await control('/cameras', { name: 'Keukentablet', cameras: true });
   expect(await control('/wall', { name: 'Keukentablet', action: { ...door, deviceId: 'lock-front' } })).toEqual({ ok: false, why: 'unknown-camera' });
+  expect(await page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a camera in a pop-up opens its window over it, and its picture fills the whole screen, also where the browser has no full screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const errors = await watchCsp(page);
+  await pair(page, 'Woonkamer');
+  // the doorbell in a collapsed section, which opens over the page
+  await page.evaluate(() => {
+    const { controller } = document.querySelector('mh-app') as unknown as { controller: { edit(change: unknown): void } };
+    const tile = { id: 'c-door', spec: { kind: 'camera', id: 'c-door', size: 'wide', deviceId: 'doorbell-front', imageId: 'img-package' }, size: 'wide', label: null, icon: null, source: 'device' };
+    controller.edit({ type: 'add-section', dashboardId: 'overview', index: 0, section: { id: 'own:doors', kind: 'own', column: 'left', name: 'Aan de deur', icon: null, tiles: [tile], hero: null, folded: true } });
+  });
+  await page.locator('mh-dashboard mh-section[data-section-id="own:doors"] button.row').click();
+  const popup = page.locator('mh-popup[open]');
+  await expect(popup.locator('h2').first()).toHaveText('Aan de deur');
+  const picture = popup.locator('mh-camera-tile img.shown');
+  await expect(picture).toHaveAttribute('src', /^api\/camera\/doorbell-front\/img-package/);
+  await popup.locator('mh-camera-tile .face').click();
+  const view = page.locator('mh-device-panel mh-camera-view');
+  await expect(view.locator('img.shown')).toHaveAttribute('src', /img-package/);
+
+  // what covers the screen, whether nothing lies over its corners, and whether the picture is on the screen whole
+  const onScreen = () => view.evaluate((host) => {
+    const stage = host.shadowRoot!.querySelector('.stage')!;
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    const covers = (document.fullscreenElement ? stage : host).getBoundingClientRect();
+    const picture = stage.getBoundingClientRect();
+    const corners = [[3, 3], [w - 3, 3], [3, h - 3], [w - 3, h - 3], [w / 2, h / 2]].map(([x, y]) => {
+      let element = document.elementFromPoint(x!, y!);
+      while (element && element !== host && element.shadowRoot) {
+        const next: Element | null = element.shadowRoot.elementFromPoint(x!, y!);
+        if (!next || next === element) break;
+        element = next;
+      }
+      return element === host || element?.getRootNode() === host.shadowRoot;
+    });
+    return {
+      covers: [covers.left, covers.top, covers.right - w, covers.bottom - h].every((edge) => Math.abs(edge) < 1),
+      corners,
+      whole: picture.width > w / 2 && picture.left > -1 && picture.top > -1 && picture.right < w + 1 && picture.bottom < h + 1,
+    };
+  });
+  for (const native of [true, false]) {
+    if (!native) await page.evaluate(() => { (Element.prototype as { requestFullscreen?: unknown }).requestFullscreen = undefined; });
+    await view.getByRole('button', { name: 'Schermvullend' }).click();
+    await expect(view).toHaveAttribute('fullscreen', '');
+    expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(native);
+    await expect.poll(onScreen).toEqual({ covers: true, corners: [true, true, true, true, true], whole: true });
+    if (SHOT_DIR) await page.screenshot({ path: `${SHOT_DIR}/gebouwd-pop-up-camera-${native ? 'scherm' : 'zonder'}.png` });
+    await page.keyboard.press('Escape');
+    await expect(view).not.toHaveAttribute('fullscreen', '');
+    await expect(view).toBeVisible();
+  }
+
+  // going back: the window, and then the pop-up
+  await page.goBack();
+  await expect(page.locator('mh-device-panel mh-sheet[open]')).toHaveCount(0);
+  await expect(popup).toHaveCount(1);
+  await page.goBack();
+  await expect(popup).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations)).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -1,0 +1,73 @@
+{
+  "format": "expressive-home-widget",
+  "version": 2,
+  "id": "one-device",
+  "name": {
+    "en": "One device",
+    "nl": "Eén apparaat"
+  },
+  "description": {
+    "en": "How a device is, with a button to switch it on and off",
+    "nl": "Hoe het met een apparaat staat, met een knop om het aan en uit te zetten"
+  },
+  "icon": "lightbulb",
+  "widgetVersion": "1.0.0",
+  "permissions": [
+    "devices",
+    "control"
+  ],
+  "sizes": {
+    "cols": [
+      1,
+      2
+    ],
+    "rows": [
+      1,
+      2
+    ],
+    "panel": false,
+    "full": false
+  },
+  "settings": [
+    {
+      "id": "device",
+      "type": "device",
+      "title": {
+        "en": "Device",
+        "nl": "Apparaat"
+      }
+    },
+    {
+      "id": "value",
+      "type": "capability",
+      "title": {
+        "en": "What it shows",
+        "nl": "Wat hij toont"
+      },
+      "device": "device"
+    }
+  ],
+  "html": "<article class=\"device\">\n  <div class=\"words\">\n    <h1 class=\"name\"></h1>\n    <p class=\"said\" role=\"status\"></p>\n    <p class=\"state\"></p>\n  </div>\n  <button type=\"button\" hidden><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v9M7 6.4a8 8 0 1 0 10 0\"/></svg></button>\n</article>",
+  "css": "body { margin: 0; }\nh1, p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n[hidden] { display: none !important; }\n.device { box-sizing: border-box; height: 100vh; padding: 0 var(--tile-pad, 14px); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-content: center; align-items: center;\n  overflow: hidden; color: var(--tile-fg); font-family: var(--font-family); }\n.words { min-width: 0; }\n.name { font-size: var(--type-label-l-size, 15px); line-height: var(--type-label-l-line, 20px); font-weight: var(--weight-strong, 600); }\n.state, .said { font-size: var(--type-body-s-size, 13px); line-height: var(--type-body-s-line, 16px); color: var(--tile-state-fg); }\n/* what went wrong stands in the place of how the device is */\n.said:not(:empty) + .state { display: none; }\nbutton { all: unset; box-sizing: border-box; min-width: 48px; min-height: 48px; border-radius: 24px; cursor: pointer; display: grid; place-items: center;\n  background: var(--tile-icon-bg); color: var(--tile-icon-fg); transition: background-color .15s; }\nbutton[aria-pressed=\"true\"] { background: var(--tile-icon-on-bg); color: var(--tile-icon-on-fg); }\nbutton:focus-visible { outline: var(--focus-width, 3px) solid var(--focus-color, currentColor); outline-offset: -5px; }\nsvg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; }\n/* one place wide, with room for it: the button on top */\n@media (max-width: 239px) and (min-height: 100px) {\n  .device { grid-template-columns: minmax(0, 1fr); }\n  button { order: -1; justify-self: start; }\n}\n@media (prefers-reduced-motion: reduce) { button { transition: none; } }",
+  "js": "// One device: how it is, and a button for one that can be switched on and off.\nfunction onHomeyReady(Homey) {\n  const settings = Homey.getSettings();\n  const find = (selector) => document.querySelector(selector);\n  const button = find('button');\n\n  // the device that was chosen in the settings; null when there is none, or when it is gone\n  const chosen = () => Homey.devices.get(Homey.getDeviceIds('device')[0]);\n\n  // a number as this language writes it, with what it is measured in\n  function amount({ value, units, max }) {\n    // a part of a whole can also run from 0 to 1\n    const number = units === '%' && max === 1 ? value * 100 : value;\n    const text = number.toLocaleString(Homey.language(), { maximumFractionDigits: 1 });\n    return units ? text + ' ' + units : text;\n  }\n\n  // the value that was chosen; without one, whether the device is on\n  function stateOf({ available, capabilities }) {\n    if (!available) return Homey.__('away');\n    const cap = capabilities[settings.value] || capabilities.onoff;\n    if (!cap || cap.value === null) return '';\n    if (typeof cap.value === 'number') return amount(cap);\n    if (typeof cap.value === 'string') return cap.value;\n    return cap.id === 'onoff' ? Homey.__(cap.value ? 'on' : 'off') : cap.title + ': ' + Homey.__(cap.value ? 'yes' : 'no');\n  }\n\n  function show() {\n    const device = chosen();\n    const onoff = device && device.available ? device.capabilities.onoff : undefined;\n    find('.name').textContent = device ? device.name : Homey.__('choose');\n    find('.state').textContent = device ? stateOf(device) : '';\n    find('.said').textContent = '';\n    button.hidden = !onoff || !onoff.setable;\n    button.setAttribute('aria-label', device ? device.name : '');\n    button.setAttribute('aria-pressed', String(onoff !== undefined && onoff.value === true));\n  }\n\n  button.addEventListener('click', async () => {\n    const { id, capabilities } = chosen();\n    // the answer is one word; how the device is by then comes by itself, as news of the device\n    const answer = await Homey.devices.setCapabilityValue(id, 'onoff', capabilities.onoff.value !== true);\n    if (answer === 'refused') find('.said').textContent = Homey.__('refused');\n  });\n\n  Homey.on('device', show);\n  Homey.on('devices', show);\n  show();\n  Homey.ready();\n}",
+  "texts": {
+    "en": {
+      "choose": "Choose a device",
+      "on": "On",
+      "off": "Off",
+      "yes": "yes",
+      "no": "no",
+      "away": "Not reachable",
+      "refused": "That did not work"
+    },
+    "nl": {
+      "choose": "Kies een apparaat",
+      "on": "Aan",
+      "off": "Uit",
+      "yes": "ja",
+      "no": "nee",
+      "away": "Niet bereikbaar",
+      "refused": "Dat lukte niet"
+    }
+  }
+}

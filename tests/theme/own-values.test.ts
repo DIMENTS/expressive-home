@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { BUILT_IN, type ThemeFile, type ThemeValues } from '../../src/theme/look';
 import { ownLayers } from '../../src/theme/own-values';
+import { rustigExpressive } from '../../src/theme/rustig-expressive';
 import { computeLook, dangerRoles, sectionLook, styleOf } from '../../src/theme/styles';
 import type { ShownDensity, ShownSettings } from '../../src/theme/types';
 
@@ -69,4 +70,20 @@ test('a section with a colour of its own keeps the own values of the parts', () 
   const section = sectionLook(styleOf(file), '#a6422a', 'light');
   expect(section['--tile-on-bg']).toBe('var(--c-tertiary)');
   expect(section['--c-surface']).not.toBe('#fafafa');
+});
+
+test('a curve of points of its own counts where the browser knows those; elsewhere the theme moves as it does without it', () => {
+  const file = theme({ both: { 'motion-spatial': '300ms linear(0,1.2 40%,1)', 'easing-spatial': 'linear(0,1.2 40%,1)', 'motion-effects': '100ms linear' } });
+  const moving = () => {
+    const tokens = computeLook(styleOf(file), { seed: '#3b6939', mode: 'light', density: 'comfortable' }, false);
+    return ['--motion-spatial', '--easing-spatial', '--motion-effects'].map((name) => tokens[name]);
+  };
+  try {
+    vi.stubGlobal('CSS', { supports: () => true });
+    expect(moving()).toEqual(['300ms linear(0,1.2 40%,1)', 'linear(0,1.2 40%,1)', '100ms linear']);
+    vi.stubGlobal('CSS', { supports: () => false });
+    expect(moving()).toEqual([rustigExpressive.system['motion-spatial'], rustigExpressive.system['easing-spatial'], '100ms linear']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

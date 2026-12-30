@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"><animate attributeName="fill" values="red;white" dur="0.1s" repeatCount="indefinite"/><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="1s"/><animateMotion dur="1s"><mpath href="#a"/></animateMotion></path></svg>

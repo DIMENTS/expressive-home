@@ -14,7 +14,7 @@ const again: DeviceTileSpec = { ...sensor, id: 's-2', label: 'Diepvries', limits
 const multi: DeviceTileSpec = { kind: 'multi', id: 'm-1', deviceId: 'air', size: 'wide', capabilityIds: ['measure_co2', 'measure_humidity'], limits: { measure_co2: { warn: { above: 1000 } } } };
 const tank: DeviceTileSpec = { kind: 'tank', id: 'k-1', deviceId: 'w', size: 'single', levelCapabilityId: 'tank_level', volumeCapabilityId: null, capacityCapabilityId: null, limits: { level: { warn: { below: 30 } } } };
 
-const smart = (levels: Record<string, 'warn' | 'alarm' | null>): TileSmart => ({ hidden: false, level: null, levels });
+const smart = (levels: Record<string, 'warn' | 'alarm' | null>): TileSmart => ({ hidden: false, elsewhere: false, level: null, levels });
 
 test('the values past a limit now, of every tile that is watched, as the clock coloured them', () => {
   const watch: Watch = { tiles: [{ spec: sensor, sectionId: 'a' }, { spec: multi, sectionId: 'a' }, { spec: tank, sectionId: 'b' }], sections: [] };

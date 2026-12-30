@@ -93,7 +93,7 @@ test('adjusting changes the page at once; a saved theme can be shared and taken 
   await page.getByRole('button', { name: 'Bewaren als mijn thema' }).click();
   await expect(page.getByRole('radio', { name: /^Zee,/ })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: /^Zee/ }).click();
-  const code = (await page.locator('mh-theme-panel').evaluate((panel) => panel.shadowRoot!.querySelector('.code')!.textContent))!;
+  const code = (await page.locator('mh-share-panel .code').textContent())!;
   expect(code).toMatch(/^EH1\./);
   await clean();
 
@@ -129,7 +129,7 @@ test('all values: a colour typed in changes the page at once, the panel keeps to
   await page.getByRole('button', { name: 'Bewaren als mijn thema' }).click();
   await expect(page.getByRole('radio', { name: /^Strak,/ })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: /^Strak/ }).click();
-  const code = (await page.locator('mh-theme-panel').evaluate((panel) => panel.shadowRoot!.querySelector('.code')!.textContent))!;
+  const code = (await page.locator('mh-share-panel .code').textContent())!;
   expect(code).toMatch(/^EH2\./);
   await clean();
 

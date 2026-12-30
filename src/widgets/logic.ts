@@ -1,6 +1,7 @@
 // The variables of Logic on a hub: yes/no, a number or text.
 
 import type { WidgetSettingValue } from '../dashboard/types';
+import { atMost } from '../i18n/format';
 import type { Translate } from '../i18n/index';
 import { cleanName } from '../layout/refs';
 import { groupIds } from './more';
@@ -72,7 +73,7 @@ export function variableText(variable: Variable, t: Translate): string {
   const { value } = variable;
   if (value === null) return '–';
   if (typeof value === 'boolean') return t(value ? 'logicWidget.yes' : 'logicWidget.no');
-  if (typeof value === 'number') return new Intl.NumberFormat(t.locale, { maximumFractionDigits: 2 }).format(value);
+  if (typeof value === 'number') return atMost(value, 2, t);
   return value;
 }
 

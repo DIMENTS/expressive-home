@@ -5,6 +5,7 @@ import { createTile } from '../../../src/ui/tiles/registry';
 import type { TileElement } from '../../../src/ui/tiles/tile-base';
 import type { TileSpec } from '../../../src/dashboard/types';
 import type { HistorySeries, HistorySource } from '../../../src/homey/client';
+import { HISTORY_FRESH_MS } from '../../../src/ui/app/history';
 import type { ShownDensity } from '../../../src/theme/types';
 import { cap, device } from '../../helpers/build';
 import { inside } from '../../helpers/mount';
@@ -97,5 +98,34 @@ test('a narrow tile and a tile on a phone can have the area too', async () => {
     await vi.waitFor(() => expect(history.series).toHaveBeenCalled());
     await vi.waitFor(() => expect(tile.shadowRoot!.querySelector('mh-chart')).not.toBeNull());
     tile.remove();
+  }
+});
+
+test('put somewhere else on the page, or back on it, it is watched again and goes on reading', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const watched = new Set<unknown>();
+    vi.stubGlobal('IntersectionObserver', class extends InView { override observe(): void { watched.add(this); super.observe(); } override disconnect(): void { watched.delete(this); } });
+    const fake = fakeContext([climate]);
+    const history = { sources: vi.fn(async () => [source]), series: vi.fn(async () => series), switches: vi.fn(async () => null) };
+    fake.ctx.history = history;
+    const tile = createTile(spec({ trend: true }), fake.ctx, 'comfortable') as TileElement;
+    document.body.append(tile);
+    await vi.waitFor(() => expect(history.series).toHaveBeenCalledTimes(1));
+    let reads = 1;
+    for (const move of [() => { document.body.appendChild(document.createElement('div')).append(tile); }, () => { tile.remove(); document.body.append(tile); }]) {
+      move();
+      await tile.updateComplete;
+      expect(watched.size).toBe(1);
+      reads += 1;
+      await vi.waitFor(() => expect(history.series).toHaveBeenCalledTimes(reads));
+    }
+    vi.advanceTimersByTime(HISTORY_FRESH_MS);
+    await vi.waitFor(() => expect(history.series).toHaveBeenCalledTimes(reads + 1));
+    tile.remove();
+    await tile.updateComplete;
+    expect(watched.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
   }
 });

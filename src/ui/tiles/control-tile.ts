@@ -35,7 +35,7 @@ export abstract class ControlTileElement<S extends DeviceTileSpec = DeviceTileSp
   }
 
   protected renderSlider(slider: TileSlider): TemplateResult {
-    return html`<mh-slider exportparts=${SLIDER_PARTS} .fraction=${live(slider.fraction)} ?dimmed=${slider.dimmed ?? false} label=${slider.label} valueText=${slider.valueText}
+    return html`<mh-slider exportparts=${this.handed(SLIDER_PARTS)} .fraction=${live(slider.fraction)} ?dimmed=${slider.dimmed ?? false} label=${slider.label} valueText=${slider.valueText}
       @slide=${(e: CustomEvent<{ fraction: number }>) => this.onSlide(slider, e, false)}
       @commit=${(e: CustomEvent<{ fraction: number }>) => this.onSlide(slider, e, true)}></mh-slider>`;
   }

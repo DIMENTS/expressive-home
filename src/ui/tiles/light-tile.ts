@@ -88,22 +88,32 @@ export class MhLightTile extends DeviceTileElement<LightSpec> {
     if (!swiped && lifted) this.openDevice();
   }
 
+  /** Whether holding it dims it: without its slider, and as long as nothing else was chosen for holding it. */
+  private get dimsHeld(): boolean {
+    return !this.wide && this.gestures.hold.do === 'default';
+  }
+
+  /** How it is watched now: to be dimmed, or as any tile. */
+  private watched: boolean | null = null;
+
   protected override watchHold(box: HTMLElement): () => void {
-    if (this.wide) return super.watchHold(box);
+    this.watched = this.dimsHeld;
+    if (!this.watched) return super.watchHold(box);
     return observeHoldDim(box, {
       enabled: () => !this.editing,
       canDim: () => {
         const status = this.ctx.status();
         return this.view.state !== 'unavailable' && status.route !== null && status.canControl && this.range !== null;
       },
-      start: (y) => this.startDim(y), move: (y) => this.moveDim(y), end: (swiped, lifted) => this.endDim(swiped, lifted), open: () => this.openDevice(),
+      start: (y) => { this.forgetTap(); this.startDim(y); }, move: (y) => this.moveDim(y), end: (swiped, lifted) => this.endDim(swiped, lifted),
+      open: () => { this.forgetTap(); this.openDevice(); },
     });
   }
 
   protected override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    // with or without the slider it is held in another way
-    if (changed.has('wide') && changed.get('wide') !== undefined) this.hold();
+    // with or without the slider, and with another choice, it is held in another way
+    if (this.watched !== null && this.watched !== this.dimsHeld) this.hold();
   }
 
   private onSlide(event: CustomEvent<{ fraction: number }>, final: boolean): void {
@@ -118,7 +128,7 @@ export class MhLightTile extends DeviceTileElement<LightSpec> {
   protected override renderExtra() {
     if (this.view.state === 'unavailable' || !this.wide) return nothing;
     const dim = this.ctx.store.getDevice(this.spec.deviceId)?.capabilities[this.spec.dimCapabilityId];
-    return html`<mh-slider exportparts=${SLIDER_PARTS} .fraction=${live((this.view.level ?? 0) / 100)} ?dimmed=${this.view.state !== 'on'} ?inert=${this.editing}
+    return html`<mh-slider exportparts=${this.handed(SLIDER_PARTS)} .fraction=${live((this.view.level ?? 0) / 100)} ?dimmed=${this.view.state !== 'on'} ?inert=${this.editing}
       label=${this.ctx.t('tile.brightness', { name: this.view.name })} valueText=${joinValue(formatValue(dim, 'tile', this.ctx.t))}
       @slide=${(e: CustomEvent<{ fraction: number }>) => this.onSlide(e, false)}
       @commit=${(e: CustomEvent<{ fraction: number }>) => this.onSlide(e, true)}></mh-slider>`;

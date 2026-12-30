@@ -5,6 +5,8 @@ export interface Capability {
   id: string; baseId: string; title: string; type: CapabilityType;
   getable: boolean; setable: boolean;
   units: string | null; min: number | null; max: number | null; step: number | null; decimals: number | null;
+  /** How many decimals somebody chose for it in the dashboard, 0 to 4; absent, the dashboard decides. The hub never gives it. */
+  places?: number | undefined;
   options: { id: string; title: string }[];
   /** The texts the hub gives for the two states of a yes/no capability, when it gives them. */
   titleTrue: string | null; titleFalse: string | null;

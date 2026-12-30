@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" onclick="alert(1)" onmouseover="alert(1)" onbegin="alert(1)" onfocusin="alert(1)" on="alert(1)"/></svg>

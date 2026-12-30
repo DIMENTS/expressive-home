@@ -126,3 +126,21 @@ test('the icon of a capability is that of its sensor tile', () => {
   expect(iconForCapability(cap('viewers'), device({ deviceClass: 'socket' }))).toBe('power');
   expect(iconForCapability(cap('viewers'), undefined)).toBe('category');
 });
+
+test('a photo in the place of the icon goes along with the tile, as long as it is drawn as one that can have it', () => {
+  const lamp = tileLayout(first(dimLamp), { id: 't-l', icon: 'park', photo: 'asset:hanglamp' });
+  expect(currentSpec(lamp, dimLamp)).toMatchObject({ kind: 'light', icon: 'park', photo: 'asset:hanglamp' });
+  expect(currentSpec(lamp, without(dimLamp, 'dim'))).toMatchObject({ kind: 'switch', photo: 'asset:hanglamp' });
+  // what turned out to be a tank shows its water
+  const level = tileLayout({ kind: 'climate', id: 't-w', deviceId: tank.id, size: 'single' }, { photo: 'asset:hanglamp' });
+  expect(currentSpec(level, tank)).toMatchObject({ kind: 'tank' });
+  expect(currentSpec(level, tank)).not.toHaveProperty('photo');
+  expect(currentSpec(tileLayout(first(dimLamp)), dimLamp)).not.toHaveProperty('photo');
+});
+
+test('a template goes along with the tile, as long as it is drawn as one that can have it', () => {
+  const lamp = tileLayout(first(dimLamp), { id: 't-l', template: { use: 'tpl-0000000000000042' } });
+  expect(currentSpec(lamp, dimLamp)).toMatchObject({ kind: 'light', template: { use: 'tpl-0000000000000042' } });
+  expect(currentSpec(lamp, without(dimLamp, 'dim'))).toMatchObject({ kind: 'switch', template: { use: 'tpl-0000000000000042' } });
+  expect(currentSpec(tileLayout(first(dimLamp)), dimLamp)).not.toHaveProperty('template');
+});

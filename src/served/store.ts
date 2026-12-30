@@ -1,7 +1,9 @@
-import { KNOWN_KINDS } from '../layout/keep-widgets';
+import { fromHub, KNOWN_KINDS } from '../layout/keep-widgets';
+import type { HubLayout } from '../layout/types';
 import { createDefaultConfig, type AppConfig, type ConfigStore, type OwnConfig as Own } from '../storage/config';
-import { hubChoices } from '../storage/layout-normalize';
+import { dashboardsText, mergeChoices, sameChoices, withHubChoices } from '../storage/layout-normalize';
 import { createLocalConfigStore } from '../storage/local-store';
+import { HOME_CAN, type HomeCan } from '../sync/protocol';
 import { RequestError, type Link, type Role } from './link';
 
 export type { Role };
@@ -27,7 +29,7 @@ export const AWAY_STATE_KEY = 'dashboard.away.state';
 /** Why the hub will never take a change as it is: too big to keep, another shape of the documents, or not a change it can read. */
 /** Why the hub will not take a change: too big, of another shape, not readable, or something only placed at home. */
 export type Refusal = 'too-big' | 'format' | 'bad' | 'at-home';
-/** Who ended the pairing of a page with a key: the owner on the hub, or this page itself. */
+/** Who ended the pairing: the owner on the hub, or this page itself. */
 export type Unpaired = 'hub' | 'here';
 /** Saving or reading did not work: how long until it is tried again, when the live stream does not come back earlier. */
 export const SAVE_RETRY_MS = 5000;
@@ -36,22 +38,30 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const nothing = (): Shared => ({ revision: -1, layouts: {}, sectionSeeds: {} });
 const contentOf = ({ layouts, sectionSeeds }: Content): Content => structuredClone({ layouts, sectionSeeds });
 const same = (a: Content, b: Content): boolean => JSON.stringify([a.layouts, a.sectionSeeds]) === JSON.stringify([b.layouts, b.sectionSeeds]);
-/** What the owner arranged, without the names and devices that the app keeps of the hub. */
+/** What the owner arranged, without the names and devices that the app keeps of the hub; the same here and as the hub gives it back. */
 const arranged = ({ layouts, sectionSeeds }: Content): string =>
-  JSON.stringify([Object.entries(layouts).map(([id, layout]) => [id, layout.dashboards]).sort(), Object.entries(sectionSeeds).sort()]);
+  JSON.stringify([Object.entries(layouts).map(([id, layout]) => [id, dashboardsText(layout.dashboards)]).sort(), Object.entries(sectionSeeds).sort()]);
 
-/** What is chosen for the whole hub goes together with what others arrange: what was chosen here goes on top of theirs. */
-function withChoices(theirs: Content, mine: Content, before: Content): Content {
-  const layouts = Object.fromEntries(Object.entries(theirs.layouts).map(([id, layout]) => {
-    const here = mine.layouts[id];
-    if (!here) return [id, layout];
-    const was = before.layouts[id];
-    const { grouping, rooms, ...rest } = layout;
-    const next = { ...rest, ...hubChoices({ grouping: here.grouping === was?.grouping ? grouping : here.grouping, rooms: here.rooms === was?.rooms ? rooms : here.rooms }) };
-    return [id, next.grouping === grouping && next.rooms === rooms ? layout : next];
+/**
+ * What is chosen for the whole hub goes together with what others arrange: `content` with the choices of the hub and what
+ * was chosen here since `before`. Of what was chosen on both sides the one that `wins` counts; what this device `sent`
+ * itself was not chosen there.
+ */
+function withChoices(content: Content, theirs: Content, mine: Content, before: Content, wins: 'here' | 'there', sent: readonly Content[]): Content {
+  const layouts = Object.fromEntries(Object.entries(content.layouts).map(([id, layout]) => {
+    const [there, here] = [theirs.layouts[id], mine.layouts[id]];
+    if (!there || !here) return [id, layout];
+    const next = withHubChoices(layout, mergeChoices(there, before.layouts[id] ?? {}, here, wins, sent.map((one) => one.layouts[id] ?? {})));
+    return [id, sameChoices(next, layout) ? layout : next];
   }));
-  return { layouts, sectionSeeds: theirs.sectionSeeds };
+  return { layouts, sectionSeeds: content.sectionSeeds };
 }
+
+/** Whether an album that was made here is not in `merged`: others made theirs first, and there was no room left. */
+const leftOut = (merged: Content, mine: Content, before: Content): boolean => Object.entries(mine.layouts).some(([id, { albums = [] }]) => {
+  const found = new Set([merged, before].flatMap(({ layouts }) => layouts[id]?.albums ?? []).map((album) => album.id));
+  return albums.some((album) => !found.has(album.id));
+});
 
 /**
  * The hub's layouts with the devices that were skipped or placed here put to what is known there, and what is not
@@ -93,6 +103,12 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
   const saveEvery = keyed ? KEY_SAVE_EVERY_MS : SAVE_EVERY_MS;
   /** A page with a key: the app on the hub knows this device. */
   let linked = false;
+  /** What the app on the hub said it can do for a page at home; null until it said who this device is. */
+  let can: readonly HomeCan[] | null = null;
+  const canListeners = new Set<() => void>();
+  /** The version of the dashboard on the hub, and whether it became another one since the app there said what it can do. */
+  let build: string | null = null;
+  let otherBuild = false;
   /** Camera access starts fail-closed until the hub confirms it in session, hello or access. */
   let cameras = false;
   const cameraListeners = new Set<(allowed: boolean) => void>();
@@ -113,7 +129,7 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
   let news = -1;
   let anew = false;
   /** What was sent without an answer: the hub can have it. */
-  let unsure: string[] = [];
+  let unsure: Content[] = [];
   /** The one that is sending and reading now. */
   let worker: object | null = null;
   let sentAt = Number.NEGATIVE_INFINITY;
@@ -134,6 +150,10 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
   let fresh = false;
   /** The epoch of the settings that the app was given last: only what was made from those says something about the hub. */
   let given = -1;
+  /** Whether the dashboards in those were the ones that the hub has. */
+  let givenByHub = false;
+  /** The hub this device is paired with, as the hub itself said; null: with none, undefined: it did not say. */
+  let pairedWith: string | null | undefined;
   let loading: Promise<void> | null = null;
   let changed: () => void = () => {};
   let conflict: () => void = () => {};
@@ -149,7 +169,8 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
   let refusedWhy: (why: Refusal) => void = () => {};
 
   const paired = (): boolean => (keyed ? linked : connection !== null && connection.apiKey !== null);
-  const read = (raw: unknown): Shared | null => (isRecord(raw) && typeof raw['revision'] === 'number' && isRecord(raw['layouts']) && isRecord(raw['sectionSeeds']) ? raw as unknown as Shared : null);
+  const read = (raw: unknown): Shared | null => (isRecord(raw) && typeof raw['revision'] === 'number' && isRecord(raw['layouts']) && isRecord(raw['sectionSeeds'])
+    ? { ...raw as unknown as Shared, layouts: fromHub(raw['layouts'] as Record<string, HubLayout>) } : null);
 
   const remembered = (): string | null => {
     try { return storage.getItem(PAIRED_KEY); } catch { return null; }
@@ -232,14 +253,33 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     if (session['paired'] !== true || !device) {
       setCameras(false);
       remember(null);
+      can = null;
+      pairedWith = null;
       return none;
     }
+    can = canOf(session['can']);
     role = device['role'] === 'edit' ? 'edit' : 'use';
     roleKnown = true;
     setCameras(device['cameras'] === true);
     const homeyId = typeof session['homeyId'] === 'string' ? session['homeyId'] : null;
     remember(homeyId ?? '');
+    pairedWith = homeyId ?? undefined;
     return { homeyId, localAddress: null, apiKey: PAIRED };
+  }
+
+  const canOf = (said: unknown): readonly HomeCan[] => HOME_CAN.filter((one) => Array.isArray(said) && said.includes(one));
+  /**
+   * What the app on the hub can do was never said, as it did not answer when the page opened and is there now; or it is
+   * another version by now, newer or of before. Without an answer it is asked again at the next greeting.
+   */
+  async function askCan(): Promise<void> {
+    const session = await link.request('GET', 'api/session').catch(() => null);
+    if ((can !== null && !otherBuild) || !paired() || !isRecord(session) || session['paired'] !== true) return;
+    const before = can;
+    can = canOf(session['can']);
+    otherBuild = false;
+    if (typeof session['homeyId'] === 'string') pairedWith = session['homeyId'];
+    if (JSON.stringify(can) !== JSON.stringify(before)) for (const listener of [...canListeners]) listener();
   }
 
   /** The hub's version replaces what is shown here. */
@@ -355,7 +395,7 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
       }
       // a refusal will be one again; anything else is an app or a network that is away
       if (status === null || status >= 500) {
-        unsure = [...new Set([...unsure, arranged(sent)])];
+        if (!unsure.some((one) => same(one, sent))) unsure.push(sent);
         wait(SAVE_RETRY_MS);
       }
       return false;
@@ -384,9 +424,10 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
   /** Another device saved first. */
   function settle(theirs: Shared): void {
     const [me, them, before] = [arranged(mine), arranged(theirs), arranged(base)];
-    if (me !== them && (them === before || unsure.includes(them))) {
+    if (me !== them && (them === before || unsure.some((sent) => arranged(sent) === them))) {
       // only what the app keeps of the hub is different there, or it is what this device sent itself: the owner's change goes on top of it
-      const merged = withChoices(mine, theirs, base);
+      const merged = withChoices(mine, theirs, mine, base, 'there', unsure);
+      const short = leftOut(merged, mine, base);
       base = theirs;
       unsure = [];
       hear(theirs.revision);
@@ -395,10 +436,12 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
         mine = contentOf(merged);
         changed();
       }
+      if (short) conflict();
       return;
     }
-    const lost = me !== them && me !== before;
-    const merged = withChoices(lost ? theirs : withKnown(theirs, mine, base), mine, base);
+    const rearranged = me !== them && me !== before;
+    const merged = withChoices(rearranged ? theirs : withKnown(theirs, mine, base), theirs, mine, base, 'here', unsure);
+    const lost = rearranged || leftOut(merged, mine, base);
     takeOver(theirs, false);
     hear(theirs.revision);
     if (!same(merged, theirs)) {
@@ -438,10 +481,17 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     if (!paired()) return;
     heard = revision;
     anew = true;
+    if (!keyed && can === null) void askCan();
     if (now !== null) become(now);
     if (typeof allowed === 'boolean') setCameras(allowed);
     stopWaiting();
     void work();
+  });
+  link.on('build', (next) => {
+    if (build !== null && next !== build) otherBuild = true;
+    build = next;
+    // while it was never said, the greeting itself has it asked
+    if (otherBuild && can !== null && !keyed && paired()) void askCan();
   });
   link.on('role', (now) => { if (paired()) become(now); });
   link.on('access', ({ cameras: allowed }) => { if (paired()) setCameras(allowed); });
@@ -481,7 +531,7 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
    * device saved in between (then that is said); and a hub without any dashboards gets those of a device that may arrange.
    */
   function carryOver(here: Content, before: { revision: number; dirty: boolean } | null): void {
-    const differs = arranged(here) !== arranged(mine);
+    const differs = arranged(here) !== arranged(mine) || Object.entries(here.layouts).some(([id, layout]) => !sameChoices(layout, mine.layouts[id] ?? {}));
     if (before?.dirty && before.revision >= 0 && differs) {
       if (role === 'edit' && before.revision === base.revision) {
         mine = contentOf(here);
@@ -510,9 +560,11 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
       if (keyed) {
         // the hub's dashboards once they were read; until then the copy here
         const kept = await local.load();
-        return base.revision >= 0 && linked ? { ...kept, ...contentOf(mine) } : kept;
+        givenByHub = base.revision >= 0 && linked;
+        return givenByHub ? { ...kept, ...contentOf(mine) } : kept;
       }
       const own = ownOf(refused ?? await local.load());
+      givenByHub = base.revision >= 0;
       return { ...createDefaultConfig(), ...own, connection: { ...connection ?? createDefaultConfig().connection }, ...contentOf(mine) };
     },
     async save(config) {
@@ -540,6 +592,7 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
           connection = { ...config.connection };
           forget();
           remember(null);
+          gone('hub');
         } else if (paired() && role === 'edit' && base.revision >= 0 && !same(config, mine)) {
           mine = contentOf(config);
           dirty = true;
@@ -580,6 +633,7 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
       }
       remember(null);
       connection = null;
+      gone('here');
       return store.load();
     },
   };
@@ -590,6 +644,17 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     mayArrange: (): boolean => role === 'edit' && base.revision >= 0,
     /** What the hub says this device may; null until it said so. */
     knownRole: (): Role | null => (roleKnown ? role : null),
+    /** What the app on the hub can do for this page: nothing for an app that does not say; null while it did not answer. */
+    can: (): readonly HomeCan[] | null => can,
+    /** Hears when that is something else than before, while the page stays open. */
+    onCan(listener: () => void): () => void {
+      canListeners.add(listener);
+      return () => { canListeners.delete(listener); };
+    },
+    /** The hub this device is paired with, as the hub itself said since the page opened; null: with none, undefined: it did not say. */
+    pairedWith: (): string | null | undefined => pairedWith,
+    /** Whether the dashboards that were read last from the settings are those that the hub has: it answered since the page opened. */
+    givenByHub: (): boolean => givenByHub,
     /** This device paired on this page as the first of a hub that nobody arranged yet: the first start of that hub. */
     fresh: (): boolean => fresh,
     /** Everything that was arranged here is on the hub. */
@@ -609,7 +674,10 @@ export function createServedStore(storage: Pick<Storage, 'getItem' | 'setItem' |
     onConflict(listener: () => void): void { conflict = listener; },
     /** A change could not be saved on the hub now; it is tried again by itself. */
     onUnsaved(listener: () => void): void { unsaved = listener; },
-    /** A page with a key is no longer paired: taken away on the hub, or here; the copy here is its own from now on. */
+    /**
+     * This device is no longer paired: taken away on the hub, or here. A page with a key hears it once, and the copy here is
+     * its own from now on; at home it is said each time the app on the hub does not know this device any more.
+     */
     onUnpaired(listener: (by: Unpaired) => void): void { gone = listener; },
     /** A page with a key: the hub will never take a change as it is. */
     onRefused(listener: (why: Refusal) => void): void { refusedWhy = listener; },

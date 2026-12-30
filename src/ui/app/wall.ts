@@ -29,6 +29,10 @@ const KEY_MS = 1500;
 const MOUSE_PX = 6;
 /** After this long the rest screen lies over everything. */
 const COVERED_MS = 1000;
+/** The use of a widget counts once within this time. */
+export const FRAME_USE_MS = 5_000;
+/** So long after the last sign the page saw itself the use of a widget counts no more: a widget cannot keep the tablet awake. */
+export const FRAME_USE_MOST_MS = 30 * MINUTE;
 
 const SIGNS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'keydown', 'wheel', 'touchstart', 'touchmove', 'input'] as const;
 const GESTURES = [
@@ -71,6 +75,9 @@ export function createWall(deps: WallDeps) {
   const down = new Set<number>();
   let over: unknown = null;
   let mouse: { x: number; y: number } | null = null;
+  /** When the page last saw somebody itself, and when the use of a widget last counted. */
+  let lastReal = deps.now();
+  let lastUsed: number | null = null;
 
   function clear(handle: unknown): null {
     if (handle !== null) deps.clearTimeout(handle);
@@ -256,6 +263,7 @@ export function createWall(deps: WallDeps) {
     const { pointerId } = event as PointerEvent;
     if (event.type === 'pointerdown') down.add(pointerId);
     else if (event.type === 'pointerup' || event.type === 'pointercancel') down.delete(pointerId);
+    lastReal = deps.now();
     if (shown === 'none') idle?.touched();
   }
   const onVisible = (): void => tick();
@@ -273,6 +281,8 @@ export function createWall(deps: WallDeps) {
     }
     for (const type of SIGNS) target.addEventListener(type, onSign, { capture: true, passive: true });
     target.document.addEventListener('visibilitychange', onVisible);
+    lastReal = deps.now();
+    lastUsed = null;
     idle = createIdle({
       now: deps.now, setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
       delay: () => (night ? NIGHT_REST_MS : deps.settings().after * MINUTE),
@@ -340,8 +350,19 @@ export function createWall(deps: WallDeps) {
     },
     /** What a touch does, asked by a flow on the hub: the rest screen goes, and the silence starts anew. */
     wake(): void {
+      lastReal = deps.now();
       if (shown !== 'none') end();
       else idle?.touched();
+    },
+    /** Somebody uses a widget, says its box: the page sees nothing of that itself. It never wakes the tablet. */
+    used(): void {
+      if (idle === null || shown !== 'none') return;
+      const at = deps.now();
+      // the clock was set back: the times it had say nothing any more
+      if (at < lastReal) lastReal = at;
+      if (at - lastReal >= FRAME_USE_MOST_MS || (lastUsed !== null && at >= lastUsed && at - lastUsed < FRAME_USE_MS)) return;
+      lastUsed = at;
+      idle.touched();
     },
     restNow(): void {
       if (shown === 'none' && deps.settings().on && deps.allowed()) begin('rest');

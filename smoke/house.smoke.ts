@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
 import { sticksOut } from './fits';
+import { tipSeen } from './touch';
 
 // The example house: its tiles, its windows and its rooms, in Chromium and WebKit.
 
@@ -10,6 +11,7 @@ const HELD = 950;
 
 async function house(browser: Browser, options: BrowserContextOptions = WIDE, theme: Record<string, string> = {}) {
   const context = await browser.newContext(options);
+  await tipSeen(context);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error') problems.push(`console: ${message.text()}`); });

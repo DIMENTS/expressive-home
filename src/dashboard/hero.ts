@@ -1,4 +1,4 @@
-import type { Device, HomeySnapshot } from '../homey/types';
+import type { Capability, Device, HomeySnapshot } from '../homey/types';
 import { findCapability, firstByBaseId, isHomeBattery } from '../recognition/recognize';
 import type { CapRef, HeroSpec, HeroStat } from './types';
 
@@ -12,50 +12,66 @@ function pickBattery(devices: Device[], locale: string): Device | undefined {
     .sort((a, b) => rank(a) - rank(b) || byName(locale)(a, b))[0];
 }
 
+const ref = (device: Device, cap: Capability): CapRef => ({ deviceId: device.id, capabilityId: cap.id });
+
+/**
+ * Where the power comes from and goes to: the solar panel, the meter of the whole house, what tells the source of the
+ * shore power, and what counts as the consumption, with a meter or without one.
+ */
+function powerOf(devices: Device[], battery: Device | undefined, locale: string): { solar?: CapRef; meter?: CapRef; shore?: CapRef; consumption?: CapRef } {
+  const powered = (is: (device: Device) => boolean): CapRef | undefined => {
+    const device = devices.find((d) => is(d) && firstByBaseId(d, 'measure_power'));
+    return device && ref(device, firstByBaseId(device, 'measure_power')!);
+  };
+  const solar = powered((d) => d.deviceClass === 'solarpanel');
+  const meter = powered((d) => d.energy.cumulative);
+  const shoreOwner = battery && findCapability(battery, 'shore.state')
+    ? battery
+    : devices.filter((d) => d.id !== battery?.id && findCapability(d, 'shore.state')).sort(byName(locale))[0];
+  // Without a cumulative meter, a separate shore device (such as a charger) also supplies the consumption.
+  let consumption = meter;
+  if (!consumption && shoreOwner && shoreOwner.id !== battery?.id && shoreOwner.id !== solar?.deviceId) {
+    const power = shoreOwner.capabilityOrder.map((id) => shoreOwner.capabilities[id]).filter((c): c is Capability => c?.baseId === 'measure_power');
+    const best = power.find((c) => c.id === 'measure_power') ?? power[0];
+    if (best) consumption = ref(shoreOwner, best);
+  }
+  return {
+    ...(solar ? { solar } : {}), ...(meter ? { meter } : {}), ...(consumption ? { consumption } : {}),
+    ...(shoreOwner ? { shore: ref(shoreOwner, findCapability(shoreOwner, 'shore.state')!) } : {}),
+  };
+}
+
 export function pickHero(snapshot: HomeySnapshot, locale = 'nl'): HeroSpec | null {
   const devices = Object.values(snapshot.devices);
   const battery = pickBattery(devices, locale);
-  const panel = devices.find((d) => d.deviceClass === 'solarpanel' && firstByBaseId(d, 'measure_power'));
-  const meter = devices.find((d) => d.energy.cumulative && firstByBaseId(d, 'measure_power'));
-  const solarPower = panel ? firstByBaseId(panel, 'measure_power') : undefined;
-  const meterPower = meter ? firstByBaseId(meter, 'measure_power') : undefined;
+  const soc = battery && findCapability(battery, 'battery.soc');
+  const { solar, meter, shore, consumption } = powerOf(devices, battery, locale);
 
-  if (battery) {
-    const soc = findCapability(battery, 'battery.soc');
-    if (soc) {
-      const timeToGo = findCapability(battery, 'battery.timeToGo');
-      const shoreOwner = findCapability(battery, 'shore.state')
-        ? battery
-        : devices.filter((d) => d.id !== battery.id && findCapability(d, 'shore.state')).sort(byName(locale))[0];
-      const shore = shoreOwner ? findCapability(shoreOwner, 'shore.state') : undefined;
-      // Without a cumulative meter, a separate shore device (such as a charger) also supplies the consumption.
-      let consumption = meter && meterPower ? { device: meter, cap: meterPower } : undefined;
-      if (!consumption && shoreOwner && shoreOwner.id !== battery.id && shoreOwner.id !== panel?.id) {
-        const power = shoreOwner.capabilityOrder.map((id) => shoreOwner.capabilities[id]).filter((c) => c?.baseId === 'measure_power');
-        const best = power.find((c) => c?.id === 'measure_power') ?? power[0];
-        if (best) consumption = { device: shoreOwner, cap: best };
-      }
-      const stats: HeroStat[] = [];
-      if (panel && solarPower) stats.push({ role: 'solar', ref: { deviceId: panel.id, capabilityId: solarPower.id } });
-      if (consumption) stats.push({ role: 'consumption', ref: { deviceId: consumption.device.id, capabilityId: consumption.cap.id } });
-      if (shore && shoreOwner) stats.push({ role: 'shore', ref: { deviceId: shoreOwner.id, capabilityId: shore.id } });
-      if (panel && solarPower && consumption) stats.push({ role: 'net' });
-      return {
-        kind: 'battery',
-        deviceIds: panel && solarPower ? [battery.id, panel.id] : [battery.id],
-        primary: { deviceId: battery.id, capabilityId: soc.id },
-        timeToGo: timeToGo ? { deviceId: battery.id, capabilityId: timeToGo.id } : null,
-        stats,
-      };
-    }
+  if (battery && soc) {
+    const timeToGo = findCapability(battery, 'battery.timeToGo');
+    const stats: HeroStat[] = [];
+    if (solar) stats.push({ role: 'solar', ref: solar });
+    if (consumption) stats.push({ role: 'consumption', ref: consumption });
+    if (shore) stats.push({ role: 'shore', ref: shore });
+    if (solar && consumption) stats.push({ role: 'net' });
+    return {
+      kind: 'battery',
+      deviceIds: solar ? [battery.id, solar.deviceId] : [battery.id],
+      primary: ref(battery, soc),
+      timeToGo: timeToGo ? ref(battery, timeToGo) : null,
+      stats,
+    };
   }
-  if (panel && solarPower) {
-    return { kind: 'solar', deviceIds: [panel.id], primary: { deviceId: panel.id, capabilityId: solarPower.id }, timeToGo: null, stats: [] };
-  }
-  if (meter && meterPower) {
-    return { kind: 'consumption', deviceIds: [], primary: { deviceId: meter.id, capabilityId: meterPower.id }, timeToGo: null, stats: [] };
-  }
+  if (solar) return { kind: 'solar', deviceIds: [solar.deviceId], primary: solar, timeToGo: null, stats: [] };
+  if (meter) return { kind: 'consumption', deviceIds: [], primary: meter, timeToGo: null, stats: [] };
   return null;
+}
+
+/** The solar power and the consumption of the house, found as for the hero but also without a home battery; null when it lacks one. */
+export function houseNet(snapshot: HomeySnapshot, locale = 'nl'): { solar: CapRef; consumption: CapRef } | null {
+  const devices = Object.values(snapshot.devices);
+  const { solar, consumption } = powerOf(devices, pickBattery(devices, locale), locale);
+  return solar && consumption ? { solar, consumption } : null;
 }
 
 /** Every device the hero reads a value from, once: also the ones that keep their own tile, such as the device behind consumption. */

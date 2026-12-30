@@ -34,7 +34,19 @@ const OWN = ['dashboard', 'palette', 'settings', 'home', 'cloud', 'cloud_off', '
   // flexible dashboard layouts
   'grid_view',
   // cameras
-  'videocam_off', 'eco', 'open_in_full', 'close_fullscreen'];
+  'videocam_off', 'eco', 'open_in_full', 'close_fullscreen',
+  // pop-ups, texts with values in them and swiping
+  'bottom_sheets', 'playlist_add', 'swipe', 'chevron_left',
+  // files, photos and lists
+  'folder', 'image', 'text_fields', 'interests', 'photo_library', 'wallpaper', 'add_photo_alternate', 'slideshow', 'checklist',
+  // templates: the blocks and what is done with them
+  'view_column', 'layers', 'space_bar', 'label', 'chat_bubble', 'pin', 'linear_scale', 'donut_large', 'sell', 'view_quilt', 'data_object', 'format_indent_increase', 'format_indent_decrease',
+  // what a tile does when it is held or tapped twice, the screens it is shown on, and the sky
+  'touch_long', 'touch_double', 'laptop_windows', 'wb_twilight',
+  // a widget over the whole screen, and the workbench where one is made
+  'ads_click', 'fullscreen', 'terminal', 'flag', 'handyman',
+  // floor plans
+  'zoom_in', 'zoom_out', 'fit_screen', 'arrow_selector_tool', 'crop_square', 'grid_on', 'add_location_alt', 'rotate_right', 'pentagon', 'window', 'flip'];
 
 const EXPECTED = [...new Set([...OWN, ...ICON_LIBRARY.flatMap((g) => g.icons.map((icon) => icon.name))])];
 
@@ -48,6 +60,62 @@ test('every icon has an outlined and a filled drawing', () => {
     expect([name, icon.outline.includes('<svg')]).toEqual([name, true]);
     expect([name, icon.fill.includes('<svg')]).toEqual([name, true]);
   }
+});
+
+test('the icons of pop-ups, texts with values and swiping are drawn outlined and filled', () => {
+  for (const name of ['bottom_sheets', 'playlist_add', 'swipe', 'chevron_left'] as const) {
+    expect([name, ICONS[name]?.outline.includes('<path'), ICONS[name]?.fill.includes('<path')]).toEqual([name, true, true]);
+    // the controls of the app, not a choice for a tile
+    expect(ICON_LIBRARY.flatMap((group) => group.icons.map((icon) => icon.name))).not.toContain(name);
+  }
+  expect(ICONS.swipe.outline).not.toBe(ICONS.swipe.fill);
+});
+
+test('the icons of files, photos and lists are drawn outlined and filled', () => {
+  for (const name of ['folder', 'image', 'text_fields', 'interests', 'photo_library', 'wallpaper', 'add_photo_alternate', 'slideshow', 'checklist'] as const) {
+    expect([name, ICONS[name]?.outline.includes('<path'), ICONS[name]?.fill.includes('<path')]).toEqual([name, true, true]);
+    // the controls of the app, not a choice for a tile
+    expect(ICON_LIBRARY.flatMap((group) => group.icons.map((icon) => icon.name))).not.toContain(name);
+  }
+  expect(ICONS.folder?.outline).not.toBe(ICONS.folder?.fill);
+});
+
+test('the icons of the blocks of a template are drawn outlined and filled', () => {
+  for (const name of ['view_column', 'layers', 'space_bar', 'label', 'chat_bubble', 'pin', 'linear_scale', 'donut_large', 'sell', 'view_quilt', 'data_object', 'format_indent_increase', 'format_indent_decrease'] as const) {
+    expect([name, ICONS[name]?.outline.includes('<path'), ICONS[name]?.fill.includes('<path')]).toEqual([name, true, true]);
+    // the controls of the app, not a choice for a tile
+    expect(ICON_LIBRARY.flatMap((group) => group.icons.map((icon) => icon.name))).not.toContain(name);
+  }
+  // those that stand for something else already are used again
+  for (const name of ['view_agenda', 'grid_view', 'category', 'text_fields', 'image', 'show_chart', 'radio_button_checked', 'tune', 'toggle_on', 'code', 'drag_indicator'] as const) expect(ICON_NAMES).toContain(name);
+  expect(ICONS.sell.outline).not.toBe(ICONS.sell.fill);
+});
+
+test('the icons of gestures, of a laptop and of the sky are drawn outlined and filled', () => {
+  for (const name of ['touch_long', 'touch_double', 'laptop_windows', 'wb_twilight'] as const) {
+    expect([name, ICONS[name]?.outline.includes('<path'), ICONS[name]?.fill.includes('<path')]).toEqual([name, true, true]);
+    expect(ICON_LIBRARY.flatMap((group) => group.icons.map((icon) => icon.name))).not.toContain(name);
+  }
+  // beside those that are there already
+  for (const name of ['touch_app', 'mobile', 'tablet', 'devices', 'palette', 'lightbulb', 'lock', 'visibility_off', 'check'] as const) expect(ICON_NAMES).toContain(name);
+});
+
+test('the icons of a widget over the whole screen and of the workbench are drawn outlined and filled', () => {
+  for (const name of ['ads_click', 'fullscreen', 'terminal', 'flag', 'handyman', 'format_indent_increase', 'format_indent_decrease'] as const) {
+    expect([name, ICONS[name]?.outline.includes('<path'), ICONS[name]?.fill.includes('<path')]).toEqual([name, true, true]);
+    // the controls of the app, not a choice for a tile
+    expect(ICON_LIBRARY.flatMap((group) => group.icons.map((icon) => icon.name))).not.toContain(name);
+  }
+});
+
+test('the icons of a floor plan are drawn outlined and filled', () => {
+  for (const name of ['zoom_in', 'zoom_out', 'fit_screen', 'arrow_selector_tool', 'crop_square', 'grid_on', 'add_location_alt', 'rotate_right', 'pentagon', 'window', 'flip'] as const) {
+    expect([name, ICONS[name]?.outline.includes('<path'), ICONS[name]?.fill.includes('<path')]).toEqual([name, true, true]);
+    // the controls of the app, not a choice for a tile
+    expect(ICON_LIBRARY.flatMap((group) => group.icons.map((icon) => icon.name))).not.toContain(name);
+  }
+  // beside those that are there already
+  for (const name of ['map', 'view_agenda', 'text_fields', 'chair', 'door_front', 'stairs', 'link', 'delete', 'more_vert'] as const) expect(ICON_NAMES).toContain(name);
 });
 
 test('the two drawings of an icon differ', () => {

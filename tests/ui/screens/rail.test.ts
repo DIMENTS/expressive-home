@@ -145,3 +145,43 @@ test('in kiosk mode the lock stands where Thema and Instellingen were, and there
   expect(host.shadowRoot!.querySelector('mh-kiosk-lock')).toBeNull();
   expect(buttons(host).map((b) => b.textContent!.trim())).toEqual(['Overzicht', 'Buiten', 'Thema', 'Instellingen']);
 });
+
+const rules = () => MhRail.styles.map((s) => ('cssText' in s ? s.cssText : '')).join('\n');
+
+test('a dashboard outside the bar is see-through while it stands there, and says so', async () => {
+  const host = await rail({ boards: [...BOARDS, { id: 'd-pop', name: 'Pop-ups', icon: 'deck', badge: false, hidden: true }], editing: true, activeBoard: 'd-pop' });
+  const pop = named(host, 'Pop-ups');
+  expect([pop.getAttribute('aria-label'), pop.title, pop.classList.contains('unlisted')]).toEqual(['Pop-ups, niet in de balk', 'Pop-ups, niet in de balk', true]);
+  expect([named(host, 'Buiten').hasAttribute('aria-label'), named(host, 'Buiten').title, named(host, 'Buiten').classList.contains('unlisted')]).toEqual([false, 'Buiten', false]);
+  // its content, so that the ring of the focus stays as clear as it is
+  expect(rules()).toMatch(/button\.unlisted > \* \{ opacity: var\(--photo-stale-opacity, var\(--state-stale\)\); \}/);
+  // it is open and opens as every other
+  expect(current(host)).toEqual(['Pop-ups']);
+  const moves = record<{ to: string }>(host, 'navigate');
+  pop.click();
+  expect(moves).toEqual([{ to: 'board:d-pop' }]);
+});
+
+test('a dashboard outside the bar counts for how many there can be', async () => {
+  const many: RailBoard[] = Array.from({ length: 20 }, (_, i) => ({ ...BOARDS[1]!, id: `d-${i}`, ...(i > 0 ? { hidden: true as const } : {}) }));
+  const host = await rail({ boards: many, editing: true });
+  expect(named(host, 'Nieuw')).toBeUndefined();
+  host.boards = many.slice(1);
+  await settle(host);
+  expect(named(host, 'Nieuw')).not.toBeUndefined();
+});
+
+test('over a photo the dashboards, the button for a new one and the buttons at its foot each stand on a small ground; in the same order as always', async () => {
+  const host = await rail({ editing: true });
+  const names = () => buttons(host).map((b) => b.textContent!.trim());
+  const before = names();
+  host.overPhoto = true;
+  await settle(host);
+  expect([host.hasAttribute('over-photo'), names()]).toEqual([true, before]);
+  expect([...host.shadowRoot!.querySelectorAll('.boards button, .new, .tools button')].length).toBe(before.length);
+  const css = MhRail.styles.flat().map((sheet) => (sheet as { cssText: string }).cssText).join('\n').replace(/\s+/g, ' ');
+  expect(css).toMatch(/:host\(\[over-photo\]\) :is\(\.boards, \.new, \.tools\) \{ [^}]*background: var\(--photo-text-bg\); box-shadow: inset 0 0 0 var\(--photo-edge-width\) var\(--photo-edge\);/);
+  // as far from the edge of the window as from the page beside it, and the mark of a new one off the edge of its ground
+  expect(css).toContain(':host([over-photo]) nav { padding-left: var(--space-8); }');
+  expect(css).toContain(':host([over-photo]) .new { padding-block: var(--space-8); }');
+});

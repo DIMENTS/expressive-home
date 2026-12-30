@@ -1,4 +1,4 @@
-import { BASE_COMPONENTS, PROTECTED_NAMES } from '../bases';
+import { BASE_COMPONENTS, isProtectedName } from '../bases';
 import { KNOB_VALUES, type Knobs } from '../look';
 import { knobComponents, knobSystem } from '../knobs';
 import { rustigExpressive } from '../rustig-expressive';
@@ -10,7 +10,7 @@ import { CURVES, SETTABLE_ROLES, checkColour, type Kind, type Unit } from './kin
 export const LISTED_VERSION = 1;
 
 export const GROUPS = [
-  'colour', 'shape', 'letter', 'space', 'sections', 'tiles', 'sliders', 'hero', 'bar', 'buttons', 'sheets', 'charts', 'rest', 'motion', 'other',
+  'colour', 'shape', 'letter', 'space', 'sections', 'tiles', 'sliders', 'hero', 'bar', 'buttons', 'sheets', 'charts', 'plan', 'rest', 'motion', 'other',
 ] as const;
 export type Group = (typeof GROUPS)[number];
 
@@ -65,7 +65,6 @@ function builtInTexts(): Map<string, Set<string>> {
 }
 
 const FIXED: Kind = { kind: 'fixed' };
-const PROTECTED = new Set(PROTECTED_NAMES.map((name) => name.slice(2)));
 
 /** Whether a text is a colour, following references to other values. */
 function colourLike(value: string, values: Record<string, string | null>, depth = 0): boolean {
@@ -78,12 +77,27 @@ function colourLike(value: string, values: Record<string, string | null>, depth 
   return typeof next === 'string' && colourLike(next, values, depth + 1);
 }
 
+/** The sizes of the letters on a floor plan: they start as sizes of the theme. */
+const PLAN_LETTERS = /^plan-(?:room-)?name-size$/;
+/** What stands for a device on a floor plan is never so small that it is gone: an icon, the dot of a light, a strip of them. */
+const PLAN_MARKS: readonly [RegExp, number][] = [[/^plan-icon(?:-|$)/, 20], [/^plan-dot(?:-small|-large)?$/, 8], [/^plan-strip$/, 2]];
+/** The shortest round of what goes on and on: nothing flashes more than three times a second. */
+const ROUND_MS = 334;
+
 function range(name: string, unit: Unit | 'number', value: number): [number, number] {
+  // the real state on a tile starts at the edge, or halfway in at most
+  if (name === 'box-state-inset') return [0, 50];
+  // a floor plan always takes a good part of the screen: an alarm on it can be seen
+  if (name.startsWith('plan-height')) return [30, 100];
+  // on a template and on a floor plan letters can be read, and a dial has room for a finger beside what is in its middle
+  const least = name.startsWith('block-text-') || PLAN_LETTERS.test(name) ? 12 : name.startsWith('dial-size-') ? 56 : PLAN_MARKS.find(([mark]) => mark.test(name))?.[1] ?? null;
+  if (least !== null) return [least, value * 4];
   if (unit === '%' || unit === 'vw' || unit === 'dvh') return [0, 100];
   if (unit === 'number') {
     if (name === 'hero-wave-scale') return [0, 2];
     if (/scale/.test(name)) return [0.8, 1.25];
     if (/opacity|disabled-content|stale/.test(name)) return [0.1, 1];
+    if (/^plan-(?:glow-strength|area-(?:least|most)$)/.test(name)) return [0, 1];
     if (/-line$/.test(name)) return [0.6, 2.5];
   }
   const floor = unit === 'px' ? 64 : 1;
@@ -96,17 +110,24 @@ const NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
 /** The kind of a value, worked out from its name and Rustig's own text. */
 export function kindOf(name: string, value: string | null, also: readonly string[], values: Record<string, string | null>): Kind {
-  if (PROTECTED.has(name)) return FIXED;
+  if (isProtectedName(`--${name}`)) return FIXED;
   if (name.startsWith('c-')) return SETTABLE_ROLES.includes(name.slice(2)) ? { kind: 'colour', also, plain: true } : FIXED;
   if (value === null || `--${name}` in SHAPE_TOKENS) return FIXED;
   if (/var\(--density-|calc\(|min\(|max\(/.test(value)) return FIXED;
-  if (name === 'font-family') return { kind: 'choice', also };
-  if (name.startsWith('easing-')) return { kind: 'choice', also: [...new Set([...also, ...CURVES])] };
+  if (name === 'page-photo') return { kind: 'asset', also };
+  // a share of 90% at most, or measured, which is no size
+  if (name === 'page-veil') return { kind: 'size', unit: '%', min: 0, max: 90, also };
+  if (name === 'font-family' || name === 'font-display') return { kind: 'letter', also };
+  if (name.startsWith('easing-')) return { kind: 'choice', ...(name === 'easing-spatial' ? { points: true } : {}), also: [...new Set([...also, ...CURVES])] };
   if (name.startsWith('weight-')) return { kind: 'weight', also };
   if (colourLike(value, values)) return { kind: 'colour', also };
+  // the steps of a template and the letters on a floor plan start as sizes of the theme, and are sizes themselves
+  const step = /^block-(?:text|gap|icon)-/.test(name) || PLAN_LETTERS.test(name) ? /^var\(--([a-z0-9-]+)\)$/.exec(value) : null;
+  if (step) return kindOf(name, values[step[1]!] ?? null, also, values);
   if (/gradient\(|^\d+px \d+px /.test(value)) return { kind: 'choice', also };
-  if (/radius/.test(name) && (/^var\(--shape-/.test(value) || /^\d+px$/.test(value))) return { kind: 'corner', min: 0, max: 999, also };
-  if (/^[\d.]+m?s(?:\s|$)/.test(value)) return { kind: 'time', max: 10_000, also };
+  // how far a light reaches is no corner
+  if (/radius/.test(name) && name !== 'plan-glow-radius' && (/^var\(--shape-/.test(value) || /^\d+px$/.test(value))) return { kind: 'corner', min: 0, max: 999, also };
+  if (/^[\d.]+m?s(?:\s|$)/.test(value)) return { kind: 'time', ...(name === 'plan-pulse' ? { least: ROUND_MS } : {}), ...(name === 'motion-spatial' ? { points: true } : {}), max: 10_000, also };
   const size = SIZE.exec(value);
   const paired = also.find((text) => text.split(' ').length === 2 && text.split(' ').every((part) => SIZE.test(part)));
   if (size && paired) {
@@ -134,20 +155,21 @@ export function kindOf(name: string, value: string | null, also: readonly string
 export function groupOf(name: string): Group {
   const rules: [RegExp, Group][] = [
     [/^c-/, 'colour'], [/^shape-/, 'shape'], [/^(font-|weight-|type-|tracking-)/, 'letter'], [/^(density-|space-)/, 'space'],
-    [/^section-hero-|^hero-/, 'hero'], [/^section-/, 'sections'], [/^(tile-|tank-|dimmer-|room-card-)/, 'tiles'], [/^slider-/, 'sliders'],
-    [/^(page-|rail-|nav-bar-|header-|chip-|edit-bar-)/, 'bar'], [/^(control-|flow-|button-|icon-button-|field-|switch-|choice-|swatch-|radio-)/, 'buttons'],
-    [/^(sheet-|dialog-|snackbar-|banner-|note-|top-)/, 'sheets'], [/^chart-/, 'charts'], [/^rest-/, 'rest'], [/^(motion-|easing-|duration-|press-|focus-|state-)/, 'motion'],
+    [/^section-hero-|^hero-/, 'hero'], [/^section-/, 'sections'], [/^(tile-|tank-|dimmer-|room-card-|box-|list-|block-|dial-|ring-)/, 'tiles'], [/^slider-/, 'sliders'],
+    [/^(page-|photo-|rail-|nav-bar-|header-|chip-|edit-bar-)/, 'bar'], [/^(control-|flow-|button-|icon-button-|field-|switch-|choice-|swatch-|radio-)/, 'buttons'],
+    [/^(sheet-|dialog-|popup-|files-|veil-|album-|snackbar-|banner-|note-|top-|style-|pack-|live-|corner-|full-alarm-|point-at-|code-|workbench-)/, 'sheets'], [/^chart-/, 'charts'], [/^plan-/, 'plan'], [/^(rest-|frame-)/, 'rest'], [/^(motion-|living-|easing-|duration-|press-|focus-|state-)/, 'motion'],
   ];
   return rules.find(([rule]) => rule.test(name))?.[1] ?? 'other';
 }
 
 /**
  * The names a theme of another can count on, with their words: part and role, as keys under `values.part.` and
- * `values.role.`. A name on this list stays and keeps its meaning while the list is version 1.
+ * `values.role.`. A name on this list stays and keeps its meaning while the list is version 1; it comes on it once the
+ * page is drawn with it.
  */
 const LISTED: Record<string, readonly [string, string]> = {
   ...Object.fromEntries(SETTABLE_ROLES.map((role) => [roleName(role), ['colour', `c-${role}`] as const])),
-  'font-family': ['letter', 'family'], 'weight-regular': ['letter', 'regular'], 'weight-medium': ['letter', 'medium'], 'weight-strong': ['letter', 'strong'],
+  'font-family': ['letter', 'family'], 'font-display': ['letter', 'display'], 'weight-regular': ['letter', 'regular'], 'weight-medium': ['letter', 'medium'], 'weight-strong': ['letter', 'strong'],
   'type-hero-size': ['letter', 'hero'], 'type-greeting-size': ['letter', 'greeting'], 'type-value-size': ['letter', 'value'],
   'type-title-size': ['letter', 'title'], 'type-body-l-size': ['letter', 'body'], 'type-label-m-size': ['letter', 'label'],
   'shape-xs': ['shape', 'xs'], 'shape-sm': ['shape', 'sm'], 'shape-md': ['shape', 'md'], 'shape-lg': ['shape', 'lg'],
@@ -156,6 +178,7 @@ const LISTED: Record<string, readonly [string, string]> = {
   'focus-width': ['focus', 'width'], 'focus-color': ['focus', 'colour'],
   ...Object.fromEntries(Object.keys(rustigExpressive.density.comfortable).map((name) => [name, ['space', name.slice('density-'.length)] as const])),
   'page-bg': ['page', 'bg'], 'page-fg': ['page', 'fg'], 'page-max-width': ['page', 'max-width'],
+  'page-photo': ['page', 'photo'], 'page-veil': ['page', 'veil'],
   'rail-indicator-bg': ['rail', 'indicator'], 'rail-item-fg': ['rail', 'fg'], 'nav-bar-bg': ['navbar', 'bg'],
   'chip-bg': ['chip', 'bg'], 'chip-fg': ['chip', 'fg'], 'chip-radius': ['chip', 'radius'],
   'section-bg': ['section', 'bg'], 'section-fg': ['section', 'fg'], 'section-radius': ['section', 'radius'],
@@ -166,6 +189,7 @@ const LISTED: Record<string, readonly [string, string]> = {
   'tile-outline': ['tile', 'outline'], 'tile-outline-width': ['tile', 'outline-width'],
   'tile-on-bg': ['tile-on', 'bg'], 'tile-on-fg': ['tile-on', 'fg'], 'tile-on-slider-fill': ['tile-on', 'fill'], 'tile-on-slider-track': ['tile-on', 'track'],
   'tile-icon-bg': ['tile-icon', 'bg'], 'tile-icon-fg': ['tile-icon', 'fg'], 'tile-icon-on-bg': ['tile-icon-on', 'bg'], 'tile-icon-on-fg': ['tile-icon-on', 'fg'],
+  'box-state-inset': ['box-state', 'inset'],
   'tile-cell-bg': ['tile-cell', 'bg'], 'tank-fill': ['tank', 'fill'], 'tank-track': ['tank', 'track'],
   'dimmer-bg': ['dimmer', 'bg'], 'dimmer-fill': ['dimmer', 'fill'],
   'slider-fill': ['slider', 'fill'], 'slider-track': ['slider', 'track'], 'slider-radius': ['slider', 'radius'],
@@ -190,8 +214,10 @@ const LISTED: Record<string, readonly [string, string]> = {
 function build(): readonly Entry[] {
   const values = rustigValues();
   const texts = builtInTexts();
+  const textsOf = (name: string): string[] => [...(texts.get(name) ?? [])];
   return Object.freeze(Object.entries(values).map(([name, value]) => {
-    const also = Object.freeze([...(texts.get(name) ?? [])]);
+    // headings can have any font that the text can have
+    const also = Object.freeze(name === 'font-display' ? [...textsOf(name), ...textsOf('font-family')] : textsOf(name));
     const words = LISTED[name];
     const kind = kindOf(name, value, also, values);
     const listed = words !== undefined && kind.kind !== 'fixed';

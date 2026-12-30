@@ -71,3 +71,9 @@ test('a press on it is no press on what is around it', async () => {
   for (const type of ['pointerdown', 'click']) document.body.removeEventListener(type, outside);
   expect(outside).not.toHaveBeenCalled();
 });
+
+test('a finger that goes across on it, from one button to the other, is for the stepper', async () => {
+  const s = await setup();
+  const own = inside(s.element, '[data-own-swipe]');
+  expect([s.less, inside(s.element, '.value'), s.more].every((part) => own.contains(part))).toBe(true);
+});

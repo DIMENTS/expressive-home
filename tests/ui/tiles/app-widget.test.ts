@@ -116,3 +116,26 @@ test('paired from outside with an app of before: it says to update the app; it w
   element.remove();
   expect(listeners.size).toBe(0);
 });
+
+test('off the page a widget of an app does not begin: not one that left before it was drawn, nor one that gets other settings there', async () => {
+  const fake = fakeContext([]);
+  let live = 0;
+  fake.ctx.widgets = { boards: () => [], openBoard: () => {}, appApi: async () => null, live: () => { live += 1; return { changed: () => {}, stop: () => { live -= 1; } }; } };
+  const spec = { kind: 'widget', id: 't-3', size: 'single', widget: 'app:com.example/channels', settings: { layout: 'panel' } } as const;
+  const element = Object.assign(document.createElement('mh-app-widget'), { spec, ctx: fake.ctx }) as unknown as HTMLElement & { spec: unknown; updateComplete: Promise<unknown> };
+  const frames = (): number => element.shadowRoot!.querySelectorAll('iframe').length;
+  document.body.append(element);
+  element.remove();
+  await element.updateComplete;
+  expect([live, frames()]).toEqual([0, 0]);
+  document.body.append(element);
+  await element.updateComplete;
+  expect([live, frames()]).toEqual([1, 1]);
+  element.remove();
+  element.spec = { ...spec, settings: { layout: 'camper' } };
+  await element.updateComplete;
+  expect([live, frames()]).toEqual([0, 0]);
+  document.body.append(element);
+  await element.updateComplete;
+  expect([live, frames()]).toEqual([1, 1]);
+});

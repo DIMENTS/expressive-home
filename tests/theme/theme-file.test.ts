@@ -85,3 +85,11 @@ test('a thousand random objects never throw and always give values in range', ()
     expect(typeof result.file.name === 'string' && typeof result.file.maker === 'string' && typeof result.file.userSeed === 'boolean').toBe(true);
   }
 });
+
+test('a floor plan is of a house, so a theme never has one', () => {
+  for (const format of [1, 2] as const) {
+    const result = parseThemeFile(JSON.parse(JSON.stringify({ ...own({ format }), plan: { floors: [{ id: 'f-1', name: 'Binnen' }] }, at: [{ floor: 'f-1' }] })));
+    if (!result.ok) throw new Error(result.reason);
+    expect([Object.keys(result.file).filter((key) => key === 'plan' || key === 'at'), result.dropped.sort()]).toEqual([[], ['at', 'plan']]);
+  }
+});

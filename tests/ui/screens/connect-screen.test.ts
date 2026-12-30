@@ -160,7 +160,7 @@ test('the key never ends up in an attribute or in the page text', async () => {
 test('two different Homey IDs give their own error at the address field', async () => {
   const screen = await open({ issue: 'ambiguous-address' });
   expect(fields(screen)[0]!.state).toBe('error');
-  expect(fields(screen)[0]!.help).toBe('Dit adres bevat twee verschillende Homey-ID\'s. Plak het adres van één Homey.');
+  expect(fields(screen)[0]!.help).toBe('Dit adres bevat twee verschillende Homey-ID’s. Plak het adres van één Homey.');
 });
 
 test('while busy a cancel button stops the attempt', async () => {

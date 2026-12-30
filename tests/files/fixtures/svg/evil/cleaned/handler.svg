@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><handler xmlns:ev="http://www.w3.org/2001/xml-events" type="application/ecmascript" ev:event="load">alert(1)</handler><path d="M4 4h16v16H4z"/></svg>

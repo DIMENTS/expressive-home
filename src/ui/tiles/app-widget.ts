@@ -56,7 +56,7 @@ export class MhAppWidget extends LitElement {
     :host([fill]) .slot { height: 100%; }
     :host([fill]) iframe, :host([fill][sized]) iframe { max-height: none; min-height: var(--tile-height); height: 100%; }
     .cover { all: unset; box-sizing: border-box; position: absolute; inset: 0; cursor: grab; border-radius: var(--tile-radius); }
-    .cover:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
+    .cover:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); box-shadow: 0 0 0 var(--focus-offset) var(--photo-ring-bg); }
     .stuck { display: flex; align-items: center; gap: var(--space-10); padding: var(--tile-pad); min-height: var(--tile-height);
       font-size: var(--type-label-l-size); line-height: var(--type-label-l-line); font-weight: var(--weight-strong); --icon-size: var(--icon-l); }
   `];
@@ -110,6 +110,7 @@ export class MhAppWidget extends LitElement {
 
   private start(): void {
     this.end();
+    if (!this.isConnected) return;
     const widgets = this.ctx.widgets;
     if (widgets?.safe?.()) { this.state = 'safe'; return; }
     if (!widgets?.appApi) { this.state = 'home'; return; }

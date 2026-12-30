@@ -179,7 +179,7 @@ export class MhOnboarding extends LitElement {
     :host {
       display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; min-height: 100vh; box-sizing: border-box;
       padding: var(--space-32) max(var(--space-24), env(safe-area-inset-right)) var(--space-32) max(var(--space-24), env(safe-area-inset-left));
-      background: var(--page-bg); color: var(--page-fg); font-family: var(--font-family);
+      background: var(--page-bg); color: var(--page-fg); font-family: var(--font-family-control, var(--font-family));
       transition: background-color var(--motion-effects), color var(--motion-effects);
     }
     .card {

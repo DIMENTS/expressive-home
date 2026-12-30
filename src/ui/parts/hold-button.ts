@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { HOLD_TEXT_MIN_PX } from '../breakpoints';
 import { HELD_BUZZ_MS, HOLD_MOVE_PX, scrolledJustNow, watchScroll } from './hold-dim';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './icon';
 
 /** Held this long it does what it says. */
@@ -29,6 +29,7 @@ export class MhHoldButton extends LitElement {
     main: { type: Boolean, reflect: true },
     large: { type: Boolean, reflect: true },
     fit: { type: Boolean, reflect: true },
+    safe: { type: Boolean, reflect: true },
     pressed: { type: String },
     holding: { type: Boolean, reflect: true },
   };
@@ -49,6 +50,8 @@ export class MhHoldButton extends LitElement {
   declare large: boolean;
   /** As wide as its text, for a row of pills, instead of as wide as its box. */
   declare fit: boolean;
+  /** In the letters of the dashboard itself, whatever own CSS chose around it. */
+  declare safe: boolean;
   /** 'true' or 'false' for one of a few, of which one is so now. */
   declare pressed: string;
   declare holding: boolean;
@@ -73,6 +76,7 @@ export class MhHoldButton extends LitElement {
     this.main = false;
     this.large = false;
     this.fit = false;
+    this.safe = false;
     this.pressed = '';
     this.holding = false;
   }
@@ -82,14 +86,15 @@ export class MhHoldButton extends LitElement {
     button {
       all: unset; box-sizing: border-box; position: relative; width: 100%; height: var(--control-height); padding: 0 var(--space-12);
       display: flex; align-items: center; justify-content: center; gap: var(--space-8); border-radius: var(--control-radius);
-      background: var(--control-bg); color: inherit; cursor: pointer; touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
-      font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); font-weight: var(--weight-strong); white-space: nowrap;
+      background: var(--_control, var(--control-bg)); box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-control-edge); color: inherit; cursor: pointer; touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+      font-size: var(--type-label-m-size); line-height: var(--type-label-m-line); font-weight: var(--weight-strong); white-space: nowrap; ${keptLetters}
       transition: background-color var(--motion-effects), opacity var(--motion-effects); --icon-size: var(--icon-m);
     }
     :host([fit]) { display: inline-block; max-width: 100%; container-type: normal; }
     :host([fit]) button { width: auto; max-width: 100%; padding: 0 var(--space-16); }
     :host([large]) button { height: var(--control-large-height); border-radius: var(--control-large-radius); font-size: var(--type-label-l-size); --icon-size: var(--icon-l); }
-    :host([main]) button { background: var(--control-main-bg); color: var(--control-main-fg); }
+    :host([safe]) button { font-family: var(--font-family-safe); }
+    :host([main]) button { background: var(--control-main-bg); color: var(--control-main-fg); box-shadow: none; }
     button:hover { background: color-mix(in srgb, currentColor var(--state-hover), var(--_bg, var(--control-bg))); }
     :host([main]) button:hover { background: color-mix(in srgb, var(--control-main-fg) var(--state-hover), var(--control-main-bg)); }
     button:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
@@ -97,8 +102,9 @@ export class MhHoldButton extends LitElement {
     :host([disabled]) button { cursor: default; }
     .fill { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; opacity: 0; }
     .fill::before {
-      content: ""; position: absolute; inset: 0; width: calc(var(--_part, 0) * 100%); background: var(--control-fill);
+      content: ""; position: absolute; inset: 0; width: calc(var(--_part, 0) * 100%); background: var(--photo-control-fill, var(--control-fill));
     }
+    :host([main]) .fill::before { background: var(--control-fill); }
     :host([holding]) .fill { opacity: 1; }
     /* the next step begins where this one ends: together they are one movement */
     :host([holding]) .fill::before { transition: width var(--hold-step) linear; }

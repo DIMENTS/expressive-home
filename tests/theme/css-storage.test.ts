@@ -89,12 +89,78 @@ test('this device remembers exactly which CSS of someone else it allowed', async
   const { allowedCss, allowCss } = await import('../../src/storage/looks-store');
   const memory = new Map<string, string>();
   const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }, removeItem: (key: string) => { memory.delete(key); } };
-  expect(allowedCss(storage, terminal.id, css.text)).toBe(false);
-  allowCss(storage, terminal.id, css.text, true);
-  expect(allowedCss(storage, terminal.id, css.text)).toBe(true);
-  expect(allowedCss(storage, terminal.id, `${css.text} `)).toBe(false);
-  allowCss(storage, terminal.id, css.text, false);
-  expect(allowedCss(storage, terminal.id, css.text)).toBe(false);
+  expect(allowedCss(storage, terminal.id, css.text, 1)).toBe(false);
+  allowCss(storage, terminal.id, css.text, true, 1);
+  expect(allowedCss(storage, terminal.id, css.text, 1)).toBe(true);
+  expect(allowedCss(storage, terminal.id, `${css.text} `, 1)).toBe(false);
+  allowCss(storage, terminal.id, css.text, false, 1);
+  expect(allowedCss(storage, terminal.id, css.text, 1)).toBe(false);
+});
+
+test('what this device allowed counts for the text and the version: a yes to one version is no yes to another', async () => {
+  const { allowedCss, allowCss, CSS_ALLOWED_2_KEY, CSS_ALLOWED_KEY } = await import('../../src/storage/looks-store');
+  const memory = new Map<string, string>();
+  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }, removeItem: (key: string) => { memory.delete(key); } };
+  const allowed = () => [1, 2, 3].map((version) => allowedCss(storage, terminal.id, css.text, version));
+  expect(allowCss(storage, terminal.id, css.text, true, 1)).toBe(true);
+  expect(allowed()).toEqual([true, false, false]);
+  allowCss(storage, terminal.id, css.text, false, 1);
+  allowCss(storage, terminal.id, css.text, true, 2);
+  expect(allowed()).toEqual([false, true, false]);
+  expect(allowedCss(storage, terminal.id, `${css.text} `, 2)).toBe(false);
+  // the yes to the first version is kept as pages of before keep it, the later one under a key of its own
+  allowCss(storage, terminal.id, css.text, true, 1);
+  expect(allowed()).toEqual([true, true, false]);
+  expect(JSON.parse(memory.get(CSS_ALLOWED_KEY)!)).toEqual({ [terminal.id]: css.text });
+  expect(JSON.parse(memory.get(CSS_ALLOWED_2_KEY)!)).toEqual({ [terminal.id]: { version: 2, text: css.text } });
+  // a no takes away only the yes to that version
+  allowCss(storage, terminal.id, css.text, false, 2);
+  expect(allowed()).toEqual([true, false, false]);
+  allowCss(storage, terminal.id, css.text, true, 2);
+  allowCss(storage, terminal.id, css.text, true, 3);
+  expect(allowed()).toEqual([true, false, true]);
+});
+
+test('a page of before that writes what was allowed again, as text only, leaves the yes to a later version', async () => {
+  const { allowedCss, allowCss, CSS_ALLOWED_KEY } = await import('../../src/storage/looks-store');
+  const memory = new Map<string, string>();
+  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }, removeItem: (key: string) => { memory.delete(key); } };
+  const other = 't-00000000000000c2';
+  allowCss(storage, terminal.id, css.text, true, 2);
+  allowCss(storage, other, css.text, true, 2);
+  // as 1.8 does it: it keeps only the texts it knows, and takes away what is noted of a theme it allows no longer
+  memory.set(CSS_ALLOWED_KEY, JSON.stringify({ 't-00000000000000c3': 'x' }));
+  expect([terminal.id, other].map((id) => allowedCss(storage, id, css.text, 2))).toEqual([true, true]);
+  expect([terminal.id, other].map((id) => allowedCss(storage, id, css.text, 1))).toEqual([false, false]);
+});
+
+test('a note of what was allowed that cannot be read allows nothing, and a new yes is kept', async () => {
+  const { allowedCss, allowCss, CSS_ALLOWED_2_KEY } = await import('../../src/storage/looks-store');
+  const memory = new Map<string, string>();
+  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }, removeItem: (key: string) => { memory.delete(key); } };
+  for (const broken of ['not json', 'null', '[]', JSON.stringify({ [terminal.id]: css.text }), JSON.stringify({ [terminal.id]: null }), JSON.stringify({ [terminal.id]: { version: '2', text: css.text } }), JSON.stringify({ [terminal.id]: { text: css.text } })]) {
+    memory.set(CSS_ALLOWED_2_KEY, broken);
+    expect([broken, allowedCss(storage, terminal.id, css.text, 2)]).toEqual([broken, false]);
+    expect(allowCss(storage, terminal.id, css.text, true, 2)).toBe(true);
+    expect(allowedCss(storage, terminal.id, css.text, 2)).toBe(true);
+  }
+  const refusing = { ...storage, setItem: () => { throw new Error('full'); } };
+  expect(allowCss(refusing, terminal.id, css.text, false, 2)).toBe(false);
+});
+
+test('which CSS was written on this page is remembered apart from what this device allowed of someone else', async () => {
+  const { allowedCss, allowCss, noteWrittenCss, writtenCss } = await import('../../src/storage/looks-store');
+  const memory = new Map<string, string>();
+  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }, removeItem: (key: string) => { memory.delete(key); } };
+  allowCss(storage, terminal.id, css.text, true, 1);
+  expect(writtenCss(storage, terminal.id, css.text)).toBe(false);
+  allowCss(storage, terminal.id, css.text, false, 1);
+  noteWrittenCss(storage, terminal.id, css.text, true);
+  expect([writtenCss(storage, terminal.id, css.text), writtenCss(storage, terminal.id, `${css.text} `), allowedCss(storage, terminal.id, css.text, 1)]).toEqual([true, false, false]);
+  noteWrittenCss(storage, terminal.id, css.text, false);
+  expect(writtenCss(storage, terminal.id, css.text)).toBe(false);
+  const refusing = { ...storage, setItem: () => { throw new Error('full'); } };
+  expect([noteWrittenCss(refusing, terminal.id, css.text, true), writtenCss(refusing, terminal.id, css.text)]).toEqual([false, false]);
 });
 
 test('CSS that makes the theme with it larger than a theme may be is not kept: the theme could not be taken in again', () => {
@@ -104,4 +170,19 @@ test('CSS that makes the theme with it larger than a theme may be is not kept: t
   expect(out.themes[0]!.css).toBeUndefined();
   // multi-byte letters count as the bytes they take
   expect(parseLookOps([{ css: { id: terminal.id, text: '€'.repeat(30_000), from: 'house' } }])).toBeNull();
+});
+
+test('CSS of a later version keeps its text and its number: sent to the hub, stored there, read again, and in this browser', () => {
+  const later: ThemeFile = { ...terminal, css: { version: 2, text: '::part(tile-state) { opacity: 0.5 }' } };
+  const ops = parseLookOps(JSON.parse(JSON.stringify([{ save: later }, { css: { id: later.id, ...later.css, from: 'house' } }])))!;
+  const kept = applyLookOps(emptyLooksDoc(), ops);
+  expect(kept.themes).toEqual([later]);
+  const stored = JSON.parse(JSON.stringify(looksToStore(kept))) as ReturnType<typeof looksToStore>;
+  const again = normalizeLooksDoc(looksFromStore(stored.doc, stored.full, stored.css, stored.takenIn));
+  expect(again).toEqual(kept);
+  const memory = new Map<string, string>();
+  const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }, removeItem: (key: string) => { memory.delete(key); } };
+  createLooksStore(storage).save({ ...emptyStoredLooks(), own: { themes: [later], boards: {}, cssFrom: { [later.id]: 'house' } }, hub: again });
+  const back = createLooksStore(storage).load();
+  expect([back.own.themes, back.hub!.themes]).toEqual([[later], [later]]);
 });

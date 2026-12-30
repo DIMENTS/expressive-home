@@ -1,0 +1,95 @@
+{
+  "format": "expressive-home-widget",
+  "version": 2,
+  "id": "room-card",
+  "name": {
+    "en": "Room card",
+    "nl": "Kamerkaart"
+  },
+  "description": {
+    "en": "One room: what is measured there, its last day, the weather outside and a photo",
+    "nl": "Eén kamer: wat er gemeten wordt, de laatste dag, het weer buiten en een foto"
+  },
+  "icon": "meeting_room",
+  "widgetVersion": "1.0.0",
+  "permissions": [
+    "devices",
+    "zones",
+    "history",
+    "weather",
+    "assets"
+  ],
+  "sizes": {
+    "cols": [
+      1,
+      4
+    ],
+    "rows": [
+      1,
+      3
+    ],
+    "panel": true
+  },
+  "settings": [
+    {
+      "id": "room",
+      "type": "zone",
+      "title": {
+        "en": "Room",
+        "nl": "Kamer"
+      }
+    },
+    {
+      "id": "photo",
+      "type": "asset",
+      "file": "image",
+      "title": {
+        "en": "Photo",
+        "nl": "Foto"
+      }
+    }
+  ],
+  "html": "<article class=\"card\" data-shape=\"small\">\n  <img class=\"photo\" alt=\"\" hidden>\n  <div class=\"head\"><h1 class=\"name\"></h1><p class=\"about\"></p></div>\n  <p class=\"value\"></p>\n  <div class=\"values\" role=\"group\"></div>\n  <figure class=\"history\">\n    <svg viewBox=\"0 0 100 40\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><path class=\"line\" d=\"\"/></svg>\n    <figcaption></figcaption>\n  </figure>\n</article>",
+  "css": "/* The shape comes from the script: small, wide (one row), mid or tall. */\nbody { margin: 0; }\nh1, p, figure { margin: 0; }\n[hidden] { display: none !important; }\n.card { --line: calc(var(--type-body-s-size, 13px) * var(--type-body-s-line, 1.35)); box-sizing: border-box; height: 100vh; padding: var(--tile-pad, 14px); overflow: hidden; color: var(--tile-fg); font-family: var(--font-family);\n  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: \"photo head value\" \"values values values\" \"history history history\";\n  grid-template-rows: auto auto minmax(0, 1fr); row-gap: 10px; align-items: center; }\n.photo { grid-area: photo; margin-right: 12px; width: 48px; height: 48px; object-fit: cover; border-radius: var(--shape-md, 12px); }\n.head { grid-area: head; min-width: 0; }\n.name { font-size: var(--type-label-l-size, 15px); line-height: var(--type-label-l-line, 20px); font-weight: var(--weight-strong, 600); }\n.about { display: flex; flex-wrap: wrap; height: calc(var(--lines, 1) * var(--line)); overflow: hidden; font-size: var(--type-body-s-size, 13px); line-height: var(--line); color: var(--tile-state-fg); }\n.about span { white-space: pre; }\n.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.value { grid-area: value; margin-left: 12px; font-size: var(--type-title-size, 20px); line-height: 1.2; font-weight: var(--weight-strong, 600); font-variant-numeric: tabular-nums; white-space: nowrap; }\n.values { grid-area: values; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }\nbutton { all: unset; box-sizing: border-box; flex: none; min-width: 48px; min-height: 48px; padding: 0 16px; border-radius: 24px; cursor: pointer; display: grid; place-items: center;\n  font-size: var(--type-label-m-size, 13px); font-weight: var(--weight-medium, 500); background: var(--c-secondary-container); color: var(--c-on-secondary-container); transition: background-color .15s; }\nbutton[aria-pressed=\"true\"] { background: var(--c-primary); color: var(--c-on-primary); }\nbutton:focus-visible { outline: var(--focus-width, 3px) solid var(--focus-color, currentColor); outline-offset: -5px; }\n.history { grid-area: history; align-self: stretch; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 4px; }\nsvg { display: block; width: 100%; height: 100%; min-height: 0; }\n.line { fill: none; stroke: var(--c-primary); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }\nfigcaption { font-size: var(--type-body-s-size, 13px); line-height: var(--line); color: var(--tile-state-fg); }\n\n[data-shape=\"small\"] { align-content: center; grid-template-areas: \"photo head value\"; grid-template-rows: auto; }\n[data-shape=\"small\"] :is(.photo, .values, .history), [data-shape=\"mid\"] .history, [data-shape=\"wide\"] .values { display: none; }\n[data-shape=\"mid\"] { align-content: center; grid-template-areas: \"photo head value\" \"values values values\"; grid-template-rows: auto auto; }\n[data-shape=\"wide\"] { grid-template: \"photo head history value\" minmax(0, 1fr) / auto minmax(0, 1fr) minmax(0, 1fr) auto; }\n[data-shape=\"wide\"] .history { margin-left: 12px; }\n[data-shape=\"wide\"] .about { --lines: 2; }\n@media (max-height: 80px) { figcaption { display: none; } }\n@media (max-width: 420px) {\n  [data-shape=\"wide\"] .sky { display: none; }\n  [data-shape=\"wide\"] .photo:not([hidden]) ~ .history { display: none; }\n  [data-shape=\"wide\"] .photo:not([hidden]) ~ .head { grid-column: 2 / 4; }\n}\n@media (max-width: 240px) and (max-height: 219px) { [data-shape=\"tall\"] .values { display: none; } }\n/* narrow: the lights and the weather below each other */\n@media (max-width: 240px) and (min-height: 100px) {\n  .card { row-gap: 6px; grid-template: \"head head\" \"value photo\" \"values values\" \"history history\" minmax(0, 1fr) / minmax(0, 1fr) auto; }\n  .value { margin-left: 0; }\n  .photo { margin: 0; width: 36px; height: 36px; }\n  .dot { display: none; }\n  .lights { flex-basis: 100%; }\n  .card:not([data-shape=\"tall\"]) { grid-template: \"head head\" \"value photo\" / minmax(0, 1fr) auto; }\n  [data-shape=\"mid\"] .values { display: none; }\n}\n@media (max-width: 240px) and (min-height: 120px) { .about { --lines: 2; } }\n@media (max-width: 240px) and (max-height: 99px) {\n  .card { grid-template: \"head\" auto \"value\" auto / minmax(0, 1fr); row-gap: 0; }\n  .about { display: none; }\n  .value { margin-left: 0; font-size: var(--type-label-l-size, 15px); }\n}\n@media (min-width: 440px) and (min-height: 320px) {\n  .photo { width: 88px; height: 88px; border-radius: var(--shape-lg, 16px); }\n  .name { font-size: var(--type-title-size, 20px); line-height: var(--type-title-line, 26px); }\n  .value { font-size: 40px; }\n}\n@media (prefers-reduced-motion: reduce) { button { transition: none; } }",
+  "js": "// One room, only to look at: it asks for no right to control anything.\nconst SHOWN = ['measure_temperature', 'measure_humidity', 'measure_co2', 'measure_luminance', 'measure_power'];\nconst PERIOD = 'last24Hours';\nconst HISTORY_AGE = 10 * 60 * 1000;\nconst WEATHER_AGE = 6 * 60 * 60 * 1000;\n\nfunction onHomeyReady(Homey) {\n  const settings = Homey.getSettings();\n  const find = (name) => document.querySelector('.' + name);\n  const card = find('card');\n  const say = (key, words = {}) => Object.entries(words).reduce((text, [name, word]) => text.replace('{' + name + '}', word), Homey.__(key));\n  // never minus zero\n  const amount = (value, unit) => (Math.abs(value) < 0.05 ? 0 : value).toLocaleString(Homey.language(), { maximumFractionDigits: 1 }) + (unit ? ' ' + unit : '');\n\n  let name = '';\n  let weather = null;\n  let visible = true;\n  // the value on the card; the history of each value, and when it was asked for\n  let chosen = SHOWN[0];\n  const days = new Map();\n\n  // ----- what is in the room -----\n\n  const devices = () => Homey.getDeviceIds('room').map((id) => Homey.devices.get(id));\n\n  // of every kind of value the first device that has it\n  function valuesNow() {\n    const all = devices().flatMap((device) => Object.values(device.capabilities).map((cap) => ({ device: device.id, cap })));\n    return SHOWN.map((id) => all.find(({ cap }) => cap.id === id && typeof cap.value === 'number')).filter((one) => one !== undefined);\n  }\n\n  function aboutNow() {\n    const on = devices().filter((device) => device.class === 'light' && device.capabilities.onoff && device.capabilities.onoff.value === true).length;\n    const fresh = weather && (weather.at === null || Date.now() - weather.at < WEATHER_AGE);\n    const lights = on === 0 ? '' : on === 1 ? Homey.__('light') : say('lights', { n: on });\n    const word = fresh && weather.known ? Homey.__(weather.icon) : '';\n    // one without room goes as a whole\n    return Object.entries({\n      lights, dot: lights && fresh ? ' · ' : '',\n      outside: fresh ? say('outside', { t: amount(Math.round(weather.temperature), weather.unit) }) : '', sky: word && ', ' + word,\n    }).filter(([, text]) => text).map(([className, textContent]) => Object.assign(document.createElement('span'), { className, textContent }));\n  }\n\n  function show() {\n    const values = valuesNow();\n    const now = values.find(({ cap }) => cap.id === chosen) || values[0];\n    find('name').textContent = settings.room === null ? Homey.__('choose') : name;\n    find('about').replaceChildren(...(settings.room === null ? [] : aboutNow()));\n    find('value').textContent = now ? amount(now.cap.value, now.cap.units) : '';\n    showButtons(values, now);\n    showHistory(now);\n  }\n\n  // a button that stays is the same one: it keeps the focus\n  function showButtons(values, now) {\n    const group = find('values');\n    const wanted = values.length > 1 ? values : [];\n    for (const button of [...group.children]) if (!wanted.some(({ cap }) => cap.id === button.dataset.id)) button.remove();\n    wanted.forEach(({ cap }, at) => {\n      let button = [...group.children].find((one) => one.dataset.id === cap.id);\n      if (!button) {\n        button = document.createElement('button');\n        button.type = 'button';\n        button.dataset.id = cap.id;\n        button.addEventListener('click', () => { chosen = cap.id; show(); });\n        group.insertBefore(button, group.children[at] || null);\n      }\n      button.textContent = cap.title;\n      button.setAttribute('aria-pressed', String(cap.id === now.cap.id));\n    });\n  }\n\n  // ----- the last day -----\n\n  // a point without a value is a gap: the line begins again after it\n  function lineOf({ start, end, points }, low, high) {\n    let pen = 'M';\n    return points.map(({ at, value }) => {\n      if (value === null) { pen = 'M'; return ''; }\n      const x = ((at - start) / Math.max(1, end - start)) * 100;\n      const y = high === low ? 20 : 38 - ((value - low) / (high - low)) * 36;\n      const step = pen + x.toFixed(2) + ' ' + y.toFixed(2);\n      pen = 'L';\n      return step;\n    }).filter(Boolean).join(' ');\n  }\n\n  // asked for only while seen, and not again within ten minutes\n  function showHistory(now) {\n    const seen = visible && (card.dataset.shape === 'wide' || card.dataset.shape === 'tall');\n    find('history').hidden = !now;\n    if (!now || !seen) return;\n    const key = now.device + ' ' + now.cap.id;\n    const day = days.get(key);\n    if (!day || Date.now() - day.at > HISTORY_AGE) {\n      const asked = { at: Date.now(), reply: day ? day.reply : null };\n      days.set(key, asked);\n      Homey.history.get(now.device, now.cap.id, PERIOD).then((reply) => { asked.reply = reply; show(); });\n    }\n    const { reply } = days.get(key);\n    const known = reply && reply.ok ? reply.value.points.map(({ value }) => value).filter((value) => value !== null) : [];\n    const [low, high] = [Math.min(...known), Math.max(...known)];\n    find('line').setAttribute('d', known.length > 0 ? lineOf(reply.value, low, high) : '');\n    document.querySelector('figcaption').textContent = !reply ? ''\n      : known.length > 0 ? say('day', { low: amount(low, ''), high: amount(high, reply.value.unit) })\n        : Homey.__(reply.ok || reply.reason === 'none' ? 'noHistory' : 'notNow');\n  }\n\n  // ----- what comes from the dashboard -----\n\n  function fit() {\n    const { width, height } = Homey.size();\n    card.dataset.shape = height >= 180 ? 'tall' : height >= 124 ? 'mid' : width >= 320 ? 'wide' : 'small';\n    show();\n  }\n\n  async function readName() {\n    if (settings.room === null) return;\n    const reply = await Homey.zones.get(settings.room);\n    if (reply.ok) name = reply.value.name;\n    show();\n  }\n\n  Homey.on('device', show);\n  Homey.on('devices', () => { show(); if (name === '') readName(); });\n  Homey.on('size', fit);\n  Homey.on('visibility', (news) => { visible = news.visible; show(); });\n  Homey.on('weather', (reply) => { weather = reply.ok ? reply.value : null; show(); });\n  setInterval(show, HISTORY_AGE);\n\n  if (settings.photo) {\n    Homey.assets.get('photo').then((reply) => {\n      find('photo').hidden = !reply.ok;\n      if (reply.ok) find('photo').src = reply.value;\n    });\n  }\n\n  find('values').setAttribute('aria-label', Homey.__('values'));\n  fit();\n  readName().then(() => Homey.ready());\n}",
+  "texts": {
+    "en": {
+      "choose": "Choose a room",
+      "light": "1 light on",
+      "lights": "{n} lights on",
+      "outside": "Outside {t}",
+      "day": "Last 24 hours: {low} to {high}",
+      "values": "What the card shows",
+      "noHistory": "No history of this value",
+      "notNow": "The history cannot be read now",
+      "sunny": "sunny",
+      "clear_night": "clear",
+      "partly_cloudy_day": "partly cloudy",
+      "partly_cloudy_night": "partly cloudy",
+      "cloud": "cloudy",
+      "rainy": "rain",
+      "weather_snowy": "snow",
+      "thunderstorm": "thunder",
+      "foggy": "fog"
+    },
+    "nl": {
+      "choose": "Kies een kamer",
+      "light": "1 lamp aan",
+      "lights": "{n} lampen aan",
+      "outside": "Buiten {t}",
+      "day": "Laatste 24 uur: {low} tot {high}",
+      "values": "Wat de kaart toont",
+      "noHistory": "Geen geschiedenis van deze waarde",
+      "notNow": "De geschiedenis is nu niet te lezen",
+      "sunny": "zonnig",
+      "clear_night": "helder",
+      "partly_cloudy_day": "half bewolkt",
+      "partly_cloudy_night": "half bewolkt",
+      "cloud": "bewolkt",
+      "rainy": "regen",
+      "weather_snowy": "sneeuw",
+      "thunderstorm": "onweer",
+      "foggy": "mist"
+    }
+  }
+}

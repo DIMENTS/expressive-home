@@ -1,0 +1,45 @@
+{
+  "floors": [
+    {
+      "id": "inside", "name": "inside", "w": 1000, "h": 400,
+      "rooms": [
+        { "id": "room-garage", "name": "garage", "shape": { "x": 26, "y": 26, "w": 88, "h": 254, "round": 6 } },
+        { "id": "room-bedroom", "name": "bedroom", "shape": { "x": 120, "y": 26, "w": 212, "h": 254, "round": 6 } },
+        { "id": "room-bathroom", "name": "bathroom", "shape": { "x": 338, "y": 26, "w": 142, "h": 118, "round": 6 } },
+        { "id": "room-kitchen", "name": "kitchen", "shape": { "x": 338, "y": 176, "w": 262, "h": 104, "round": 6 } },
+        { "id": "room-living", "name": "living", "shape": { "x": 606, "y": 26, "w": 214, "h": 254, "round": 6 } },
+        { "id": "room-cab", "name": "cab", "shape": { "points": [[826,46],[829,36],[836,29],[846,26],[883,26],[903,29],[922,39],[940,54],[954,74],[965,98],[972,125],[974,153],[972,181],[965,208],[954,232],[940,252],[922,267],[903,277],[883,280],[846,280],[836,277],[829,270],[826,260]] } },
+        { "id": "room-awning", "name": "awning", "shape": { "x": 560, "y": 304, "w": 330, "h": 86, "round": 16 }, "dash": true }
+      ],
+      "shapes": [
+        { "id": "shape-1", "shape": { "points": [[16,44],[20,30],[30,20],[44,16],[883,16],[903,19],[922,26],[939,39],[954,56],[967,77],[976,101],[982,126],[984,153],[982,180],[976,205],[967,229],[954,250],[939,267],[922,280],[903,287],[883,290],[44,290],[30,286],[20,276],[16,262]] }, "line": "wall", "fill": true },
+        { "id": "shape-2", "shape": { "x": 372, "y": 246, "w": 44, "h": 22, "round": 6 }, "line": "thin" },
+        { "id": "shape-3", "shape": { "x": 927, "y": 76, "w": 36, "h": 36, "round": 18 }, "line": "thin" }
+      ],
+      "items": [
+        { "id": "item-4", "kind": "bed", "x": 131, "y": 36, "w": 187, "h": 80, "turn": 270 },
+        { "id": "item-5", "kind": "bed", "x": 131, "y": 190, "w": 187, "h": 80, "turn": 270 },
+        { "id": "item-6", "kind": "shower", "x": 422, "y": 34, "w": 50, "h": 50, "turn": 0 },
+        { "id": "item-7", "kind": "toilet", "x": 350, "y": 94, "w": 32, "h": 42, "turn": 180 },
+        { "id": "item-8", "kind": "counter", "x": 346, "y": 240, "w": 200, "h": 34, "turn": 180 },
+        { "id": "item-9", "kind": "hob", "x": 456, "y": 244, "w": 56, "h": 26, "turn": 180 },
+        { "id": "item-10", "kind": "fridge", "x": 556, "y": 186, "w": 38, "h": 88, "turn": 90 },
+        { "id": "item-11", "kind": "table", "x": 660, "y": 96, "w": 80, "h": 70, "turn": 0 },
+        { "id": "item-12", "kind": "sofa", "x": 776, "y": 40, "w": 36, "h": 130, "turn": 90 },
+        { "id": "item-13", "kind": "sofa", "x": 640, "y": 236, "w": 90, "h": 36, "turn": 180 },
+        { "id": "item-14", "kind": "chair", "x": 852, "y": 62, "w": 73, "h": 64, "turn": 270 },
+        { "id": "item-15", "kind": "chair", "x": 852, "y": 180, "w": 73, "h": 64, "turn": 270 }
+      ],
+      "doors": [
+        { "id": "door-16", "kind": "door", "x1": 16, "y1": 110, "x2": 16, "y2": 190, "hinge": "start", "side": -1 },
+        { "id": "door-17", "kind": "door", "x1": 752, "y1": 290, "x2": 812, "y2": 290, "hinge": "end", "side": 1 },
+        { "id": "door-18", "kind": "door", "x1": 480, "y1": 98, "x2": 480, "y2": 138, "hinge": "start", "side": -1 },
+        { "id": "door-19", "kind": "window", "x1": 170, "y1": 16, "x2": 280, "y2": 16, "hinge": "start", "side": 1 },
+        { "id": "door-20", "kind": "window", "x1": 170, "y1": 290, "x2": 280, "y2": 290, "hinge": "start", "side": -1 },
+        { "id": "door-21", "kind": "window", "x1": 430, "y1": 290, "x2": 530, "y2": 290, "hinge": "start", "side": -1 },
+        { "id": "door-22", "kind": "window", "x1": 640, "y1": 16, "x2": 750, "y2": 16, "hinge": "start", "side": 1 }
+      ],
+      "texts": []
+    }
+  ]
+}

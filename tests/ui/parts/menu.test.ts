@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest';
 import '../../../src/ui/parts/menu';
-import { MhMenu, type MenuGroup } from '../../../src/ui/parts/menu';
+import { MhMenu, menuShown, type MenuGroup } from '../../../src/ui/parts/menu';
 import { createTranslate } from '../../../src/i18n';
 import { key, mount, record, settle } from '../../helpers/mount';
 
@@ -275,3 +275,125 @@ test('arrow keys move through menuitemcheckbox items and toggling keeps focus in
   expect(all[2]!.getAttribute('aria-checked')).toBe('true');
 });
 
+
+// ----- a choice that cannot be made, with the reason under it -----
+
+const REASON = 'Een ingeklapte sectie toont altijd haar kop.';
+const explained = (reason: string | null = REASON): MenuGroup[] => [
+  {
+    kind: 'checks', id: 'display', title: 'Weergave', items: [
+      { id: 'toggle-folded', label: 'Ingeklapt', checked: true },
+      { id: 'toggle-heading', label: 'Kop tonen', checked: true, disabled: true, ...(reason === null ? {} : { reason }) },
+      { id: 'toggle-frame', label: 'Kader tonen', checked: true },
+    ],
+  },
+];
+const boxes = (menu: MhMenu) => [...menu.shadowRoot!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+
+test('a disabled choice with a reason shows it under its name and is described by it', async () => {
+  const menu = await open({ groups: explained() });
+  const [first, heading] = boxes(menu);
+  const described = heading!.getAttribute('aria-describedby')!;
+  const reason = menu.shadowRoot!.getElementById(described)!;
+  expect(reason.textContent).toBe(REASON);
+  expect(heading!.contains(reason)).toBe(true);
+  expect(heading!.getAttribute('aria-disabled')).toBe('true');
+  // the reason is said after the name, not as part of it
+  expect(heading!.getAttribute('aria-label')).toBe('Kop tonen');
+  expect(first!.hasAttribute('aria-describedby')).toBe(false);
+  // it can be read: only the choice itself is faded
+  const css = MhMenu.styles.map((s) => ('cssText' in s ? s.cssText : '')).join('\n');
+  expect(css).toMatch(/\.item\.explained\[aria-disabled="true"\]\s*\{[^}]*opacity:\s*1/);
+  expect(css).toMatch(/\.explained \.faded[^{]*\{[^}]*opacity:\s*var\(--state-disabled-content\)/);
+});
+
+test('two choices with a reason each have their own', async () => {
+  const second: MenuGroup = { kind: 'items', id: 'more', title: '', items: [{ id: 'toggle-heading', label: 'Niet in de balk', checked: null, disabled: true, reason: 'Het Overzicht staat altijd in de balk.' }] };
+  const menu = await open({ groups: [...explained(), second] });
+  const reasons = [...menu.shadowRoot!.querySelectorAll('[aria-describedby]')].map((choice) => menu.shadowRoot!.getElementById(choice.getAttribute('aria-describedby')!)!.textContent);
+  expect(reasons).toEqual([REASON, 'Het Overzicht staat altijd in de balk.']);
+});
+
+test('the arrows stop at a disabled choice with a reason, and a tap or Enter does nothing', async () => {
+  const menu = await open({ groups: explained() });
+  const selected = record(menu, 'select');
+  const closes = record(menu, 'close');
+  const all = boxes(menu);
+  expect(focused()).toBe(all[0]);
+  key(all[0]!, 'ArrowDown');
+  expect(focused()).toBe(all[1]);
+  expect(all.filter((item) => item.getAttribute('tabindex') === '0')).toEqual([all[1]]);
+  all[1]!.click();
+  key(all[1]!, 'Enter');
+  key(all[1]!, ' ');
+  expect(selected).toEqual([]);
+  expect(closes).toEqual([]);
+  key(all[1]!, 'ArrowDown');
+  expect(focused()).toBe(all[2]);
+});
+
+test('a menu opens on the first choice that can be made, not on one that only explains itself', async () => {
+  const [group] = explained() as [Extract<MenuGroup, { kind: 'checks' }>];
+  const menu = await open({ groups: [{ ...group, items: group.items.slice(1) }] });
+  expect(focused()).toBe(boxes(menu)[1]);
+  // with nothing to choose the reason is still in reach
+  menu.groups = [{ kind: 'items', id: 'bar', title: '', items: [{ id: 'not-in-bar', label: 'Niet in de balk', checked: null, disabled: true, reason: 'Het Overzicht staat altijd in de balk.' }] }];
+  await settle(menu);
+  expect(focused()).toBe(items(menu)[0]);
+});
+
+test('a disabled choice without a reason, and a reason on one that can be made, change nothing', async () => {
+  const menu = await open({ groups: explained(null) });
+  const all = boxes(menu);
+  expect(all[1]!.className).toBe('item');
+  expect([...all[1]!.attributes].map((a) => a.name).sort()).toEqual([...all[0]!.attributes].map((a) => a.name).concat('aria-disabled').sort());
+  expect(all[1]!.innerHTML.replaceAll('Kop tonen', 'Ingeklapt')).toBe(all[0]!.innerHTML);
+  key(all[0]!, 'ArrowDown');
+  expect(focused()).toBe(all[2]);
+  menu.groups = [{ kind: 'items', id: 'one', title: '', items: [{ id: 'a', label: 'Naar voren', checked: null, reason: REASON }] }];
+  await settle(menu);
+  expect(menu.shadowRoot!.textContent).not.toContain(REASON);
+  expect(items(menu)[0]!.hasAttribute('aria-describedby')).toBe(false);
+});
+
+// ----- whether a menu is open anywhere on the page -----
+
+test('the page knows whether a floating menu is open', async () => {
+  expect(menuShown()).toBe(false);
+  const closed = await open({ open: false });
+  expect(menuShown()).toBe(false);
+  closed.open = true;
+  await settle(closed);
+  expect(menuShown()).toBe(true);
+  const other = await open();
+  closed.open = false;
+  await settle(closed);
+  expect(menuShown()).toBe(true);
+  // taken away while it was open
+  other.remove();
+  expect(menuShown()).toBe(false);
+  // open for the second time, and closed again
+  closed.open = true;
+  await settle(closed);
+  expect(menuShown()).toBe(true);
+  closed.open = false;
+  await settle(closed);
+  expect(menuShown()).toBe(false);
+});
+
+test('a menu that opens after it was taken away does not count, one that moves on the page does', async () => {
+  const gone = await open({ open: false });
+  gone.remove();
+  gone.open = true;
+  await settle(gone);
+  expect(menuShown()).toBe(false);
+  const moved = await open();
+  const elsewhere = document.createElement('div');
+  document.body.append(elsewhere);
+  elsewhere.append(moved);
+  await settle(moved);
+  expect(menuShown()).toBe(true);
+  const closes = record(moved, 'close');
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+  expect(closes).toHaveLength(1);
+});

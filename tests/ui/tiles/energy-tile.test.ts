@@ -254,6 +254,14 @@ test('narrow: a number too long beside the bolt lets the bolt go, then gets smal
     tile.density = 'comfortable';
     await settleAll(tile);
     expect(shown(tile)).toEqual({ kwh: '4,8', bolt: true, small: false });
+    // drawn once more while it was away, it still follows its width when it is back
+    tile.remove();
+    tile.requestUpdate();
+    await settleAll(tile);
+    document.body.append(tile);
+    await settleAll(tile);
+    await resize(tile, 8);
+    expect(shown(tile)).toEqual({ kwh: '4,8', bolt: false, small: true });
   } finally {
     restore();
   }

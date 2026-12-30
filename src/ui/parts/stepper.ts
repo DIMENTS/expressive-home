@@ -1,5 +1,5 @@
 import { LitElement, css, html, type PropertyValues } from 'lit';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './icon';
 
 /** A value with a button for less and one for more; it reports `step` with -1 or 1 and shows what it is given. */
@@ -45,16 +45,16 @@ export class MhStepper extends LitElement {
 
   static override styles = [sharedStyles, css`
     :host { display: block; min-width: 0; }
-    .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+    .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; ${keptLetters} }
     button {
       all: unset; box-sizing: border-box; width: var(--control-step-width); height: var(--control-height); display: grid; place-items: center; cursor: pointer;
-      border-radius: var(--control-radius); background: var(--control-bg); touch-action: manipulation; user-select: none; -webkit-user-select: none;
+      border-radius: var(--control-radius); background: var(--_control, var(--control-bg)); box-shadow: inset 0 0 0 var(--photo-edge-width) var(--photo-control-edge); touch-action: manipulation; user-select: none; -webkit-user-select: none;
       transition: background-color var(--motion-effects), border-radius var(--motion-spatial), opacity var(--motion-effects);
       --icon-size: var(--icon-m);
     }
     :host([large]) button { width: var(--control-large-height); height: var(--control-large-height); --icon-size: var(--icon-l); }
-    :host([large]) .more { background: var(--control-main-bg); color: var(--control-main-fg); border-radius: var(--control-large-radius); }
-    button:not([aria-disabled="true"]):hover { background: color-mix(in srgb, currentColor var(--control-hover), transparent); }
+    :host([large]) .more { background: var(--control-main-bg); color: var(--control-main-fg); border-radius: var(--control-large-radius); box-shadow: none; }
+    button:not([aria-disabled="true"]):hover { background: color-mix(in srgb, currentColor var(--control-hover), var(--_control, transparent)); }
     :host([large]) .more:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--control-main-fg) var(--state-hover), var(--control-main-bg)); }
     button:not([aria-disabled="true"]):active { border-radius: var(--control-radius-pressed); }
     button[aria-disabled="true"] { cursor: default; opacity: var(--state-disabled-content); }
@@ -87,7 +87,7 @@ export class MhStepper extends LitElement {
     const stop = (event: Event): void => event.stopPropagation();
     const button = (kind: 'less' | 'more', icon: string, steps: -1 | 1, atEnd: boolean) => html`<button type="button" class="hit ${kind}" aria-label=${this[kind]}
       aria-disabled=${atEnd ? 'true' : 'false'} @click=${() => this.step(steps, atEnd)}><mh-icon name=${icon}></mh-icon></button>`;
-    return html`<div class="row" @pointerdown=${stop} @click=${stop} @contextmenu=${stop}>
+    return html`<div class="row" data-own-swipe @pointerdown=${stop} @click=${stop} @contextmenu=${stop}>
       ${button('less', 'remove', -1, this.atLeast)}<span class="value">${this.value}<span class="unit">${this.unit}</span></span>${button('more', 'add', 1, this.atMost)}
       <span class="unseen" role="status">${this.said}</span></div>`;
   }

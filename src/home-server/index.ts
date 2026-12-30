@@ -19,24 +19,34 @@ import { qrCode } from './qr';
 import { createHomeServer, isLocalHost } from './server';
 import { boardChoices, cameraChoices, tabletChoices, type FlowChoice } from './wall-choices';
 import type { WallAction, WallResult } from './wall-tablets';
+import { heldByWidgets } from '../files/held';
+import { createSharedFiles } from './files';
 import { createSharedLayouts } from './shared-layouts';
 import { createSharedLooks, type ThemeChoice } from './shared-looks';
 import { looksFromStore, looksToStore } from '../theme/full-themes';
 import { createDocuments } from './documents';
 import { createDoor } from './door';
+import { createSharedTemplates } from './shared-templates';
 import { createSharedWidgets } from './shared-widgets';
+import type { TemplateShelf } from '../templates/kept';
+import { usedByTiles } from '../templates/library';
+import { lookMark } from '../theme/look-mark';
+import { createUserdata } from './userdata';
+import { createWidgetStores } from './widget-stores';
 import { apiPath, createAppWidgets } from './app-widgets';
 import { createCalendars, placedCalendar } from './calendars';
 import { createHubLive, listedFrom, placedAppWidgets, type LiveSession, type LiveState } from './app-live';
 import type { ModePreference } from '../theme/types';
 import type { HomeySnapshot } from '../homey/types';
 import type { HubLayout } from '../layout/types';
+import '../i18n/english';
 import { createTranslate, type Language } from '../i18n';
+import { placedStores, storeRights } from '../widgets/stores';
 
 /** The part of `this.homey` of the Homey Apps SDK that the app uses. */
 export interface HomeySdk {
   version: string;
-  settings: { get(key: string): unknown; set(key: string, value: unknown): void };
+  settings: { get(key: string): unknown; set(key: string, value: unknown): void; unset(key: string): void };
   api: { getOwnerApiToken(): Promise<string>; getLocalUrl(): Promise<string> };
   cloud: { getHomeyId(): Promise<string>; getLocalAddress(): Promise<string> };
   flow?: { getTriggerCard(id: string): ButtonCard };
@@ -53,6 +63,8 @@ export interface StartOptions {
   createClient?(): Promise<HomeyClient>;
   /** The folder with the files of the dashboard. */
   folder: string;
+  /** The folder for what the house itself adds, such as photos; without one it cannot. */
+  userdata?: string;
   port: number;
   /** How long the hub may take to answer a request with the key for flows. */
   hubTimeout?: number;
@@ -64,13 +76,55 @@ export interface StartOptions {
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2',
   '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
 };
-const KEYS = { calendars: 'calendars', recording: 'recordedHistory', record: 'recordHistory', devices: 'pairedDevices', layouts: 'sharedLayouts', looks: 'sharedLooks', looksFull: 'sharedLooksFull', looksCss: 'sharedLooksCss', looksTakenIn: 'sharedLooksTakenIn', widgets: 'sharedWidgets', homeyId: 'homeyId', night: 'wallNight', flowKey: 'flowKey', address: 'homeAddress', buttons: 'dashboardButtons' } as const;
+const KEYS = { calendars: 'calendars', recording: 'recordedHistory', record: 'recordHistory', devices: 'pairedDevices', layouts: 'sharedLayouts', looks: 'sharedLooks', looksFull: 'sharedLooksFull', looksCss: 'sharedLooksCss', looksTakenIn: 'sharedLooksTakenIn', looksLive: 'sharedLooksLive', widgets: 'sharedWidgets', homeyId: 'homeyId', night: 'wallNight', flowKey: 'flowKey', address: 'homeAddress', buttons: 'dashboardButtons', layoutsKept: 'sharedLayoutsKept', layoutsPanels: 'sharedLayoutsPanels', widgetsKept: 'sharedWidgetsKept', files: 'sharedFiles', filesKey: 'filesKey', stores: 'widgetStores', templates: 'sharedTemplates', looksTemplates: 'sharedLooksTemplates' } as const;
 const HUB_MS = 10_000;
+/** What only happens after this long keeps no app alive that has nothing else to do. */
+const LONG_MS = 3_600_000;
 /** The settings do not wait longer than this for the address of the hub. */
 export const ADDRESS_MS = 3000;
 /** Stands in for the address of the hub: the client checks its shape, and the library gets the real one. */
 const OWN_ADDRESS = '127.0.0.1';
+
+/**
+ * A copy of what an app of before does not know, for who goes back to one. It is never in the way of what it is a copy of:
+ * one that cannot be kept is taken away, as an old one would bring back what is long gone.
+ */
+function copyUnder(homey: HomeySdk, key: string, log?: (message: string) => void) {
+  const attempt = (act: () => unknown): unknown => {
+    try {
+      return act();
+    } catch {
+      log?.(`The copy ${key} cannot be read or kept now; going back to an app of before can lose what is new`);
+      return undefined;
+    }
+  };
+  const drop = (): unknown => attempt(() => homey.settings.unset(key));
+  return {
+    load: (): unknown => attempt(() => homey.settings.get(key)),
+    save(copy: unknown): void {
+      if (copy === null) { drop(); return; }
+      if (attempt(() => { homey.settings.set(key, copy); return true; }) !== true) drop();
+    },
+  };
+}
+
+/** One of the two keys of the templates. */
+function shelfUnder(homey: HomeySdk, key: string): TemplateShelf {
+  const put = (value: unknown): void => {
+    if (value === undefined || value === null) homey.settings.unset(key);
+    else homey.settings.set(key, value);
+  };
+  return {
+    load: () => homey.settings.get(key),
+    save(value) {
+      const was = homey.settings.get(key);
+      put(value);
+      return () => put(was);
+    },
+  };
+}
 
 /** Files of one folder, never outside it. */
 export function filesOf(folder: string) {
@@ -227,21 +281,42 @@ export async function startHomeServer(options: StartOptions) {
     awayCode: () => String(randomInt(100_000_000)).padStart(8, '0'),
     fingerprint: (token) => createHash('sha256').update(token).digest('hex'),
   });
-  const layouts = createSharedLayouts({ load: () => homey.settings.get(KEYS.layouts), save: (doc) => homey.settings.set(KEYS.layouts, doc) });
-  // whole themes of format 2 apart, with a shadow in the place a hub of 1.1 reads, and the CSS and the themes taken in
-  // from someone else apart again: going back loses nothing
+  const layouts = createSharedLayouts({ load: () => homey.settings.get(KEYS.layouts), save: (doc) => homey.settings.set(KEYS.layouts, doc), kept: copyUnder(homey, KEYS.layoutsKept, log), panels: copyUnder(homey, KEYS.layoutsPanels, log) });
+  // whole themes of format 2 apart, with a shadow in the place a hub of 1.1 reads, and the CSS, the themes taken in from
+  // someone else and what follows something apart again: going back loses nothing
   const looks = createSharedLooks({
-    load: () => looksFromStore(homey.settings.get(KEYS.looks), homey.settings.get(KEYS.looksFull), homey.settings.get(KEYS.looksCss), homey.settings.get(KEYS.looksTakenIn)),
+    load: () => looksFromStore(homey.settings.get(KEYS.looks), homey.settings.get(KEYS.looksFull), homey.settings.get(KEYS.looksCss), homey.settings.get(KEYS.looksTakenIn), homey.settings.get(KEYS.looksLive)),
     save: (doc) => {
       const stored = looksToStore(doc);
       // what an older version cannot read first: an app that stops halfway leaves shadows that still have it
+      if (stored.live) homey.settings.set(KEYS.looksLive, stored.live);
+      else homey.settings.unset(KEYS.looksLive);
       homey.settings.set(KEYS.looksTakenIn, stored.takenIn);
       homey.settings.set(KEYS.looksCss, stored.css);
       homey.settings.set(KEYS.looksFull, stored.full);
       homey.settings.set(KEYS.looks, stored.doc);
     },
   });
-  const widgets = createSharedWidgets({ load: () => homey.settings.get(KEYS.widgets), save: (doc) => homey.settings.set(KEYS.widgets, doc) });
+  const widgets = createSharedWidgets({ load: () => homey.settings.get(KEYS.widgets), save: (doc) => homey.settings.set(KEYS.widgets, doc), kept: copyUnder(homey, KEYS.widgetsKept, log) });
+  const templates = createSharedTemplates({
+    library: shelfUnder(homey, KEYS.templates), chosen: shelfUnder(homey, KEYS.looksTemplates), themes: () => looks.get().themes.map(({ id }) => id),
+    lookOf(theme) {
+      const file = looks.get().themes.find(({ id }) => id === theme);
+      return file ? lookMark(file) : null;
+    },
+    used: () => usedByTiles(Object.values(layouts.get().layouts)),
+  });
+  const userdata = options.userdata === undefined ? null : createUserdata({
+    folder: options.userdata, load: () => homey.settings.get(KEYS.filesKey), save: (key) => homey.settings.set(KEYS.filesKey, key), random: randomBytes, log,
+  });
+  const library = userdata && createSharedFiles({
+    load: () => homey.settings.get(KEYS.files), save: (doc) => homey.settings.set(KEYS.files, doc), userdata, now: () => Date.now(), random: randomBytes,
+    held: () => heldByWidgets(Object.values(layouts.get().layouts)),
+    setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), log,
+  });
+  // before anybody can ask for them; without a folder that can be written in everything else is there all the same
+  const files = library && await library.ready() ? library : null;
+  if (!files) library?.stop();
   const night = createNight({ load: () => homey.settings.get(KEYS.night), save: (value) => homey.settings.set(KEYS.night, value), now: () => Date.now() });
   const ownAddress = addressOf(homey, options.addressTimeout ?? ADDRESS_MS);
   let localUrl: string | null = null;
@@ -329,10 +404,24 @@ export async function startHomeServer(options: StartOptions) {
     },
     log,
   });
-  // the door for a device away from home: the same documents, pairing, widgets of apps, calendars and who is home, through the cloud
+  const hubId = (): string | null => homeyId ?? hub.snapshot()?.homeyId ?? null;
+  const widgetStores = userdata && createWidgetStores({
+    load: () => homey.settings.get(KEYS.stores), save: (index) => homey.settings.set(KEYS.stores, index), boot: randomBytes(6).toString('hex'), disk: userdata,
+    placed: () => placedStores(layouts.get().layouts[hubId() ?? '']), rights: (widget) => storeRights(widget, widgets.get().widgets), now: () => Date.now(),
+    setTimeout: (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      if (ms > LONG_MS) timer.unref();
+      return timer;
+    },
+    clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), log,
+  });
+  // as with the files: known before anybody can ask
+  const stores = widgetStores && await widgetStores.ready ? widgetStores : null;
+  // the door for a device away from home: the same documents, pairing, widgets of apps, calendars, who is home and what widgets keep, through the cloud
   const door = createDoor({
-    pairing, documents: createDocuments({ layouts, looks, widgets }), now: () => Date.now(), boot: randomBytes(6).toString('hex'), appWidgets, appLive, calendars,
-    people: { homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null, read: () => hub.readPeople() },
+    pairing, documents: createDocuments({ layouts, looks, widgets, templates, ...(files ? { files } : {}) }), ...(files ? { files } : {}), ...(stores ? { stores } : {}),
+    now: () => Date.now(), boot: randomBytes(6).toString('hex'), appWidgets, appLive, calendars,
+    people: { homeyId: hubId, read: () => hub.readPeople() },
     setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   });
   const cameras = createCameras({
@@ -345,8 +434,8 @@ export async function startHomeServer(options: StartOptions) {
     log,
   });
   const http = createHomeServer({
-    timeZone,
-    appWidgets, appLive, calendars, cameras, pairing, layouts, looks, widgets, night, flowKey, buttons, build: () => build, hub, file: filesOf(options.folder), homeyId: () => homeyId ?? hub.snapshot()?.homeyId ?? null,
+    timeZone, ...(files ? { files } : {}), ...(stores ? { stores } : {}),
+    appWidgets, appLive, calendars, cameras, pairing, layouts, looks, widgets, templates, night, flowKey, buttons, build: () => build, hub, file: filesOf(options.folder), homeyId: hubId,
     setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (handle) => clearInterval(handle as ReturnType<typeof setInterval>), log,
   });
   await new Promise<void>((done, fail) => {
@@ -375,11 +464,13 @@ export async function startHomeServer(options: StartOptions) {
   // a calendar widget that is placed: its calendars are fetched now, not at the next round
   let calendarPlaced = placedCalendar(layouts.get());
   const stopLayouts = layouts.subscribe(() => {
+    stores?.layoutsChanged();
     void recorder.refresh();
     const placed = placedCalendar(layouts.get());
     if (placed && !calendarPlaced) void calendars.refresh();
     calendarPlaced = placed;
   });
+  const stopWidgets = widgets.subscribe(() => stores?.widgetsChanged());
   hub.start();
   void buttons.refresh();
   void recorder.start();
@@ -456,8 +547,11 @@ export async function startHomeServer(options: StartOptions) {
       await recorder.wipe();
       if (homey.settings.get(KEYS.record) !== false) void recorder.start();
     },
-    /** Every device back in Rustig, from the settings of the app. */
-    resetLooks: (): void => { looks.reset(); },
+    /** Every device back in Rustig, from the settings of the app; no template is drawn any more either. */
+    resetLooks(): void {
+      templates.pause();
+      looks.reset();
+    },
     night: (): NightWord | null => night.get(),
     build: (): string => build,
     /** The calendars for the settings of the app: names, colours and how they are doing; never a link. */
@@ -466,16 +560,22 @@ export async function startHomeServer(options: StartOptions) {
     removeCalendar: (id: string) => calendars.remove(id),
     /** An answer of the door for a device away from home; never throws. */
     door: (body: unknown): Promise<Record<string, unknown>> => door.handle(body),
+    /** The files of the house; null when there is no place to keep them. */
+    files,
     async close(): Promise<void> {
       cameras.clear();
       recorder.stop();
       calendars.stop();
+      files?.stop();
       stopObserving();
       stopLayouts();
+      stopWidgets();
       hub.stop();
       await http.close();
       door.stop();
       appLive.stop();
+      // nobody changes anything any more: what still waited is written
+      await stores?.close();
     },
   };
 }

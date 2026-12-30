@@ -1,6 +1,7 @@
 import { SECTION_ORDER, sectionId, type SectionKind } from '../dashboard/types';
 import { isHomeyId, isIPv4 } from '../homey/routes';
-import { LIMITS } from '../layout/types';
+import { hasLater, keepLater, keepPages, panelsIn } from '../layout/keep-widgets';
+import { LIMITS, type HubLayout } from '../layout/types';
 import { isValidSeed } from '../theme/engine';
 import { MODE_PREFERENCES, type ThemeSettings } from '../theme/types';
 import { normalizeWall } from '../wall/settings';
@@ -8,6 +9,11 @@ import { createDefaultConfig, SECTION_ID, type AppConfig, type ConfigStore } fro
 import { normalizeLayouts } from './layout-normalize';
 
 export const STORAGE_KEY = 'dashboard.config';
+/** A copy of the layouts while they hold what a page of 1.8 does not know: such a page rewrites the key above without it. */
+export const KEPT_KEY = 'dashboard.config.kept';
+
+/** Which dashboards are for a small panel: a page that does not know those rewrites both keys above without that. */
+export const PANELS_KEY = 'dashboard.config.panels';
 
 const MODES: readonly ThemeSettings['mode'][] = MODE_PREFERENCES;
 const DENSITIES: ThemeSettings['density'][] = ['comfortable', 'compact'];
@@ -80,16 +86,72 @@ export function createLocalConfigStore(storage: Pick<Storage, 'getItem' | 'setIt
     try {
       const text = storage.getItem(STORAGE_KEY);
       if (text === null) return createDefaultConfig();
-      return normalize(JSON.parse(text));
+      const config = normalize(JSON.parse(text));
+      const kept = copy();
+      // what comes back stands where it usually does, so that a layout nobody changed is still the same
+      if (hasLater(kept)) config.layouts = normalizeLayouts(keepLater(config.layouts, kept));
+      const panels = panelsIn(under(PANELS_KEY));
+      if (panels) config.layouts = normalizeLayouts(keepPages(config.layouts, panels));
+      return config;
     } catch {
       return createDefaultConfig();
     }
   }
 
+  /** The layouts as this version saved them last, when it had to keep a copy. */
+  const copy = (): Record<string, HubLayout> => under(KEPT_KEY);
+
+  function under(key: string): Record<string, HubLayout> {
+    try {
+      return normalizeLayouts(JSON.parse(storage.getItem(key) ?? 'null'));
+    } catch {
+      return {};
+    }
+  }
+
+  /** Whether there is a copy now. An older one never stays: it would bring back what was taken away since. */
+  function keepCopy(layouts: Record<string, HubLayout>): boolean {
+    if (hasLater(layouts)) {
+      try {
+        storage.setItem(KEPT_KEY, JSON.stringify(layouts));
+        return true;
+      } catch {
+        // no room for it: the dashboards themselves go first
+      }
+    }
+    storage.removeItem(KEPT_KEY);
+    return false;
+  }
+
+  /** The same for which dashboards are for a small panel. */
+  function keepPanels(layouts: Record<string, HubLayout>): void {
+    const panels = panelsIn(layouts);
+    if (panels) {
+      try {
+        storage.setItem(PANELS_KEY, JSON.stringify(panels));
+        return;
+      } catch {
+        // no room for it
+      }
+    }
+    storage.removeItem(PANELS_KEY);
+  }
+
   const load = async (): Promise<AppConfig> => read();
 
   async function save(config: AppConfig): Promise<void> {
-    storage.setItem(STORAGE_KEY, JSON.stringify(config));
+    const text = JSON.stringify(config);
+    // the copy first: a page that stops halfway leaves one that still has everything
+    const kept = keepCopy(config.layouts);
+    keepPanels(config.layouts);
+    try {
+      storage.setItem(STORAGE_KEY, text);
+    } catch (error) {
+      if (!kept) throw error;
+      // the copy can be what takes the room
+      storage.removeItem(KEPT_KEY);
+      storage.setItem(STORAGE_KEY, text);
+    }
   }
 
   async function clearConnection(): Promise<AppConfig> {

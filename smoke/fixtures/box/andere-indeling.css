@@ -1,0 +1,162 @@
+/*
+ * Another layout: a terminal. Every tile is a card of data, with what it says large above its name and the icon in the
+ * corner; a grid lies behind the page, and a section has no frame.
+ * For a theme with the base colour #12b39c, --tile-radius: 4px and --type-greeting-size: 56px. It follows light and dark by
+ * the colours of the theme.
+ */
+
+/* ----- the page ----- */
+
+::part(page) {
+  background: var(--c-surface-container-lowest) url("asset:grid") 0 0 / 32px 32px;
+}
+::part(page-backdrop) { background-image: radial-gradient(1200px 600px at 85% -10%, rgba(57, 225, 198, .16), transparent 60%); }
+::part(rail) { background: transparent; font-family: "Google Sans Flex Variable", sans-serif; }
+::part(nav-bar) { --nav-bar-bg: var(--c-surface-container-lowest); box-shadow: 0 -1px 0 color-mix(in srgb, var(--c-primary) 30%, transparent); }
+::part(rail-item active), ::part(nav-item active) { --rail-indicator-bg: color-mix(in srgb, #39e1c6 24%, var(--c-surface-container-lowest)); }
+
+::part(greeting) {
+  font-weight: 600; text-transform: uppercase; letter-spacing: 0;
+}
+::part(greeting)::after { content: ""; padding: 0 14px; background: linear-gradient(90deg, transparent 10px, color-mix(in srgb, var(--c-primary) 40%, #39e1c6) 10px) 0 54% / 100% 58% no-repeat; }
+::part(date) { color: var(--c-primary); letter-spacing: .06em; }
+::part(chip) { color: var(--c-on-surface-variant); border: 1px solid color-mix(in srgb, var(--c-outline) 60%, transparent); border-radius: 4px; --chip-bg: var(--c-surface-container-lowest); --chip-fg: var(--c-on-surface-variant); --chip-radius: 3px; }
+
+/* ----- a section: a line of code above its tiles ----- */
+
+::part(section) { background: transparent; box-shadow: none; border-radius: 4px; }
+::part(section-icon) { display: none; }
+::part(section-title) { font-family: "JetBrains Mono Variable", "Google Sans Flex Variable", monospace; font-size: .75em; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; }
+::part(section-title)::before {
+  content: ""; display: inline-block; width: 13px; height: 12px; margin-right: 14px; transform: skewX(-22deg);
+  background: linear-gradient(90deg, transparent 2px, color-mix(in srgb, var(--c-primary) 40%, #39e1c6) 2px 4px, transparent 4px 10px, color-mix(in srgb, var(--c-primary) 40%, #39e1c6) 10px 12px, transparent 12px);
+}
+::part(section-count) { color: var(--c-primary); white-space: nowrap; }
+
+/* ----- the hero: one number that glows ----- */
+
+::part(hero) {
+  background: linear-gradient(135deg, color-mix(in srgb, #39e1c6 9%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container))), color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container))); color: var(--c-on-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #39e1c6 26%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container))); border-radius: 6px;
+  --hero-wave-fg: color-mix(in srgb, var(--c-primary) 40%, #39e1c6); --hero-wave-track: color-mix(in srgb, var(--c-primary) 30%, transparent);
+}
+::part(hero-title) { font-size: .75em; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--c-on-surface-variant); }
+::part(hero-number) {
+  font-weight: 600; font-size: 19cqw; line-height: .87; letter-spacing: -.01em; margin-bottom: 8px;
+  color: color-mix(in srgb, var(--c-primary) 40%, #39e1c6); text-shadow: 0 0 32px rgba(57, 225, 198, .45);
+}
+@container (width < 440px) { ::part(hero-number) { font-size: 17cqw; line-height: .92; margin-bottom: 0; } }
+/*
+ * It grows with the width of the hero, but not in a wide one: that is no higher, and the wave has to stay in it. Letters can
+ * be six times those around them at most; the rest is scaled, and the line is as high as they look.
+ */
+@container (width >= 624px) { ::part(hero-number) { font-size: 6em; line-height: .97; scale: 1.23; transform-origin: 0 50%; text-shadow: 0 0 22.4px rgba(57, 225, 198, .45); } }
+@media (max-width: 600px) { ::part(hero-number) { font-size: min(17cqw, 4.2em); line-height: .92; margin-bottom: 0; } }
+::part(hero-unit) { font-size: .5em; color: var(--c-on-surface-variant); text-shadow: none; }
+::part(hero-stat) { background: color-mix(in srgb, var(--c-on-surface) 5%, transparent); color: var(--c-on-surface); border-radius: 2px; box-shadow: inset 2px 0 0 color-mix(in srgb, var(--c-primary) 40%, #39e1c6); }
+
+/* ----- a tile: a card of data ----- */
+
+::part(tile) {
+  background: color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container)); color: var(--c-on-surface-variant); border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-outline) 32%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container)));
+  --slider-fill: var(--c-outline); --slider-track: color-mix(in srgb, var(--c-outline) 24%, transparent); --tile-cell-bg: var(--c-surface-container-lowest);
+}
+::part(tile on) {
+  background: linear-gradient(160deg, color-mix(in srgb, #39e1c6 20%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container))), color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container)) 70%); color: var(--c-on-surface);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--c-primary) 40%, #39e1c6), inset 0 0 0 1px color-mix(in srgb, #39e1c6 40%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container)));
+  --slider-fill: color-mix(in srgb, var(--c-primary) 40%, #39e1c6);
+}
+::part(tile-name) { font-weight: 600; font-size: .75em; line-height: 1.3; text-transform: uppercase; letter-spacing: .04em; }
+::part(tile-state) { color: var(--c-on-surface-variant); }
+::part(tile-state kind-sensor), ::part(tile-state kind-generic), ::part(tile-state kind-humidity) { font-size: .82em; text-transform: uppercase; letter-spacing: .02em; }
+::part(tile-value) { font-weight: 500; color: var(--c-on-surface); }
+::part(tile-icon) { background: transparent; clip-path: none; color: var(--c-outline); }
+::part(tile-icon on) { color: color-mix(in srgb, var(--c-primary) 40%, #39e1c6); filter: drop-shadow(0 0 6px rgba(57, 225, 198, .7)); }
+
+/* a tile that is higher than a row: the icon goes to the corner, what it measures under its name */
+@container (height >= 76px) {
+  ::part(tile-icon) { position: absolute; top: 10px; right: 11px; width: 28px; height: 28px; }
+  ::part(tile-head) { justify-content: flex-end; }
+  ::part(tile-head wide) { justify-content: flex-start; }
+  ::part(tile-head kind-sensor) { justify-content: center; }
+  ::part(tile-head kind-multi) { min-height: 38px; align-items: flex-start; }
+  ::part(tile-value kind-sensor), ::part(tile-value kind-generic), ::part(tile-value kind-humidity), ::part(tile-value kind-tank) {
+    order: -1; font-size: 2.3em; line-height: 1.28;
+  }
+  /*
+   * The name and the line under it have a row of their own, and the value takes the first that is left: the third. Where the
+   * dashboard says something itself that line is its own, and comes after the value: at the bottom, where it stands.
+   */
+  ::part(tile-name kind-sensor), ::part(tile-name kind-generic), ::part(tile-name kind-humidity), ::part(tile-name kind-tank) { grid-row: 1; }
+  ::part(tile-state kind-sensor), ::part(tile-state kind-generic), ::part(tile-state kind-humidity), ::part(tile-state kind-tank) { grid-row: 2; }
+  /* clear of what the dashboard says under it */
+  ::part(tile-value warn wide kind-tank), ::part(tile-value unavailable wide kind-tank), ::part(tile-value unavailable wide kind-sensor) { margin-top: -3px; margin-bottom: 3px; }
+
+  /* where a wide one says something for itself, that stands beside an icon at the left */
+  ::part(tile-icon wide kind-guard), ::part(tile-icon wide kind-charger), ::part(tile-icon wide kind-car), ::part(tile-icon wide kind-mower), ::part(tile-icon wide kind-fridge), ::part(tile-icon wide kind-cooking), ::part(tile-icon wide kind-appliance) { right: auto; left: 16px; top: 12px; }
+  ::part(tile-text wide kind-guard), ::part(tile-text wide kind-charger), ::part(tile-text wide kind-car), ::part(tile-text wide kind-mower), ::part(tile-text wide kind-fridge), ::part(tile-text wide kind-cooking), ::part(tile-text wide kind-appliance) { margin-left: 48px; }
+
+  /* what is switched says so first, large and narrow */
+  ::part(tile-head kind-light), ::part(tile-head kind-switch), ::part(tile-head kind-fan), ::part(tile-head kind-climate), ::part(tile-head kind-cover) { justify-content: flex-start; align-items: flex-start; }
+  ::part(tile-text kind-light), ::part(tile-text kind-switch), ::part(tile-text kind-fan), ::part(tile-text kind-climate), ::part(tile-text kind-cover) { gap: 3px; }
+  ::part(tile-state kind-light), ::part(tile-state kind-switch), ::part(tile-state kind-fan), ::part(tile-state kind-climate), ::part(tile-state kind-cover) {
+    order: -1; flex: none; font-family: "Oswald Variable", "Google Sans Flex Variable", sans-serif; font-weight: 600; font-size: 1.3em; line-height: 1.15; text-transform: uppercase;
+  }
+  ::part(tile-state on kind-light), ::part(tile-state on kind-switch), ::part(tile-state on kind-fan), ::part(tile-state on kind-climate), ::part(tile-state on kind-cover) { color: var(--c-on-surface); }
+
+  /*
+   * A wide one has the icon at the right and its words at the left. What the dashboard says itself stands in from there, by an
+   * icon and a gap, with the state after it: that keeps as far from it, and has that much room on its left. By itself the
+   * state fills its row, and begins that much before it.
+   */
+  ::part(tile-text wide kind-light), ::part(tile-text wide kind-switch), ::part(tile-text wide kind-fan), ::part(tile-text wide kind-climate), ::part(tile-text wide kind-cover), ::part(tile-text wide kind-multi), ::part(tile-text wide kind-button), ::part(tile-text wide kind-generic), ::part(tile-text wide kind-media), ::part(tile-text wide kind-vacuum), ::part(tile-text wide kind-humidity) { flex: 1; }
+  ::part(tile-state wide kind-light), ::part(tile-state wide kind-switch), ::part(tile-state wide kind-fan), ::part(tile-state wide kind-climate), ::part(tile-state wide kind-cover), ::part(tile-state wide kind-multi), ::part(tile-state wide kind-button), ::part(tile-state wide kind-generic), ::part(tile-state wide kind-media), ::part(tile-state wide kind-vacuum), ::part(tile-state wide kind-humidity) { order: 0; flex: 1 1 0; box-sizing: border-box; width: calc(100% + 48px); justify-self: end; padding-left: 48px; }
+  ::part(tile-state wide kind-light), ::part(tile-state wide kind-switch), ::part(tile-state wide kind-fan), ::part(tile-state wide kind-climate), ::part(tile-state wide kind-cover) { grid-row: 1; transform-origin: 48px 50%; }
+}
+
+@media (max-width: 600px) { ::part(tile-icon wide kind-guard), ::part(tile-icon wide kind-charger), ::part(tile-icon wide kind-car), ::part(tile-icon wide kind-mower), ::part(tile-icon wide kind-fridge), ::part(tile-icon wide kind-cooking), ::part(tile-icon wide kind-appliance) { left: 12px; top: 10px; } ::part(tile-text wide kind-guard), ::part(tile-text wide kind-charger), ::part(tile-text wide kind-car), ::part(tile-text wide kind-mower), ::part(tile-text wide kind-fridge), ::part(tile-text wide kind-cooking), ::part(tile-text wide kind-appliance) { margin-left: 46px; } }
+/* with a line under it that the dashboard says itself a tank has less room for its value */
+@media (max-width: 600px) { ::part(tile-value warn kind-tank), ::part(tile-value unavailable kind-tank) { font-size: 1.6em; line-height: 1; } }
+/* in a narrow one a state of two numbers fits beside a battery that is almost empty */
+@container (width < 160px) and (height >= 76px) { ::part(tile-state kind-light), ::part(tile-state kind-switch), ::part(tile-state kind-fan), ::part(tile-state kind-climate), ::part(tile-state kind-cover) { font-size: 1.1em; } }
+/* in a low one the state is as small as it takes to stay beside or right under what the dashboard says there */
+@container (height < 60px) { ::part(tile-state kind-light), ::part(tile-state kind-fan) { font-size: .75em; line-height: 1.2; } ::part(tile-state kind-humidity) { flex: 1 1 0; } }
+
+/* what starts a flow: a line of the terminal, with its name before the icon */
+::part(flow) {
+  background: color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container)); color: var(--c-on-surface); border-radius: 4px;
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--c-primary) 40%, #39e1c6), inset 0 0 0 1px color-mix(in srgb, var(--c-outline) 32%, color-mix(in srgb, var(--c-surface-container-lowest) 72%, var(--c-tertiary-container)));
+}
+::part(tile-head kind-flow) { justify-content: space-between; }
+::part(tile-icon kind-flow) { order: 1; color: color-mix(in srgb, var(--c-primary) 40%, #39e1c6); }
+
+/* a camera: its picture in a thin line, and under that its name and the time as one line of the terminal */
+::part(camera-frame) { margin: 6px 6px 32px; border: 1px solid color-mix(in srgb, #39e1c6 40%, var(--c-outline)); }
+::part(tile-head kind-camera), ::part(tile-head wide kind-camera) { justify-content: flex-start; align-items: center; height: 32px; min-height: 0; padding: 0 10px; }
+::part(tile-text kind-camera) { display: flex; flex: 1; justify-content: space-between; align-items: center; gap: 10px; }
+::part(tile-name kind-camera) { color: var(--c-on-surface); }
+::part(tile-state kind-camera) { flex: none; }
+
+/* what turns in the house turns here */
+::part(tile-icon on kind-fan)::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 70%, color-mix(in srgb, var(--c-primary) 40%, #39e1c6));
+  mask-image: radial-gradient(circle closest-side, transparent 84%, black 86%);
+}
+::part(tile-icon on kind-fan) { animation: turning 4s linear infinite; }
+@keyframes turning { to { rotate: 360deg; } }
+
+/* ----- a pop-up and the rest screen ----- */
+
+::part(popup-backdrop), ::part(rest-backdrop) {
+  background-image: url("asset:grid"); background-size: 32px 32px;
+}
+::part(rest) { background: var(--c-surface-container-lowest); }
+::part(rest-backdrop)::after { content: ""; position: absolute; inset: 0; background: radial-gradient(90% 100% at 85% -10%, color-mix(in srgb, #39e1c6 18%, transparent), transparent 70%); }
+/* at night only the time is there, on black */
+::part(rest night) { background: #000000; }
+::part(rest-backdrop night) { background: none; }
+::part(rest-backdrop night)::after { background: none; }
+::part(rest-clock) { font-weight: 600; color: color-mix(in srgb, var(--c-primary) 40%, #39e1c6); text-shadow: 0 0 .16em rgba(57, 225, 198, .4); }
+::part(rest-clock night) { color: #2f7a6d; text-shadow: none; }
+::part(rest-date) { letter-spacing: .06em; }

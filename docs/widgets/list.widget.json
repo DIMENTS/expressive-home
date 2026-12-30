@@ -1,0 +1,84 @@
+{
+  "format": "expressive-home-widget",
+  "version": 2,
+  "id": "list",
+  "name": {
+    "en": "My list",
+    "nl": "Mijn lijst"
+  },
+  "description": {
+    "en": "A list to tick off, the same on every device",
+    "nl": "Een lijst om af te vinken, op elk apparaat gelijk"
+  },
+  "icon": "checklist",
+  "widgetVersion": "1.0.0",
+  "permissions": [
+    "storage",
+    "storage-away"
+  ],
+  "sizes": {
+    "cols": [
+      2,
+      4
+    ],
+    "rows": [
+      2,
+      3
+    ],
+    "panel": true
+  },
+  "settings": [
+    {
+      "id": "title",
+      "type": "text",
+      "title": {
+        "en": "Title",
+        "nl": "Titel"
+      },
+      "default": ""
+    },
+    {
+      "id": "store",
+      "type": "store",
+      "title": {
+        "en": "Keep it in",
+        "nl": "Bewaren in"
+      }
+    }
+  ],
+  "html": "<main>\n  <h1 tabindex=\"-1\"></h1>\n  <div class=\"bar\"><input class=\"new\" type=\"text\" maxlength=\"200\" autocomplete=\"off\"><button class=\"add\" type=\"button\"></button></div>\n  <p class=\"say\" role=\"status\"></p>\n  <ul></ul>\n  <button class=\"clear\" type=\"button\" disabled></button>\n</main>",
+  "css": "body { margin: 0; }\nh1, p, ul { margin: 0; padding: 0; }\nmain { box-sizing: border-box; height: 100vh; padding: var(--tile-pad, 14px); display: flex; flex-direction: column; gap: 6px; overflow-y: auto; color: var(--tile-fg); font-family: var(--font-family); font-size: var(--type-label-l-size, 15px); }\nh1 { outline: none; font-size: var(--type-label-l-size, 15px); line-height: var(--type-label-l-line, 20px); font-weight: var(--weight-strong, 600); }\n.bar { display: flex; gap: 8px; }\n.new { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border-radius: 24px; background: var(--c-surface-container-highest); color: var(--c-on-surface); }\n.new::placeholder { color: var(--c-on-surface-variant); opacity: 1; }\nbutton { all: unset; box-sizing: border-box; flex: none; min-width: 48px; min-height: 48px; padding: 0 16px; border-radius: 24px; cursor: pointer; display: grid; place-items: center;\n  font-weight: var(--weight-medium, 500); background: var(--c-secondary-container); color: var(--c-on-secondary-container); transition: opacity .15s; }\nbutton:disabled, .new:disabled { cursor: default; opacity: .5; }\n.clear { align-self: flex-start; }\n/* on a low tile it is there once it has something to do */\n@media (max-height: 200px) { .clear:disabled { display: none; } }\n.say { font-size: var(--type-body-s-size, 13px); line-height: var(--type-body-s-line, 16px); color: var(--tile-state-fg); }\n.say:empty { display: none; }\nul { list-style: none; flex: 1 0 auto; }\nlabel { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; overflow-wrap: anywhere; }\nlabel input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--c-primary); }\nlabel:has(input:checked) span { color: var(--tile-state-fg); text-decoration: line-through; }\n.new:focus-visible, button:focus-visible, label:has(:focus-visible) { outline: var(--focus-width, 3px) solid var(--focus-color, currentColor); outline-offset: -3px; border-radius: 24px; }\nlabel input:focus-visible { outline: none; }\n@media (prefers-reduced-motion: reduce) { button { transition: none; } }",
+  "js": "// Every line has a key of its own, so two devices that add something at the same moment never lose what the other added.\nconst PREFIX = 'item:';\n// each line is a question of its own, and a widget may send 200 messages per second\nconst MOST = 100;\nconst WAITING_MS = 60 * 1000;\n\nfunction onHomeyReady(Homey) {\n  const settings = Homey.getSettings();\n  const find = (selector) => document.querySelector(selector);\n  const list = find('ul');\n  // what is kept, by its key: { text, done, revision }\n  const lines = new Map();\n\n  // what came of the last thing, or that there is nothing on it\n  let news = '';\n  let fading = null;\n  const tell = () => { find('.say').textContent = Homey.__(news || (lines.size === 0 ? 'empty' : '')); };\n  function say(key) {\n    news = key;\n    clearTimeout(fading);\n    // nothing tells when a change that waited has arrived, so this does not stay\n    if (key === 'waiting') fading = setTimeout(() => say(''), WAITING_MS);\n    tell();\n  }\n  const REASONS = { full: 'full', 'too-big': 'full', 'not-allowed': 'not-allowed', gone: 'gone', conflict: 'changed', unavailable: 'notNow', none: 'choose' };\n  const why = (reason) => say(REASONS[reason] || 'failed');\n\n  // ----- reading -----\n\n  async function readLine(key) {\n    const reply = await Homey.store.get(key);\n    if (!reply.ok) return why(reply.reason);\n    const { value, revision } = reply.value;\n    if (value && typeof value.text === 'string') lines.set(key, { text: value.text, done: value.done === true, revision });\n    else lines.delete(key);\n  }\n\n  // everything at most once per second: a store that others are busy in would have this widget send too much\n  let last = 0;\n  let turn = null;\n\n  async function readAll() {\n    const reply = await Homey.store.keys(PREFIX);\n    if (!reply.ok) return why(reply.reason);\n    last = Date.now();\n    const keys = reply.value.slice(-MOST);\n    for (const key of [...lines.keys()]) if (!keys.includes(key)) lines.delete(key);\n    await Promise.all(keys.map(readLine));\n    show();\n  }\n\n  async function read(keys) {\n    if (keys.length > 20) {\n      turn = turn || setTimeout(() => { turn = null; readAll(); }, Math.max(0, last + 1000 - Date.now()));\n      return;\n    }\n    await Promise.all(keys.map(readLine));\n    show();\n  }\n\n  // ----- changing: shown at once, because the answer can take seconds; that says what came of it -----\n\n  function told(reply) {\n    if (!reply.ok) why(reply.reason); else if (reply.value.waiting) say('waiting');\n    return reply.ok;\n  }\n\n  async function add() {\n    const field = find('.new');\n    const typed = field.value;\n    const text = typed.trim();\n    if (text === '') return;\n    if (lines.size >= MOST) return say('full');\n    // a key that begins with the time puts the lines in order by itself\n    const key = PREFIX + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);\n    field.value = '';\n    lines.set(key, { text, done: false, revision: 0 });\n    say('');\n    show();\n    if (told(await Homey.store.set(key, { text, done: false }))) await readLine(key);\n    else {\n      lines.delete(key);\n      // back to where it was typed, but not over what was typed there since\n      if (field.value === '') field.value = typed;\n    }\n    show();\n  }\n\n  // the last change of a line that is on its way: the answer to an earlier one says nothing any more\n  const changes = new Map();\n\n  async function tick(key, done) {\n    const line = lines.get(key);\n    if (!line) return;\n    const change = { text: line.text, done };\n    changes.set(key, change);\n    lines.set(key, { ...line, done });\n    say('');\n    show();\n    // only when nobody else changed this line meanwhile; if somebody did, the answer has what it is now\n    let reply = await Homey.store.update(key, line.revision, change);\n    // still the same text: only the tick is another, or an earlier change of this device arrived. Then once more, from what is there now\n    if (changes.get(key) === change && reply.reason === 'conflict' && reply.value && reply.value.text === line.text) reply = await Homey.store.update(key, reply.revision, change);\n    if (changes.get(key) !== change) return;\n    changes.delete(key);\n    told(reply);\n    await readLine(key);\n    show();\n  }\n\n  async function clear() {\n    const done = [...lines.keys()].filter((key) => lines.get(key).done);\n    for (const key of done) {\n      lines.delete(key);\n      changes.delete(key);\n    }\n    say('');\n    show();\n    // the button has nothing left to do, so the focus goes on from the top\n    find('h1').focus();\n    // one change, however many lines it is\n    if (!told(await Homey.store.batch(done.map((key) => ({ remove: key }))))) await read(done);\n  }\n\n  // ----- showing: a line that stays is the same one, so that it keeps the focus -----\n\n  function rowOf(key) {\n    const row = document.createElement('li');\n    const label = document.createElement('label');\n    const box = document.createElement('input');\n    box.type = 'checkbox';\n    box.addEventListener('change', () => tick(key, box.checked));\n    label.append(box, document.createElement('span'));\n    row.dataset.key = key;\n    row.append(label);\n    return row;\n  }\n\n  function show() {\n    const keys = [...lines.keys()].sort().reverse();\n    for (const row of [...list.children]) if (!lines.has(row.dataset.key)) row.remove();\n    keys.forEach((key, at) => {\n      if (!list.children[at] || list.children[at].dataset.key !== key) list.insertBefore(rowOf(key), list.children[at] || null);\n      const { text, done } = lines.get(key);\n      list.children[at].querySelector('input').checked = done;\n      list.children[at].querySelector('span').textContent = text;\n    });\n    find('.clear').disabled = !keys.some((key) => lines.get(key).done);\n    tell();\n  }\n\n  // ----- the page -----\n\n  find('h1').textContent = settings.title || Homey.__('title');\n  find('.new').placeholder = Homey.__('new');\n  find('.new').setAttribute('aria-label', Homey.__('new'));\n  find('.add').textContent = Homey.__('add');\n  find('.clear').textContent = Homey.__('clear');\n  find('.add').addEventListener('click', add);\n  find('.clear').addEventListener('click', clear);\n  // a form is not sent from this frame, so Enter is heard by itself; not the one that ends a word somebody composes\n  find('.new').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.isComposing) add(); });\n\n  if (!settings.store) {\n    find('.new').disabled = true;\n    find('.add').disabled = true;\n    say('choose');\n    Homey.ready();\n    return;\n  }\n  // from before the first question: when that comes too early, the news says that there is something to read now\n  Homey.on('store', ({ keys, by, reason }) => {\n    // what this widget changed itself it knows already\n    if (by === 'here' && !reason) return;\n    if (reason) why(reason); else say('');\n    if (reason !== 'gone') return read(keys.filter((key) => key.startsWith(PREFIX)));\n    lines.clear();\n    show();\n  });\n  readAll().then(() => Homey.ready());\n}",
+  "texts": {
+    "en": {
+      "title": "My list",
+      "new": "New line",
+      "add": "Add",
+      "clear": "Remove what is ticked",
+      "empty": "Nothing on it yet",
+      "choose": "Choose where to keep it, in the settings of this widget",
+      "notNow": "Cannot be read now",
+      "waiting": "Your Homey did not answer at once; the change is kept and gets there by itself",
+      "changed": "This line was just changed elsewhere",
+      "full": "The list is full",
+      "not-allowed": "This device may not change the list",
+      "gone": "What was kept is no longer there",
+      "failed": "That did not work; try again in a moment"
+    },
+    "nl": {
+      "title": "Mijn lijst",
+      "new": "Nieuwe regel",
+      "add": "Toevoegen",
+      "clear": "Afgevinkte weghalen",
+      "empty": "Er staat nog niets op",
+      "choose": "Kies waar dit bewaard wordt, bij de instellingen van deze widget",
+      "notNow": "Nu niet te lezen",
+      "waiting": "Je Homey gaf niet meteen antwoord; de wijziging is bewaard en komt er vanzelf",
+      "changed": "Deze regel is net ergens anders veranderd",
+      "full": "De lijst is vol",
+      "not-allowed": "Dit apparaat mag de lijst niet veranderen",
+      "gone": "Wat bewaard was, is er niet meer",
+      "failed": "Dat lukte niet; probeer het zo nog eens"
+    }
+  }
+}

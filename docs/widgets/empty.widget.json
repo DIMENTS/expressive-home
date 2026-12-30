@@ -1,0 +1,42 @@
+{
+  "format": "expressive-home-widget",
+  "version": 2,
+  "id": "empty",
+  "name": {
+    "en": "Empty widget",
+    "nl": "Lege widget"
+  },
+  "description": {
+    "en": "A title and a line of text, to begin with",
+    "nl": "Een titel en een regel tekst, om mee te beginnen"
+  },
+  "icon": "widgets",
+  "widgetVersion": "1.0.0",
+  "permissions": [],
+  "sizes": {
+    "cols": [
+      1,
+      4
+    ],
+    "rows": [
+      1,
+      3
+    ],
+    "panel": true,
+    "full": false
+  },
+  "settings": [],
+  "html": "<main>\n  <h1></h1>\n  <p></p>\n</main>",
+  "css": "/* The values of the theme are here by name, so the widget looks like the rest and goes dark with it. */\nbody { margin: 0; }\nh1, p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\nmain { box-sizing: border-box; height: 100vh; padding: 0 var(--tile-pad, 14px); display: grid; align-content: center; overflow: hidden; color: var(--tile-fg); font-family: var(--font-family); }\nh1 { font-size: var(--type-label-l-size, 15px); line-height: var(--type-label-l-line, 20px); font-weight: var(--weight-strong, 600); }\np { font-size: var(--type-body-s-size, 13px); line-height: var(--type-body-s-line, 16px); color: var(--tile-state-fg); }",
+  "js": "// Runs once, when the page of the widget is there.\nfunction onHomeyReady(Homey) {\n  // every text is there in both languages: see `texts` in the file\n  document.querySelector('h1').textContent = Homey.__('title');\n  document.querySelector('p').textContent = Homey.__('line');\n  // until this the dashboard shows nothing of it\n  Homey.ready();\n}",
+  "texts": {
+    "en": {
+      "title": "My widget",
+      "line": "This is where it begins"
+    },
+    "nl": {
+      "title": "Mijn widget",
+      "line": "Hier begint het"
+    }
+  }
+}

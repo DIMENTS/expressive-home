@@ -5,11 +5,14 @@ import type { IconName } from '../icons/icons';
 import { phoneMedia } from '../phone';
 import { pixels } from '../pixels';
 import { themePixels } from '../theme-pixels';
-import { sharedStyles } from './shared-styles';
+import { keptLetters, sharedStyles } from './shared-styles';
 import './icon';
 
-/** `checked` null is a plain choice; a disabled one is shown but cannot be chosen; `dot` is a seed shown before the label. */
-export interface MenuItem { id: string; label: string; checked: boolean | null; icon?: IconName; disabled?: boolean; dot?: string }
+/**
+ * `checked` null is a plain choice; a disabled one is shown but cannot be chosen, and `reason` says under it why not;
+ * `dot` is a seed shown before the label.
+ */
+export interface MenuItem { id: string; label: string; checked: boolean | null; icon?: IconName; disabled?: boolean; reason?: string; dot?: string }
 export type MenuGroup =
   /** An empty title: no heading. */
   | { kind: 'items'; id: string; title: string; items: MenuItem[] }
@@ -24,10 +27,18 @@ const EDGE = themePixels('space-8');
 /** On a phone the bar at the bottom lies over the window. */
 const BAR = themePixels('nav-bar-height');
 
+/** Every menu that is open on the page. */
+const shown = new Set<MhMenu>();
+
+/** Whether a floating menu is open anywhere on the page: then a finger is for the menu, not for what lies under it. */
+export function menuShown(): boolean {
+  return shown.size > 0;
+}
+
 /**
  * A floating menu: groups of choices under a small title, with a line between groups. A group of items
  * shows each choice as a row with a tick; a group of swatches shows the preset colours and a rainbow swatch for a
- * colour of one's own. A plain choice is an action, with an icon; a disabled one is skipped. Choosing reports `select` with { group, id } and keeps the menu open, so choices can be
+ * colour of one's own. A plain choice is an action, with an icon; a disabled one is skipped, unless it has a reason to read. Choosing reports `select` with { group, id } and keeps the menu open, so choices can be
  * compared; for a swatch the id is the seed. Escape, a tap outside it, or the button that opened it close it:
  * the menu reports `close`. The arrow keys move between all choices, Home and End jump to the ends. The menu stays
  * inside the window: when it does not fit under its anchor it opens above it, otherwise it scrolls.
@@ -70,7 +81,7 @@ export class MhMenu extends LitElement {
     .menu {
       box-sizing: border-box; width: var(--section-menu-width); max-width: calc(100vw - var(--space-32)); padding: var(--space-8) 0;
       border-radius: var(--section-menu-radius); background: var(--section-menu-bg); color: var(--section-menu-fg); box-shadow: var(--shadow-overlay);
-      font-size: var(--type-body-l-size); line-height: var(--type-body-l-line); font-weight: var(--weight-regular); text-align: start;
+      font-size: var(--type-body-l-size); line-height: var(--type-body-l-line); font-weight: var(--weight-regular); text-align: start; ${keptLetters}
       transform: translate(var(--_dx, 0), var(--_dy, 0)); max-height: var(--_max, none); overflow: auto; overscroll-behavior: contain;
     }
     .title {
@@ -85,6 +96,10 @@ export class MhMenu extends LitElement {
     .item:hover { background: color-mix(in srgb, currentColor var(--state-hover), transparent); }
     .item:focus-visible, .swatch:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: calc(-1 * var(--focus-width)); }
     .item[aria-disabled="true"] { cursor: default; opacity: var(--state-disabled-content); background: none; }
+    .item.explained[aria-disabled="true"] { opacity: 1; padding-block: var(--space-8); }
+    .explained .faded, .explained .dot, .explained .lead, .explained .tick { opacity: var(--state-disabled-content); }
+    .explained .faded, .reason { display: block; }
+    .reason { font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); color: var(--c-on-surface-variant); }
     .item .grow { flex: 1; }
     .item .lead { color: var(--c-on-surface-variant); }
     .item .tick { color: var(--c-primary); }
@@ -115,9 +130,23 @@ export class MhMenu extends LitElement {
     if (this.open) this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.watchOutside();
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.watchOutside();
+  }
+
+  /** While it is open on the page, a tap beside it closes it and the page knows that it is there. */
+  private watchOutside(): void {
     document.removeEventListener('pointerdown', this.onOutside, true);
+    shown.delete(this);
+    if (!this.open || !this.isConnected) return;
+    document.addEventListener('pointerdown', this.onOutside, true);
+    shown.add(this);
   }
 
   protected override updated(changed: PropertyValues<this>): void {
@@ -125,9 +154,8 @@ export class MhMenu extends LitElement {
     for (const dot of this.shadowRoot?.querySelectorAll<HTMLElement>('[data-dot]') ?? []) dot.style.setProperty('--_dot', dot.dataset['dot'] ?? '');
     for (const swatch of this.shadowRoot?.querySelectorAll<HTMLElement>('[data-seed]') ?? []) swatch.style.setProperty('--_seed', swatch.dataset['seed'] ?? '');
     if (changed.has('open')) {
-      document.removeEventListener('pointerdown', this.onOutside, true);
+      this.watchOutside();
       if (this.open) {
-        document.addEventListener('pointerdown', this.onOutside, true);
         this.place();
         this.moveToStart();
       }
@@ -144,7 +172,7 @@ export class MhMenu extends LitElement {
   }
 
   /** Puts the menu inside the window: under its anchor, otherwise above it, otherwise as tall as the window allows. */
-  private place(): void {
+  place(): void {
     const menu = this.shadowRoot?.querySelector<HTMLElement>('.menu');
     if (!menu || !this.anchor) return;
     for (const name of ['--_dx', '--_dy', '--_max']) menu.style.removeProperty(name);
@@ -167,13 +195,15 @@ export class MhMenu extends LitElement {
   /** The focus goes to the chosen one of a list of radio choices, otherwise to the first that can be chosen. */
   private moveToStart(): void {
     const choices = this.choices();
+    const first = Math.max(0, choices.findIndex((choice) => choice.getAttribute('aria-disabled') !== 'true'));
     const checked = choices.findIndex((choice) => choice.getAttribute('aria-checked') === 'true');
-    this.move(choices[0]?.getAttribute('role') !== 'menuitemradio' || checked === -1 ? 0 : checked);
+    this.move(choices[first]?.getAttribute('role') !== 'menuitemradio' || checked === -1 ? first : checked);
   }
 
-  /** Every choice in the menu that can be chosen, in order. */
+  /** Every choice in the menu that can be chosen or that says why not, in order. */
   private choices(): HTMLElement[] {
-    return [...(this.shadowRoot?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]') ?? [])].filter((choice) => choice.getAttribute('aria-disabled') !== 'true');
+    return [...(this.shadowRoot?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]') ?? [])]
+      .filter((choice) => choice.getAttribute('aria-disabled') !== 'true' || choice.hasAttribute('aria-describedby'));
   }
 
   /** Moves the tab stop and the focus to a choice. */
@@ -223,15 +253,16 @@ export class MhMenu extends LitElement {
     input.click();
   }
 
-  private renderGroup(group: MenuGroup) {
+  private renderGroup(group: MenuGroup, at: number) {
     if (group.kind === 'items' || group.kind === 'checks') {
       const checks = group.kind === 'checks';
-      return html`<div role="group" aria-label=${group.title || nothing}>${group.title ? html`<p class="title" aria-hidden="true">${group.title}</p>` : nothing}${group.items.map((item) => {
+      return html`<div role="group" aria-label=${group.title || nothing}>${group.title ? html`<p class="title" aria-hidden="true">${group.title}</p>` : nothing}${group.items.map((item, index) => {
+        const reason = item.disabled && item.reason ? { id: `reason-${at}-${index}`, text: item.reason } : null;
         const role = checks ? 'menuitemcheckbox' : item.checked === null ? 'menuitem' : 'menuitemradio';
         const ariaChecked = checks ? (item.checked ? 'true' : 'false') : item.checked === null ? nothing : item.checked ? 'true' : 'false';
-        return html`<button class="item" role=${role} aria-checked=${ariaChecked}
-          aria-disabled=${item.disabled ? 'true' : nothing} tabindex="-1" @click=${() => { if (!item.disabled) this.select(group.id, item.id); }}>
-          ${item.dot ? html`<span class="dot" data-dot=${item.dot}></span>` : nothing}${item.icon ? html`<mh-icon class="lead" name=${item.icon}></mh-icon>` : nothing}<span class="grow">${item.label}</span>
+        return html`<button class=${reason ? 'item explained' : 'item'} role=${role} aria-checked=${ariaChecked}
+          aria-disabled=${item.disabled ? 'true' : nothing} aria-label=${reason ? item.label : nothing} aria-describedby=${reason?.id ?? nothing} tabindex="-1" @click=${() => { if (!item.disabled) this.select(group.id, item.id); }}>
+          ${item.dot ? html`<span class="dot" data-dot=${item.dot}></span>` : nothing}${item.icon ? html`<mh-icon class="lead" name=${item.icon}></mh-icon>` : nothing}<span class="grow">${reason ? html`<span class="faded">${item.label}</span><span class="reason" id=${reason.id}>${reason.text}</span>` : item.label}</span>
           ${item.checked ? html`<mh-icon class="tick" name="check"></mh-icon>` : nothing}
         </button>`;
       })}</div>`;
@@ -256,7 +287,7 @@ export class MhMenu extends LitElement {
   override render() {
     if (!this.open) return nothing;
     return html`<div class="menu" role="menu" aria-label=${this.label} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
-      ${this.groups.map((group, index) => html`${index > 0 ? html`<div class="sep" role="separator"></div>` : nothing}${this.renderGroup(group)}`)}
+      ${this.groups.map((group, index) => html`${index > 0 ? html`<div class="sep" role="separator"></div>` : nothing}${this.renderGroup(group, index)}`)}
     </div>`;
   }
 }

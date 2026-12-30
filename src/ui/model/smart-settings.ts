@@ -1,10 +1,12 @@
-import { isDeviceTile, TANK_LEVEL, type CapRef, type DeviceTileSpec, type LimitRange, type Limits, type ShowRule, type TileSpec } from '../../dashboard/types';
+import { isDeviceTile, TANK_LEVEL, type CapRef, type DeviceTileSpec, type LimitRange, type Limits, type PopupTarget, type ShowRule, type TileSpec } from '../../dashboard/types';
 import type { Capability, Device } from '../../homey/types';
 import { inPercent } from '../../i18n/format';
 import type { Translate } from '../../i18n';
 import { limitKeys } from '../../layout/smart';
+import type { Gesture } from '../../smart/gestures';
 import { shownValue } from '../../smart/rules';
 import type { Level } from '../../smart/limits';
+import { popupKey, type PopupGroup } from './popup-view';
 
 /** What kind of condition a value allows: a yes or no, a number, or one of a list. */
 export type RuleKind = 'boolean' | 'number' | 'enum';
@@ -88,18 +90,60 @@ export function ruleOfDraft(draft: Draft): ShowRule | null {
   }
 }
 
-export type TapChoiceId = 'default' | 'open' | 'flow' | 'place' | 'nothing';
+export type TapChoiceId = 'default' | 'open' | 'self' | 'flow' | 'place' | 'popup' | 'nothing';
+/** The choices that are not whole without something from a list of their own. */
+export type TapList = Extract<TapChoiceId, 'flow' | 'place' | 'popup'>;
+export const hasList = (id: string): id is TapList => id === 'flow' || id === 'place' || id === 'popup';
 
-/** What a tap can do, what the tile does of itself first; the window not twice; a flow not without the right. */
-export function tapChoices(now: 'toggle' | 'press' | 'open', canFlows: boolean, t: Translate): { id: TapChoiceId; label: string; disabled?: boolean }[] {
-  const what = t(now === 'toggle' ? 'smart.tap.toggle' : now === 'press' ? 'smart.tap.press' : 'smart.tap.window');
-  return [
-    { id: 'default', label: t('smart.tap.asNow', { what }) },
-    ...(now === 'open' ? [] : [{ id: 'open' as const, label: t('smart.tap.window') }]),
-    { id: 'flow', label: t('smart.tap.startFlow'), ...(canFlows ? {} : { disabled: true }) },
-    { id: 'place', label: t('smart.tap.goTo') },
-    { id: 'nothing', label: t('smart.tap.none') },
-  ];
+/** One thing a gesture can do; `note` is a line to go with it. */
+export interface GestureChoice { id: TapChoiceId; label: string; disabled?: boolean; note?: string }
+
+export interface GestureChoiceInput {
+  /** What a tap does of itself now. */
+  now: 'toggle' | 'press' | 'open';
+  /** Whether holding dims the lamp of this tile on a phone. */
+  dims: boolean;
+  /** Whether it is of a device that never switches with a gesture. */
+  guarded: boolean;
+  canFlows: boolean;
+  /** The name of the flow under the tap: on a guarded device holding starts that, as long as holding has no choice of its own. */
+  flow?: string | null;
+}
+
+/**
+ * What a gesture can do, first what it does without a choice; the window not twice; a flow not without the right. What
+ * the tile does of itself is there for holding and a double tap, but never on a guarded device.
+ */
+export function gestureChoices(gesture: Gesture, { now, dims, guarded, canFlows, flow }: GestureChoiceInput, t: Translate): GestureChoice[] {
+  const window: GestureChoice = { id: 'open', label: t('smart.tap.window') };
+  const start: GestureChoice = { id: 'flow', label: t('smart.tap.startFlow'), ...(canFlows ? {} : { disabled: true }) };
+  const place: GestureChoice = { id: 'place', label: t('smart.tap.goTo') };
+  const popup: GestureChoice = { id: 'popup', label: t('smart.tap.openPopup') };
+  const nothing: GestureChoice = { id: 'nothing', label: t('smart.tap.none') };
+  const itself = now === 'open' ? window.label : t(now === 'toggle' ? 'smart.tap.toggle' : 'smart.tap.press');
+  const self: GestureChoice[] = now === 'open' || guarded ? [] : [{ id: 'self', label: itself }];
+  if (gesture === 'tap') return [{ id: 'default', label: t('smart.tap.asNow', { what: itself }) }, ...(now === 'open' ? [] : [window]), start, place, popup, nothing];
+  if (gesture === 'double') return [{ id: 'default', label: t('gesture.double.asNow') }, window, ...self, popup, start, place];
+  const first: GestureChoice[] = guarded && flow
+    ? [{ id: 'default', label: t('gesture.hold.asNowFlow', { name: flow }), note: t('smart.tap.guardedHelp') }, window]
+    : dims ? [{ id: 'default', label: t('gesture.hold.asNowDim') }, { ...window, label: t('gesture.hold.window') }]
+      : [{ id: 'default', label: t('gesture.hold.asNow') }];
+  return [...first, ...self, popup, start, place, nothing];
+}
+
+/** Where the pop-up of a tap is from and what it is, as in the list it was chosen from: "Overzicht · Verlichting"; null when it is gone. */
+export function popupLabel(target: PopupTarget, groups: readonly PopupGroup[], zones: Readonly<Record<string, { name: string }>>, t: Translate): string | null {
+  // a room nothing is in now is not in the list, but it still opens
+  if ('zoneId' in target) {
+    const zone = Object.hasOwn(zones, target.zoneId) ? zones[target.zoneId] : undefined;
+    return zone ? t('tile.join', { a: t('nav.rooms'), b: zone.name.trim() || t('rooms.unnamed') }) : null;
+  }
+  const key = popupKey(target);
+  for (const group of groups) {
+    const choice = group.choices.find((one) => popupKey(one.target) === key);
+    if (choice) return t('tile.join', { a: group.name, b: choice.name });
+  }
+  return null;
 }
 
 /** The values of a tile that can have limits, with their name and unit: a value of 0 to 1 counts in percent. */

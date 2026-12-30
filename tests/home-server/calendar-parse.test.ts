@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
-import { calendarWindow, cleanText, dateInZone, dayAfter, EVENTS_MAX, calendarEventFrom, parseCalendar, TEXT_MAX, windowEvents, type CalendarEvent, type ParseOptions } from '../../src/home-server/calendar-parse';
+import { expect, test, vi } from 'vitest';
+import { calendarWindow, cleanText, dateInZone, dayAfter, EVENTS_MAX, calendarEventFrom, PARSE_BUDGET_MS, parseCalendar, TEXT_MAX, windowEvents, type CalendarEvent, type ParseOptions } from '../../src/home-server/calendar-parse';
+import { busyTime } from '../helpers/busy-for';
 
 // Reading a calendar: what lies between the start of yesterday and 14 days ahead, in the time zone of the hub.
 
@@ -30,7 +31,8 @@ function vevent(lines: string[]): string[] {
 function ics(parts: string[][], head: string[] = []): string {
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//Test//EN', ...head, ...parts.flat(), 'END:VCALENDAR', ''].join('\r\n');
 }
-const read = (text: string, options: Partial<ParseOptions> = {}) => parseCalendar(text, { now: NOW, timeZone: AMSTERDAM, ...options });
+/** Read with the time this process works for a clock: what else the computer does uses up nothing of the time a calendar gets. */
+const read = (text: string, options: Partial<ParseOptions> = {}) => parseCalendar(text, { now: NOW, timeZone: AMSTERDAM, clock: busyTime, ...options });
 const titles = (events: CalendarEvent[]): string[] => events.map((event) => event.title);
 
 test('the window: from the start of yesterday to the end of the 14th day ahead, in the zone of the hub', () => {
@@ -202,9 +204,9 @@ test('every other week from years ago keeps its own weeks', async () => {
 
 test('an hourly rule from years ago stops at the limit, quickly, and says so; the rest is still read', async () => {
   const text = ics([vevent(['DTSTART:20150101T000000Z', 'DTEND:20150101T001500Z', 'RRULE:FREQ=HOURLY', 'SUMMARY:Elk uur']), vevent(['DTSTART:20261203T090000Z', 'SUMMARY:Gewoon'])]);
-  const started = performance.now();
+  const started = busyTime();
   const { events, problem } = await read(text);
-  expect(performance.now() - started).toBeLessThan(2000);
+  expect(busyTime() - started).toBeLessThan(2000);
   expect(problem).toBe('too-many-repeats');
   expect(titles(events)).toEqual(['Gewoon']);
 });
@@ -221,11 +223,23 @@ test.each(['FREQ=MINUTELY', 'FREQ=SECONDLY;INTERVAL=30'])('a rule of seconds or 
 
 test.each(['FREQ=DAILY;BYMONTHDAY=-1', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30'])('a rule that can never come true stops quickly: %s', async (rule) => {
   const text = ics([vevent(['DTSTART:20261201T080000Z', `RRULE:${rule}`, 'SUMMARY:Nooit']), vevent(['DTSTART:20261203T090000Z', 'SUMMARY:Gewoon'])]);
-  const started = performance.now();
+  const started = busyTime();
   const { events, problem } = await read(text);
-  expect(performance.now() - started).toBeLessThan(3000);
+  expect(busyTime() - started).toBeLessThan(3000);
   expect(problem).toBe('too-many-repeats');
   expect(titles(events)).toContain('Gewoon');
+});
+
+test.each([[PARSE_BUDGET_MS - 1, ['Verjaardag', 'Gewoon'], null], [PARSE_BUDGET_MS + 1, [], 'too-many-repeats']] as const)('without a clock of its own the time counts in milliseconds: after %i of them it read %j', async (taken, found, problem) => {
+  const text = ics([VTIMEZONE_AMSTERDAM, vevent(['DTSTART;VALUE=DATE:19801203', 'RRULE:FREQ=YEARLY', 'SUMMARY:Verjaardag']), vevent(['DTSTART;TZID=Europe/Amsterdam:20261203T090000', 'SUMMARY:Gewoon'])]);
+  // it begins at nought, and by the first look at the clock so much of it is over
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(taken).mockReturnValueOnce(0);
+  try {
+    const { events, problem: said } = await parseCalendar(text, { now: NOW, timeZone: AMSTERDAM });
+    expect([titles(events), said]).toEqual([found, problem]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('a calendar that takes too long to work out stops, and says so', async () => {
@@ -338,8 +352,8 @@ test('an event with a great many loose dates is not worked out: that would hold 
     vevent(['SUMMARY:Veel', 'DTSTART:20261203T090000Z', 'RRULE:FREQ=DAILY;COUNT=3', `RDATE:${dates}`]),
     vevent(['SUMMARY:Gewoon', 'DTSTART:20261203T100000Z']),
   ]);
-  const started = performance.now();
+  const started = busyTime();
   const { events, problem } = await read(text);
-  expect(performance.now() - started).toBeLessThan(1500);
+  expect(busyTime() - started).toBeLessThan(1500);
   expect([titles(events), problem]).toEqual([['Gewoon'], 'too-many-repeats']);
 });

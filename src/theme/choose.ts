@@ -33,6 +33,10 @@ export interface ChosenLook {
   mode: ModePreference;
   /** Where the style came from. */
   why: 'board' | 'device' | 'house' | 'rustig';
+  /** Whose choice of the base colour counts: the theme's when it keeps its own, otherwise that of the device or the house. */
+  seedFrom: 'theme' | 'device' | 'house';
+  /** Whether that place chose a colour; without one the theme's own is shown, or the default. */
+  seedChosen: boolean;
 }
 
 interface Choice { theme: string; seed: string | null; mode: ModePreference; why: 'device' | 'house' }
@@ -40,8 +44,11 @@ interface Choice { theme: string; seed: string | null; mode: ModePreference; why
 const helderFile = BUILT_IN.find((file) => file.id === 'helder')!;
 const rustigFile = BUILT_IN.find((file) => file.id === 'rustig')!;
 
+/** Whether a theme shows its own base colour, whatever the device or the house chose. */
+export const keepsSeed = (file: ThemeFile): boolean => file.seed !== null && !file.userSeed;
+
 /** The colour a theme shows: its own if it keeps it, otherwise the one of the device or the house, otherwise its own. */
-export const shownSeed = (file: ThemeFile, chosen: string | null): string | null => (file.seed !== null && !file.userSeed ? file.seed : chosen ?? file.seed);
+export const shownSeed = (file: ThemeFile, chosen: string | null): string | null => (keepsSeed(file) ? file.seed : chosen ?? file.seed);
 
 /** What the device or the house says, field by field. */
 function chosenBy(role: LookRole, device: DeviceLook, house: HouseLook | null): Choice {
@@ -68,12 +75,15 @@ export function chooseLook(input: { role: LookRole; device: DeviceLook; house: H
   // a device whose own theme is gone falls back to the house
   if (choice.why === 'device' && house !== null && !find(choice.theme)) choice = { ...choice, theme: house.theme, seed: house.seed, why: 'house' };
 
-  if (device.helder) return { file: helderFile, seed: choice.seed, mode: choice.mode, why: choice.why };
+  const shown = (file: ThemeFile, why: ChosenLook['why']): ChosenLook => ({
+    file, seed: shownSeed(file, choice.seed), mode: choice.mode, why,
+    seedFrom: keepsSeed(file) ? 'theme' : choice.why, seedChosen: keepsSeed(file) || choice.seed !== null,
+  });
+  if (device.helder) return shown(helderFile, choice.why);
   const boardFile = board !== null && !device.ignoreBoards ? find(board) : undefined;
-  if (boardFile) return { file: boardFile, seed: shownSeed(boardFile, choice.seed), mode: choice.mode, why: 'board' };
+  if (boardFile) return shown(boardFile, 'board');
   const file = find(choice.theme);
-  if (file) return { file, seed: shownSeed(file, choice.seed), mode: choice.mode, why: choice.why };
-  return { file: rustigFile, seed: choice.seed, mode: choice.mode, why: 'rustig' };
+  return file ? shown(file, choice.why) : shown(rustigFile, 'rustig');
 }
 
 /** A device after the update: what it had stays; with the default colour or automatic it follows the house in that field. */

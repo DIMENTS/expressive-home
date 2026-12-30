@@ -69,7 +69,8 @@ export function weatherFace(state: ReadState<Weather> | null, t: Translate, opti
       <span class="now" aria-hidden="true"><mh-icon name="cloud"></mh-icon><span class="temp">–</span></span>${loading ? nothing : html`<span class="none" aria-hidden="true">${short}</span>`}</div>`;
   }
   const label = weatherSentence(weather, t);
-  const icon = html`<mh-icon name=${weatherIconName(weather.icon)}></mh-icon>`;
+  // what is said of now moves; not what was, nor all that is still to come
+  const icon = html`<mh-icon name=${weatherIconName(weather.icon)} .living=${age !== 'old'}></mh-icon>`;
   const old = age === 'old' && weather.at !== null ? html`<span class="when-old" aria-hidden="true">${t('weather.at', { time: clock(t, weather.at) })}</span>` : nothing;
   if (options.compact) {
     return html`<div class="face weather line" role="img" aria-label=${label}>${icon}<span class="temp" aria-hidden="true">${formatDegrees(weather.temperature, t)}</span>
@@ -82,7 +83,7 @@ export function weatherFace(state: ReadState<Weather> | null, t: Translate, opti
   const days = options.days ? daysAfter(weather, options.now, WEATHER_DAYS) : [];
   return html`<div class="face weather" role="group" aria-label=${label}>
     <div class="top">${main}
-      ${hours.length > 0 ? html`<ul class="hours" aria-label=${t('weather.hoursLabel')}>${hours.map((point) => html`<li aria-label=${t('weather.hourSay', { when: clock(t, point.time), temp: say(t, point.temperature), sky: sky(point, t).toLocaleLowerCase(t.locale) })}>
+      ${hours.length > 0 ? html`<ul class="hours" data-own-swipe aria-label=${t('weather.hoursLabel')}>${hours.map((point) => html`<li aria-label=${t('weather.hourSay', { when: clock(t, point.time), temp: say(t, point.temperature), sky: sky(point, t).toLocaleLowerCase(t.locale) })}>
         <span class="when" aria-hidden="true">${clock(t, point.time)}</span><mh-icon name=${weatherIconName(point.icon)} aria-hidden="true"></mh-icon><span class="deg" aria-hidden="true">${formatDegrees(point.temperature, t)}</span></li>`)}</ul>` : nothing}
     </div>
     ${days.length > 0 ? html`<ul class="days" aria-label=${t('weather.daysLabel')}>${days.map((point) => html`<li aria-label=${t('weather.daySay', { when: weekday(t, point.time, 'long'), max: say(t, point.max), min: say(t, point.min), sky: sky(point, t).toLocaleLowerCase(t.locale) })}>

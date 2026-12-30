@@ -1,18 +1,23 @@
 import { LitElement, css, html, nothing } from 'lit';
+import { assetName } from '../../files/resolve';
 import { t as dutch, type Translate } from '../../i18n';
 import { shownSeed, type LookRole } from '../../theme/choose';
 import { BUILT_IN, type ThemeFile } from '../../theme/look';
 import type { Mode } from '../../theme/types';
+import type { FilesContext } from '../app/context';
 import { themeName, themeNote } from '../model/look-view';
+import { photoFile } from '../model/photo-file';
 import { sharedStyles } from '../parts/shared-styles';
 import { panelStyles } from './panel-styles';
+import '../parts/button';
 import '../parts/choice-group';
+import '../parts/icon';
 import '../parts/look-picker';
 import '../parts/sheet';
 
 /**
- * The look of one dashboard: like the house, or a theme of its own for every device that opens it. Reports
- * `board-theme` with { theme: an id, or null for like the house }.
+ * The look of one dashboard: like the house, or a theme of its own for every device that opens it, and the photo behind it.
+ * Reports `board-theme` with { theme: an id, or null for like the house }, and `open-backdrop` { kind: 'board' } for that photo.
  */
 export class MhBoardLookPanel extends LitElement {
   static override properties = {
@@ -24,6 +29,9 @@ export class MhBoardLookPanel extends LitElement {
     role: { type: String },
     seed: { type: String },
     mode: { type: String },
+    files: { attribute: false },
+    backdrop: { attribute: false },
+    reachable: { attribute: false },
   };
 
   declare t: Translate;
@@ -35,6 +43,12 @@ export class MhBoardLookPanel extends LitElement {
   declare role: LookRole;
   declare seed: string;
   declare mode: Mode;
+  /** The files of the house, for the photos of the themes and for the one behind the dashboard; undefined where nothing is known of them. */
+  declare files: FilesContext | undefined;
+  /** The photo that was chosen behind the dashboard, or behind all of them, by the name of its file; null: none. */
+  declare backdrop: string | null;
+  /** Whether the window of that photo can be opened from here. */
+  declare reachable: boolean;
 
   constructor() {
     super();
@@ -46,15 +60,35 @@ export class MhBoardLookPanel extends LitElement {
     this.role = 'edit';
     this.seed = '';
     this.mode = 'light';
+    this.backdrop = null;
+    this.reachable = true;
   }
 
   static override styles = [sharedStyles, panelStyles, css`
     .stack { display: grid; gap: var(--space-20); }
     .line { margin: var(--space-8) var(--space-4) 0; font-size: var(--type-body-s-size); line-height: var(--type-body-s-line); color: var(--c-on-surface-variant); }
+    .row > mh-icon { flex: none; color: var(--c-on-surface-variant); --icon-size: var(--icon-l); }
+    .row > .label { overflow-wrap: anywhere; }
   `];
+
+  /** What the cards draw the photos of the themes from: nothing while nobody sees them, for the panel is always there. */
+  private get shownFiles(): FilesContext | undefined {
+    return this.open ? this.files : undefined;
+  }
 
   private tell(theme: string | null): void {
     this.dispatchEvent(new CustomEvent('board-theme', { detail: { theme }, bubbles: true, composed: true }));
+  }
+
+  /** Which photo lies behind the dashboard, and the way to its window where there is one; nothing on a page without files. */
+  private renderBackdrop() {
+    const { t, files, backdrop } = this;
+    if (!files || files.source.where === 'none') return nothing;
+    const title = t('backdrop.title');
+    return html`<section class="backdrop"><h3>${title}</h3><div class="row"><mh-icon name="wallpaper"></mh-icon>
+      <span class="label">${backdrop === null ? t('backdrop.noPhoto') : photoFile(files, backdrop)?.name ?? assetName(backdrop)}</span>
+      ${this.reachable ? html`<mh-button variant="tonal" small label=${t('valueSlots.changeOf', { name: title })}
+        @click=${() => { this.dispatchEvent(new CustomEvent('open-backdrop', { detail: { kind: 'board' }, bubbles: true, composed: true })); }}>${t('tileSettings.change')}</mh-button>` : nothing}</div></section>`;
   }
 
   override render() {
@@ -68,9 +102,10 @@ export class MhBoardLookPanel extends LitElement {
           @change=${(e: CustomEvent<{ value: string }>) => { e.stopPropagation(); this.tell(e.detail.value === 'house' ? null : this.theme ?? 'rustig'); }}></mh-choice-group>
         <p class="line">${t(this.role === 'own' ? 'boardLook.helpOwn' : 'boardLook.help')}</p></section>
       ${this.theme === null ? nothing : html`<section><h3>${t('theme.style')}</h3>
-        <mh-look-picker label=${t('theme.style')} .value=${this.theme}
+        <mh-look-picker label=${t('theme.style')} .value=${this.theme} .files=${this.shownFiles}
           .options=${this.themes.map((file) => ({ id: file.id, label: themeName(file, t), note: themeNote(file, this.role, t), file, seed: shownSeed(file, this.seed) ?? this.seed, mode: this.mode }))}
           @change=${(e: CustomEvent<{ value: string }>) => { e.stopPropagation(); this.tell(e.detail.value); }}></mh-look-picker></section>`}
+      ${this.renderBackdrop()}
       </div></mh-sheet>`;
   }
 }

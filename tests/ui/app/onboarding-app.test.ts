@@ -6,18 +6,20 @@ import type { LookOp } from '../../../src/theme/look-ops';
 import { PROGRESS_KEY, defaultChoices, writeProgress } from '../../../src/onboarding/choices';
 import { NEXT_KEY } from '../../../src/onboarding/next-steps';
 import { defaultWall, type WallSettings } from '../../../src/wall/settings';
+import { loadApp } from '../../helpers/app';
 import { deepAll } from '../../helpers/deep';
+import '../../helpers/quick-style';
 
 const media = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
 const phoneMedia = { matches: false, addEventListener: () => {}, removeEventListener: () => {} };
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+beforeAll(loadApp, 60_000);
 beforeEach(() => {
   phoneMedia.matches = false;
   vi.stubGlobal('matchMedia', (query: string) => (query === '(width < 600px)' ? phoneMedia : media));
   window.localStorage.clear();
 });
-afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); vi.unstubAllGlobals(); });
 
 const settle = async (app: MhApp) => { for (let i = 0; i < 6; i += 1) { await new Promise((r) => setTimeout(r, 0)); await app.updateComplete; } };
 
@@ -129,9 +131,21 @@ test('nothing chosen to go first: the Overzicht stays automatic', async () => {
 test('skipping or finishing ends it for good on this device: the dashboard comes in, with the pointer and the card', async () => {
   const { app, pairNow, HOMEY_ID } = await startServed(null, { first: true });
   await pairNow();
+  // how long it takes to come in is over when this says so, however slow the machine is
+  const { ARRIVE_MS } = await import('../../../src/ui/app/app');
+  const later = globalThis.setTimeout;
+  let arrived = (): void => {};
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== ARRIVE_MS) return later(run, ms, ...rest);
+    arrived = run;
+    return 0;
+  }) as typeof setTimeout);
   await end(app, 'onboarding-skip');
   expect(onboarding(app)).toBeNull();
   expect([dashboard(app)!.arriving, dashboard(app)!.pointEdit]).toEqual([true, true]);
+  arrived();
+  await settle(app);
+  expect([dashboard(app)!.arriving, dashboard(app)!.pointEdit]).toEqual([false, true]);
   expect(dashboard(app)!.next).toEqual({ steps: ['edit', 'widget', 'wall', 'pair', 'away'], done: [] });
   expect(window.localStorage.getItem(PROGRESS_KEY)).toBeNull();
   expect(JSON.parse(window.localStorage.getItem(NEXT_KEY)!)).toEqual({ dismissed: false, done: [] });

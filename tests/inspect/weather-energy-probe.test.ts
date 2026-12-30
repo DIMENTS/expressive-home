@@ -102,3 +102,48 @@ test('a state of the weather with a name in it is not told', () => {
   expect(describeShape({ state: 'Sneeuw in Ede' }, 'weather')).toBe('{state tekst(13)}');
   expect(describeShape({ state: 'Lichte sneeuw' }, 'weather')).toBe('{state tekst "Lichte sneeuw"}');
 });
+
+/** A hub that knows only its weather. */
+const withWeather = (weather: unknown): RawManagers => ({
+  async call(manager, operation) {
+    if (manager === 'weather' && operation === 'getWeather') return weather;
+    throw Object.assign(new Error('no'), { statusCode: 404 });
+  },
+  async logs() { return {}; },
+  async listen() { return () => {}; },
+});
+const NOW = new Date('2026-12-24T15:10:00Z');
+const skyLine = async (weather: unknown): Promise<string | undefined> =>
+  (await probeWeatherEnergy(withWeather(weather), NOW, 0)).split('\n').find((line) => line.startsWith('lucht per uur'));
+/** An hour of the forecast, this many hours after the running one. */
+const hour = (after: number, iconId: unknown, more: Record<string, unknown> = {}): Record<string, unknown> => ({ time: Date.parse('2026-12-24T15:00:00Z') / 1000 + after * 3600, temperature: 4, ...(iconId === undefined ? {} : { iconId }), ...more });
+
+test('every hour of the weather says day or night, from now, and stands right after the weather it came from', async () => {
+  const icons = ['clouds_heavy_day', 'clear_day', 'clear_night', 'clouds_light_night', 'rain_light_night'];
+  const weather = { temperature: 4, iconId: 'clouds_heavy_day', forecastHourly: icons.map((icon, after) => hour(after, icon)) };
+  expect(await skyLine(weather)).toBe('lucht per uur: +0u day, +1u day, +2u night, +3u night, +4u night');
+  const lines = (await probeWeatherEnergy(withWeather(weather), NOW, 0)).split('\n');
+  expect(lines.findIndex((line) => line.startsWith('lucht per uur'))).toBe(lines.findIndex((line) => line.startsWith('weer nu')) + 1);
+});
+
+test('an hour whose icon says neither, or that has none, says so; a word that only starts like it is none', async () => {
+  const icons = ['cloudy', undefined, 7, 'today_clear', 'overcast-night'];
+  expect(await skyLine({ forecastHourly: icons.map((icon, after) => hour(after, icon)) })).toBe('lucht per uur: +0u geen, +1u geen, +2u geen, +3u geen, +4u night');
+});
+
+test('an hour before now is told as one, and one without a time that can be read keeps its place', async () => {
+  expect(await skyLine({ forecastHourly: [hour(-1, 'clear_day'), { iconId: 'clear_day', time: 'straks' }, 'clear_night', null] })).toBe('lucht per uur: -1u day, ?u day, ?u geen, ?u geen');
+});
+
+test('without a list of hours there is none, also when the weather itself did not come', async () => {
+  for (const weather of [{ temperature: 4, iconId: 'clear_day' }, { forecastHourly: 'clear_day' }, { forecastHourly: [] }, null, 'clear_day']) expect(await skyLine(weather)).toBe('lucht per uur: geen');
+  const away: RawManagers = { ...withWeather(null), async call() { throw Object.assign(new Error('no'), { statusCode: 403 }); } };
+  expect(await probeWeatherEnergy(away, NOW, 0)).toContain('weer nu: fout 403\nlucht per uur: geen\n');
+});
+
+test('nothing else of an hour is told: no place, no name, no whole icon, and not more hours than a day has', async () => {
+  const line = await skyLine({
+    city: 'Utrecht', forecastHourly: Array.from({ length: 30 }, (_, after) => hour(after, 'utrecht_storm_day', { city: 'Utrecht', name: 'Thuis', latitude: 52.09 })),
+  });
+  expect(line).toMatch(/^lucht per uur: (?:\+\d+u day(?:, |$)){24}$/);
+});

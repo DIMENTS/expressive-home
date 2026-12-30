@@ -14,8 +14,8 @@ import { sectionTitle } from './layout';
 
 /** `readable`: it has a value to show, unlike a button; `rule`: a condition can look at it (a yes or no, a number or a choice). */
 export interface ValueRow { capabilityId: string; title: string; value: string; icon: IconName; numeric: boolean; readable: boolean; rule: boolean }
-/** `where` are the titles of the sections of this board that hold it. */
-export interface DeviceRow { id: string; name: string; icon: IconName; where: string[]; inHero: boolean; zoneName: string | null; values: ValueRow[] }
+/** `where` are the titles of the sections of this board that hold it; `main` is its main value now, for a list that offers that too. */
+export interface DeviceRow { id: string; name: string; icon: IconName; where: string[]; inHero: boolean; zoneName: string | null; values: ValueRow[]; main?: string }
 export interface ZoneGroup { zoneId: string | null; name: string; devices: DeviceRow[] }
 /** `button`: the button of a flow, on the app on the hub. */
 export interface FlowRow { id: string; name: string; where: string[]; button: boolean }

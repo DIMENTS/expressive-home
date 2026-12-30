@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { HOLD_DIM_MS, HOLD_MOVE_PX, observeHoldDim, SCROLL_QUIET_MS, SWIPE_PX } from '../../../src/ui/parts/hold-dim';
+import { HOLD_DIM_MS, HOLD_MOVE_PX, observeHoldDim, SCROLL_QUIET_MS, SWIPE_PX, scrolledJustNow, toTopOfPage } from '../../../src/ui/parts/hold-dim';
 
 // the moment of the last scroll is shared by all tiles: every test is later than the one before
 let clock = 1_000_000;
 beforeEach(() => { vi.useFakeTimers({ now: (clock += 60_000) }); });
-afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 const pointer = (target: EventTarget, type: string, x = 0, y = 0, init: PointerEventInit = {}) =>
   target.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0, bubbles: true, composed: true, cancelable: true, ...init }));
@@ -104,6 +104,60 @@ test('a clock that is set back does not keep the dimmer away', () => {
   vi.setSystemTime(Date.now() - 3_600_000);
   hold(s.target);
   expect(s.calls).toEqual([['start', 100]]);
+});
+
+test('the page that is put back at its top was not scrolling; what scrolls after that is', () => {
+  const s = setup();
+  const asked = vi.fn();
+  /** The browser tells it later: once, wherever the page is by then. */
+  const told = (y: number, target: EventTarget = document) => { vi.stubGlobal('scrollY', y); target.dispatchEvent(new Event('scroll')); return scrolledJustNow(); };
+  vi.stubGlobal('scrollTo', asked);
+  vi.stubGlobal('scrollY', 300);
+  toTopOfPage();
+  expect(asked.mock.calls).toEqual([[0, 0]]);
+  // a row in the page that scrolls meanwhile is another matter
+  expect(told(300, s.target)).toBe(true);
+  vi.advanceTimersByTime(SCROLL_QUIET_MS);
+  expect(told(0)).toBe(false);
+  expect(told(0)).toBe(true);
+  vi.advanceTimersByTime(SCROLL_QUIET_MS);
+  // a finger took it along before it was told
+  vi.stubGlobal('scrollY', 300);
+  toTopOfPage();
+  expect(told(40)).toBe(true);
+  vi.advanceTimersByTime(SCROLL_QUIET_MS);
+  // twice before it was told, which it is once
+  vi.stubGlobal('scrollY', 300);
+  toTopOfPage();
+  vi.stubGlobal('scrollY', 0);
+  toTopOfPage();
+  expect([told(0), told(0)]).toEqual([false, true]);
+  vi.advanceTimersByTime(SCROLL_QUIET_MS);
+  // it stood there already and nothing was told: the next time is somebody who scrolls
+  vi.stubGlobal('scrollY', 0);
+  toTopOfPage();
+  expect([asked.mock.calls.length, told(5), told(0)]).toEqual([5, true, true]);
+  s.stop();
+});
+
+test('nor was a page that came to stand at its top because the next screen is shorter, also when no tile was there yet to hear of it', () => {
+  vi.stubGlobal('scrollTo', vi.fn());
+  const told = (y: number) => { vi.stubGlobal('scrollY', y); document.dispatchEvent(new Event('scroll')); return scrolledJustNow(); };
+  // the browser put it there itself, and tells that at its next drawing all the same: by then the tiles are there
+  vi.stubGlobal('scrollY', 0);
+  toTopOfPage();
+  const s = setup();
+  expect(told(0)).toBe(false);
+  hold(s.target);
+  expect(s.calls).toEqual([['start', 100]]);
+  pointer(s.target, 'pointerup');
+  s.stop();
+  // the same for one that the app has to put there
+  vi.stubGlobal('scrollY', 300);
+  toTopOfPage();
+  const next = setup();
+  expect([told(0), told(40)]).toEqual([false, true]);
+  next.stop();
 });
 
 test('the page does not scroll along, and the menu of the browser does not come', () => {

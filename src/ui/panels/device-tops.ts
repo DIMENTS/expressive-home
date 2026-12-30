@@ -32,7 +32,7 @@ import { fractionOf, stepOf, valueAt } from '../model/slider-math';
 import { dangerOf, degrees, guardText } from '../model/tile-view';
 import { askDanger } from '../parts/ask-danger';
 import { controlButton, controlButtonIf, controlStyles } from '../tiles/control-styles';
-import './camera-view';
+import '../parts/camera-view';
 import '../parts/hold-button';
 import '../parts/icon';
 import '../parts/slider';

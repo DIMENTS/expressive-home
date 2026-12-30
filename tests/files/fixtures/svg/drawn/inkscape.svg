@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="24mm"
+   height="24mm"
+   viewBox="0 0 24 24"
+   version="1.1"
+   id="svg5"
+   inkscape:version="1.3.2 (091e20e, 2023-11-25)"
+   sodipodi:docname="lamp.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview7"
+     pagecolor="#ffffff"
+     bordercolor="#666666"
+     inkscape:document-units="mm"
+     inkscape:current-layer="layer1" />
+  <defs
+     id="defs2">
+    <linearGradient
+       inkscape:collect="always"
+       id="linearGradient1240">
+      <stop
+         style="stop-color:#ffd54f;stop-opacity:1;"
+         offset="0"
+         id="stop1236" />
+      <stop
+         style="stop-color:#ff8f00;stop-opacity:0.8"
+         offset="1"
+         id="stop1238" />
+    </linearGradient>
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient1240"
+       id="linearGradient1242"
+       x1="12"
+       y1="2"
+       x2="12"
+       y2="16"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(1,0,0,0.9,0,0.2)" />
+  </defs>
+  <g
+     inkscape:label="Lamp"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(0,1)">
+    <path
+       style="fill:url(#linearGradient1242);fill-opacity:1;stroke:#5d4037;stroke-width:0.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;-inkscape-stroke:none"
+       d="m 12,2 c -3.9,0 -7,3.1 -7,7 0,2.4 1.2,4.5 3,5.7 V 16 h 8 v -1.3 c 1.8,-1.2 3,-3.3 3,-5.7 0,-3.9 -3.1,-7 -7,-7 z"
+       id="path111"
+       sodipodi:nodetypes="sscccccss" />
+    <rect
+       style="fill:#90a4ae;stroke:none"
+       id="rect222"
+       width="6"
+       height="2"
+       x="9"
+       y="17"
+       ry="1" />
+  </g>
+  <g
+     inkscape:groupmode="layer"
+     id="layer2"
+     inkscape:label="Sketch"
+     style="display:none">
+    <path
+       style="fill:none;stroke:#d32f2f;stroke-width:0.1"
+       d="M 0,0 24,24"
+       id="path333" />
+  </g>
+</svg>

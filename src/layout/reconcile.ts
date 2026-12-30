@@ -3,14 +3,16 @@ import { isDeviceTile, type SectionKind } from '../dashboard/types';
 import { offeredFlows } from '../homey/flows';
 import { missingFeatures } from '../homey/permissions';
 import type { HomeySnapshot } from '../homey/types';
-import { heroRefs, tileRefs, valueCapability } from './refs';
+import { hubChoices } from '../storage/layout-normalize';
+import { heroRefs, planContacts, tileRefs, valueCapability } from './refs';
 import { ruleValue } from './smart';
+import { layoutBindings } from './slots';
 import { fitCols, fitRows, fitSize, followDevice, waitsForValue } from './tiles';
 import { flowRef, OVERVIEW_ID, valueRef, type DashboardLayout, type HubLayout, type TileLayout } from './types';
 
 export interface NewItem { ref: string; kind: 'device' | 'flow'; name: string; zoneName: string | null; suggest: SectionKind; /** The section of the Overzicht that is of its room. */ room?: { sectionId: string; name: string } }
 
-/** Something a tile or an own hero stands on that is not on the hub; `boards` are dashboard ids, in the order of the rail. */
+/** Something a tile, an own hero or a door of a floor plan stands on that is not on the hub; `boards` are dashboard ids, in the order of the rail. */
 export interface GoneItem { ref: string; name: string; boards: string[]; heroFallback: boolean }
 
 export interface Reconciliation { layout: HubLayout; news: NewItem[]; gone: GoneItem[]; changed: boolean }
@@ -48,12 +50,17 @@ function adaptedTile(tile: TileLayout, tiles: readonly TileLayout[], snapshot: H
   };
 }
 
+/** A value of a device that is there while the value is not. */
+function lostValue(deviceId: string, capabilityId: string, snapshot: HomeySnapshot): string | null {
+  const device = Object.hasOwn(snapshot.devices, deviceId) ? snapshot.devices[deviceId] : undefined;
+  return device && !Object.hasOwn(device.capabilities, capabilityId) ? valueRef(deviceId, capabilityId) : null;
+}
+
 /** The value of a tile made from one value, when its device is there but the value is not. */
 function goneValue(tile: TileLayout, snapshot: HomeySnapshot): string | null {
   if (tile.source !== 'value' || !isDeviceTile(tile.spec)) return null;
-  const device = snapshot.devices[tile.spec.deviceId];
   const capability = valueCapability(tile);
-  return device && capability !== null && !Object.hasOwn(device.capabilities, capability) ? valueRef(device.id, capability) : null;
+  return capability === null ? null : lostValue(tile.spec.deviceId, capability, snapshot);
 }
 
 function findGone(layout: HubLayout, snapshot: HomeySnapshot, hub: HubView, names: Record<string, string>, locale: string): GoneItem[] {
@@ -71,9 +78,13 @@ function findGone(layout: HubLayout, snapshot: HomeySnapshot, hub: HubView, name
       if (hub.isGone(base)) add(base, dashboard.id, names[base] ?? '');
       else if (value !== null) add(value, dashboard.id, `${names[base] ?? ''} · ${names[value] ?? valueCapability(tile) ?? ''}`);
     }
-    for (const { hero } of dashboard.sections ?? []) {
-      if (!hero) continue;
-      for (const ref of heroRefs(hero)) if (hub.isGone(ref.deviceId)) add(ref.deviceId, dashboard.id, names[ref.deviceId] ?? '', ref === hero.main);
+    for (const { hero, plan } of dashboard.sections ?? []) {
+      if (hero) for (const ref of heroRefs(hero)) if (hub.isGone(ref.deviceId)) add(ref.deviceId, dashboard.id, names[ref.deviceId] ?? '', ref === hero.main);
+      for (const { deviceId, capabilityId } of plan ? planContacts(plan) : []) {
+        const value = lostValue(deviceId, capabilityId, snapshot);
+        if (hub.isGone(deviceId)) add(deviceId, dashboard.id, names[deviceId] ?? '');
+        else if (value !== null) add(value, dashboard.id, `${names[deviceId] ?? ''} · ${names[value] ?? capabilityId}`);
+      }
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, locale));
@@ -96,9 +107,19 @@ function findNews(layout: HubLayout, snapshot: HomeySnapshot, locale: string): N
   return [...devices, ...flows].filter((item) => !known.has(item.ref)).sort((a, b) => a.name.localeCompare(b.name, locale));
 }
 
+/** The devices that a text, a theme or the house names and this hub does not have; none when the key may not read devices. */
+export function awayInTexts(layout: HubLayout, snapshot: HomeySnapshot): Set<string> {
+  const hub = hubView(snapshot);
+  return new Set(layoutBindings(layout).map(({ deviceId }) => deviceId).filter(hub.isGone));
+}
+
 /** Every device, flow and value the dashboards stand on, with the name the hub gives it now. */
 function currentNames(layout: HubLayout, snapshot: HomeySnapshot, hub: HubView): Map<string, string | undefined> {
   const names = new Map<string, string | undefined>();
+  const nameValue = (deviceId: string, capabilityId?: string): void => {
+    names.set(deviceId, hub.nameOf(deviceId));
+    if (capabilityId !== undefined) names.set(valueRef(deviceId, capabilityId), snapshot.devices[deviceId]?.capabilities[capabilityId]?.title);
+  };
   for (const dashboard of layout.dashboards) {
     for (const tile of tilesOf(dashboard)) {
       if (tile.spec.kind === 'widget') continue;
@@ -106,16 +127,19 @@ function currentNames(layout: HubLayout, snapshot: HomeySnapshot, hub: HubView):
       names.set(base, hub.nameOf(base));
       if (value !== undefined && isDeviceTile(tile.spec)) names.set(value, snapshot.devices[tile.spec.deviceId]?.capabilities[valueCapability(tile) ?? '']?.title);
     }
-    for (const { hero } of dashboard.sections ?? []) if (hero) for (const ref of heroRefs(hero)) names.set(ref.deviceId, hub.nameOf(ref.deviceId));
+    for (const { hero, plan } of dashboard.sections ?? []) {
+      if (hero) for (const ref of heroRefs(hero)) names.set(ref.deviceId, hub.nameOf(ref.deviceId));
+      for (const { deviceId, capabilityId } of plan ? planContacts(plan) : []) nameValue(deviceId, capabilityId);
+    }
     // what the conditions look at: kept by name, so that a gone one can still be called by it
     const rules = (dashboard.sections ?? []).flatMap((s) => [...(s.show ?? []), ...s.tiles.flatMap((tile) => tile.show ?? [])]);
     for (const rule of rules) {
       const value = ruleValue(rule);
-      if (!value) continue;
-      names.set(value.deviceId, hub.nameOf(value.deviceId));
-      names.set(valueRef(value.deviceId, value.capabilityId), snapshot.devices[value.deviceId]?.capabilities[value.capabilityId]?.title);
+      if (value) nameValue(value.deviceId, value.capabilityId);
     }
   }
+  // and so the devices in the texts, of the themes and of the house
+  for (const { deviceId, capabilityId } of layoutBindings(layout)) nameValue(deviceId, capabilityId);
   return names;
 }
 
@@ -143,7 +167,7 @@ export function reconcile(layout: HubLayout, snapshot: HomeySnapshot, locale: st
 }
 
 /** Whether two layouts hold the same; the order of the names does not count. */
-function sameLayout(a: HubLayout, b: HubLayout): boolean {
-  const plain = (layout: HubLayout): string => JSON.stringify([layout.dashboards, layout.known, layout.grouping, layout.rooms, Object.entries(layout.names).sort(([x], [y]) => (x < y ? -1 : 1))]);
+export function sameLayout(a: HubLayout, b: HubLayout): boolean {
+  const plain = (layout: HubLayout): string => JSON.stringify([layout.dashboards, layout.known, hubChoices({ ...layout }), Object.entries(layout.names).sort(([x], [y]) => (x < y ? -1 : 1))]);
   return plain(a) === plain(b);
 }

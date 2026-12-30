@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { t } from '../../../src/i18n';
 import { flowView, tileView } from '../../../src/ui/model/tile-view';
 import type { DeviceTileSpec } from '../../../src/dashboard/types';
@@ -122,4 +122,15 @@ test('a flow tile carries its name', () => {
   expect(flowView(spec, { id: 'f', name: 'Alles uit', kind: 'flow', startable: true }, t)).toEqual({ name: 'Alles uit', ariaLabel: 'Alles uit' });
   expect(flowView(spec, undefined, t).name).toBe('Flow verdwenen');
   expect(flowView(spec, { id: 'f', name: ' ', kind: 'flow', startable: true }, t).name).toBe('Naamloze flow');
+});
+
+test('the writer of a number is made once, however many tiles there are', () => {
+  const thermostat = device({ id: 't', name: 'Woonkamer', deviceClass: 'thermostat', caps: [cap('target_temperature', { setable: true, units: '°C', min: 5, max: 30, step: 0.5, value: 20.5 }), cap('measure_temperature', { units: '°C', value: 19.4 })] });
+  const spec = { kind: 'climate', id: 't:climate', deviceId: 't', size: 'single' } as unknown as DeviceTileSpec;
+  const { stateText } = tileView(spec, thermostat, t);
+  expect(stateText).toContain('19,4°');
+  const made = vi.spyOn(Intl, 'NumberFormat');
+  for (let at = 0; at < 3; at += 1) expect(tileView(spec, thermostat, t).stateText).toBe(stateText);
+  expect(made).not.toHaveBeenCalled();
+  made.mockRestore();
 });

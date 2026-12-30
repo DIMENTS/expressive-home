@@ -4,13 +4,15 @@ import type { Device } from '../../../src/homey/types';
 import { SURE_MS, type MhApp } from '../../../src/ui/app/app';
 import type { UiContext } from '../../../src/ui/app/context';
 import type { Mood } from '../../../src/widgets/moods';
+import { loadApp } from '../../helpers/app';
 import { fakeHub, HOMEY_ID, memoryConfig } from '../../helpers/fake-hub';
 import { cap, device, snapshot } from '../../helpers/build';
 import { guards } from '../../helpers/devices';
+import '../../helpers/quick-style';
 
 // Setting a mood from a widget: read afresh first, and a question before anything guarded, whatever the key may.
 
-beforeAll(async () => { await import('../../../src/ui/app/app'); }, 60_000);
+beforeAll(loadApp, 60_000);
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   window.localStorage.clear();

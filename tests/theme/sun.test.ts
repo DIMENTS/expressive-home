@@ -45,3 +45,11 @@ test('the weather is heard for the sun while this dashboard, the rest screen or 
   expect(followsSun({ shown: 'light', resting: 'light', house: 'sun' })).toBe(true);
   expect(followsSun({ shown: 'auto', resting: 'auto', house: 'dark' })).toBe(false);
 });
+
+test('and while a colour follows the sky, also when nothing is light or dark with the sun', async () => {
+  const { followsSun } = await import('../../src/theme/sun');
+  const none = { shown: 'light', resting: 'light', house: 'dark' } as const;
+  expect(followsSun({ ...none, sky: true })).toBe(true);
+  expect(followsSun({ ...none, sky: false })).toBe(false);
+  expect(followsSun({ ...none, resting: 'sun', sky: false })).toBe(true);
+});
